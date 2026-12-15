@@ -49,7 +49,7 @@
  function draw(data){
   feed.replaceChildren()
   if(!data.model){
-   line('I can give you a local status update. Assign a model to A00 to chat or share files.')
+   line(data.summary||'No model connected.');line('Assign a model to A00 or set a team default to enable conversation.')
    const link=document.createElement('a');link.href='/#models';link.textContent='Set up Models';link.target='_blank';link.rel='noopener';line('').append(link)
   }else if(!data.rows.length)line('What would you like to work on?')
   el('Attach').title=data.model?'Attach a text file up to 8 KB for '+data.model:'Set up Models first'
@@ -88,7 +88,7 @@
  function grow(){input.style.height='auto';input.style.height=input.scrollHeight+'px'}
  async function request(body){
   if(busy)return
-  busy=true;note.textContent=body?.op==='send'?'Checking…':body?.op==='apply'?'Sending to team…':''
+  busy=true;note.textContent=body?.op==='send'?'Thinking…':body?.op==='apply'?'Sending to team…':''
   for(const k of ['Text','Attach','Remove','Send'])el(k).disabled=true
   try{
    if(body?.op==='send'&&file.files[0]){

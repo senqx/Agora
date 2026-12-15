@@ -272,9 +272,9 @@ Run `node Agora-audit.cjs 4` to inspect project 4. Replace 4 with the project ID
 
 ## Workspace conversation
 
-Open the amber star above the role strip on the right of Workspace. This built-in chat is available to each launched team, even when the older intake preference is Task inbox. Assign A00 through Models or let it inherit a default. Without an assignment, type status for a local summary. The panel only appears in Workspace. Enter sends, Shift+Enter adds a line and Escape closes.
+Open the amber star above the role strip on the right of Workspace. This built-in chat is available to each launched team, even when the older intake preference is Task inbox. Assign A00 through Models or let it inherit a default. Without an assignment, opening the panel shows a local summary and a link to Models. The panel only appears in Workspace. Enter sends, Shift+Enter adds a line and Escape closes.
 
-Each team has an Agora-chat-N.json file. A general team thread and each selected project have separate histories of up to 100 messages. The service stores them in plain text. Deleting the team removes its chat file. The model gets the team purpose, a status summary, current project brief and criteria when applicable, excerpts from the six latest project events, and up to six earlier messages. The chat reads current project state even when viewing earlier activity. Responses may take longer during a run on a shared server.
+Each team has an Agora-chat-N.json file. A general team thread and each selected project have separate histories of up to 100 messages. The service stores them in plain text. Deleting the team removes its chat file. The model gets the team purpose, a status summary, current project brief and criteria when applicable, excerpts from the five latest project events, and up to twelve earlier messages. The chat reads current project state even when viewing earlier activity. Responses may take longer during a run on a shared server.
 
 Attach one UTF-8 text, Markdown, data or source file up to 8 KB. Only attach material approved for the selected model provider. The current request includes the full file contents. The chat history keeps its name and the conversation, including any excerpts the model repeats. Attaching does not add a file to the team library.
 
@@ -282,11 +282,19 @@ Attach one UTF-8 text, Markdown, data or source file up to 8 KB. Only attach mat
 
 Open the team workspace without a project selected. A direct request such as “Build a clock website” opens a Create and start card. “Use the team to develop it” refers to a recent build request in the same thread. Inspect the proposed scope and acceptance criteria. Apply checks current assignments, creates and assigns a new project, then starts the ordinary voting workflow. Reject cancels. The Workspace and Tasks links point to the assigned project. If startup fails after project creation, look in Projects before trying again.
 
-In a selected project, “Start the project” uses its existing brief. A specific build instruction is appended to that session only. A repair request needs an existing submission. The available runtime produces a single browser HTML file. Include requirements directly in the message. Attachments are for conversational model requests and do not automatically become part of project instructions.
+In a selected project, “Start the project” uses its existing brief. A specific build instruction is appended to that session only. A repair request needs an existing submission. The available runtime produces a single browser HTML file. Include requirements directly in the message. A00 may incorporate information from an attachment in the proposal. Only the approved project text reaches the team. Inspect it before applying.
 
 “Are the agents available?” checks A00 and each roster member against registered model IDs. It also sends one short chat probe per distinct available provider and model pair. This can incur inference charges. Expand the reply to see individual assignment results. A successful shared probe does not prove independent workers, capacity, model quality or availability for long jobs. Proposal creation and application only check catalog discovery. Ask for status to see current activity.
 
-Common English requests are routed by the service. Other conversation goes to A00. Model text cannot trigger actions. A new exchange supersedes a pending approval. A rejected or already applied proposal cannot run again. Changed project state, roster or model settings require a new proposal.
+The model assigned to A00 interprets each message in context. There is no user command grammar. A00 can answer, ask a follow-up, check availability, report progress or draft an action compatible with the selected workspace. The server validates the structured response and retries a formatting failure once. A proposed new project receives a second model check for a concrete feature grounded in the request. These calls may incur usage charges. A model can misunderstand context or miss a requirement. Review the proposed name, brief and acceptance criteria, or respond with a correction.
+
+Only the latest pending proposal can be applied. The server checks the current roster, model assignments and project state again before sending work to the voting workflow. Chat cannot apply its own proposal, delete a project or change model bindings.
+
+### Managing projects
+
+Open Projects and choose New project to add another independent project. Multiple projects may share a team. Only one project per team can run at a time. Archive retains history for a later return.
+
+Delete is available on assigned, unassigned, finished and archived cards. The confirmation names the project and defaults to Cancel. Deletion rejects stale revisions, mismatched names, live work and concurrent chats. It removes the project thread, journal, voting records, model tickets and generated project directory. Team chat, simulation records, shared resources, exported copies and other projects remain. A numeric placeholder prevents ID reuse and reimport of removed legacy entries. Close any programs using the files before deleting. An interrupted cleanup can leave .deleting paths that need inspection.
 
 ### Optional external conversations
 

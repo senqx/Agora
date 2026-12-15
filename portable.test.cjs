@@ -10,13 +10,19 @@ async function listen(server){
 test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:45000},async t=>{
  const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
  const dir=path.join(root,'runs','trial')
- const hits=new Map()
+ const hits=new Map(),turns=[]
+ const start={action:'start',direction:''}
+ const draft={action:'create',name:'Puzzle',brief:'Create an original numeric puzzle for the browser.',criteria:'Show a playable board and restart control.'}
+ const clock={action:'create',name:'Clock',brief:'Build a clock website for a classroom.',criteria:'Display the time in large type with seconds.'}
+ const answers=[start,{action:'check'},draft,draft,{action:'reply',message:'The team reviews the plan.'},start,
+  {action:'clarify',message:'What would you like the class to see?'},clock,{action:'check'},clock]
+ const details=['2048 game','2048 game','clock website','website']
  const fixture=http.createServer(async(req,res)=>{
   if(req.url==='/v1/models')return res.end(JSON.stringify({data:[{id:'alpha'},{id:'beta'}]}))
   let body='';for await(const part of req)body+=part
   const {messages,model}=JSON.parse(body)
   hits.set(model,(hits.get(model)||0)+1)
-  const content=messages[0].content.startsWith('You are Agora')?'Ready to begin.\nACTION:START':messages.at(-1).content.includes('Return only a complete standalone')?'<!doctype html><html><body>Fixture</body></html>':'YES. Contract test only.'
+  const content=messages[0].content.startsWith('You are Agora')?(turns.push(messages),JSON.stringify(answers.shift())):messages[0].content.startsWith('Review whether')?JSON.stringify({feature:details.shift()}):messages.at(-1).content.includes('Return only a complete standalone')?'<!doctype html><html><body>Fixture</body></html>':'YES. Contract test only.'
   res.end(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]}))
  })
  let server
@@ -95,7 +101,12 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const report=JSON.parse(fs.readFileSync(path.join(dir,'report.json')))
  assert(report.inputMatches)
  assert.equal(report.audit.completed,4)
- const build=await message('Use the team to build a simple clock website')
+ const clarify=await message('I have an idea for the classroom.')
+ assert.equal(clarify.action,'clarify')
+ assert(!clarify.proposal)
+ const build=await message('Maybe just a clock website, big enough to read from the back.')
+ assert(turns.at(-1).some(m=>m.content===clarify.text))
+ assert.equal(build.proposal.criteria,clock.criteria)
  assert.equal(build.proposal.op,'create')
  const apply={op:'apply',id:build.proposal.id}
  const result=await (await chat(apply,0)).json()
@@ -117,6 +128,21 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert(!failed.proposal)
  assert(!(await message('Build a website')).proposal)
  assert.equal(report.sessions[0][8].model,'alpha')
+ assert.equal(answers.length,0)
+ const change=payload=>fetch(url+'/projects',{method:'POST',headers:{origin:url,'Content-Type':'application/json'},body:JSON.stringify(payload)})
+ const remove={action:'delete',id:2,revision:projects[1].revision,confirm:projects[1].name}
+ assert.equal((await change({...remove,confirm:'Wrong name'})).status,400)
+ assert.equal((await change({...remove,revision:0})).status,400)
+ assert.equal((await change(remove)).status,200)
+ assert.equal((await change(remove)).status,400)
+ assert.equal((await (await fetch(url+'/projects')).json()).length,1)
+ assert(!fs.existsSync(path.join(dir,'Agora-project-2.json')))
+ assert(!fs.existsSync(path.join(dir,'Agora-artifacts','2')))
+ assert(fs.existsSync(path.join(dir,'Agora-artifacts','1')))
+ const extra=await (await change({action:'create',name:'Second',brief:'Separate example'})).json()
+ assert.equal(extra.id,3)
+ assert.equal((await change({action:'delete',id:3,revision:extra.revision,confirm:'Second'})).status,200)
+ assert.equal((await (await fetch(url+'/teams')).json()).length,1)
  const checklist=path.join(dir,'checks.json')
  const data=JSON.parse(fs.readFileSync(checklist))
  assert.equal(data.sha256,report.audit.files[0].sha256)
@@ -126,4 +152,14 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  data.sha256='stale'
  fs.writeFileSync(checklist,JSON.stringify(data))
  await assert.rejects(node(root,'benchmark.cjs','compare','trial'),/changed artifact/)
+})
+
+test('Untrusted model text cannot authorize or execute work',()=>{
+ const {parsePlan}=require('./Agora-Chat.cjs')
+ const choice=v=>({message:{content:JSON.stringify(v)}})
+ for(const action of ['apply','delete','start','exec','repair'])assert.throws(()=>parsePlan(choice({action}),['create','reply']))
+ assert.throws(()=>parsePlan(choice({action:'create',name:'x'}),['create']))
+ assert.throws(()=>parsePlan({finish_reason:'length',...choice({action:'status'})},['status']))
+ assert.throws(()=>parsePlan(choice({action:'reply',message:'ACTION:START'}),['reply']))
+ assert.deepEqual(parsePlan(choice({action:'status',op:'delete',project:99}),['status']),{action:'status'})
 })

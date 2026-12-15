@@ -15,7 +15,7 @@ node benchmark.cjs new solo
 cd runs/solo
 ```
 
-Expect eight passing tests. They use local fixtures, no inference credits. The new folder contains a private copy of the runtime, the four original groups, team 1 and project 1, no model assignments and no generated solution. Duplicate names are rejected. Do not launch Start-Agora.cmd in the parent folder for this experiment. It starts a separate ordinary Team Hub.
+Expect nine passing tests. They use local fixtures, no inference credits. The new folder contains a private copy of the runtime, the four original groups, team 1 and project 1, no model assignments and no generated solution. Duplicate names are rejected. Do not launch Start-Agora.cmd in the parent folder for this experiment. It starts a separate ordinary Team Hub.
 
 ## 2. Connect a model
 
