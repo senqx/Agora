@@ -7,7 +7,7 @@ const read=f=>JSON.parse(fs.readFileSync(f,'utf8').replace(/^\uFEFF/,''))
 const save=(f,x)=>fs.writeFileSync(f,JSON.stringify(x,null,2)+'\n')
 const seed=read(path.join(root,'Estuary.json'))
 const base=read(path.join(root,'Historical.json'))
-const runtime=['agora.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
+const runtime=['agora.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
 function folder(name){
  assert(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(name||''),'Choose a short run name using letters, digits, _ and -')
  return path.join(root,'runs',name)
@@ -28,8 +28,8 @@ function create(name){
 }
 function report(name){
  const d=folder(name), file=f=>path.join(d,f)
- assert(fs.existsSync(file('Agora-project-1.json')),'Start project 1 in '+name+' first')
- const journal=read(file('Agora-project-1.json'))
+ assert(fs.existsSync(file('projects/1/journal.json')),'Start project 1 in '+name+' first')
+ const journal=read(file('projects/1/journal.json'))
  assert(!journal.running,'Wait for the run to stop before reporting')
  const audit=JSON.parse(execFileSync(process.execPath,[file('Agora-audit.cjs'),'1'],{encoding:'utf8'}))
  const observations=read(file('checks.json'))
@@ -43,7 +43,7 @@ function report(name){
  if(tested)assert(digest&&observations.sha256===digest,'Missing or changed artifact. Use the latest SHA-256 and retest before reporting.')
  if(!tested&&digest){observations.sha256=digest;save(file('checks.json'),observations)}
  const actors=seed.state.s.agents.map(a=>({id:a.id,role:seed.state.s.roles[a.role],brief:a.brief}))
- const project=read(file('Agora-projects.json')).find(p=>p.id===1)
+ const project=read(file('projects/index.json')).find(p=>p.id===1)
  const inputMatches=project?.brief===seed.project.brief&&project?.criteria===seed.project.criteria&&
   JSON.stringify(journal.actors.map(({id,role,brief})=>({id,role,brief})))===JSON.stringify(actors)
  const code=runtime.slice(0,5).map(f=>fs.readFileSync(file(f),'utf8').replace(/\r\n/g,'\n'))

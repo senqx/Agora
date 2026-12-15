@@ -1,0 +1,139 @@
+{
+  "name": "Mosaic Lab",
+  "purpose": "Build and test small original browser games with a clear interface and observable rules.",
+  "colors": {
+    "Engineer": "#438bea",
+    "Tester": "#9866d9",
+    "Designer": "#dd629c",
+    "Reviewer": "#249580",
+    "Planner": "#b97730"
+  },
+  "agents": [
+    {
+      "role": "Engineer",
+      "brief": "Implement accessible, maintainable standalone web interfaces. Focus on state transitions."
+    },
+    {
+      "role": "Engineer",
+      "brief": "Implement accessible, maintainable standalone web interfaces. Focus on input handling."
+    },
+    {
+      "role": "Engineer",
+      "brief": "Implement accessible, maintainable standalone web interfaces. Focus on layout."
+    },
+    {
+      "role": "Engineer",
+      "brief": "Implement accessible, maintainable standalone web interfaces. Focus on restart behavior."
+    },
+    {
+      "role": "Engineer",
+      "brief": "Implement accessible, maintainable standalone web interfaces. Focus on edge cases."
+    },
+    {
+      "role": "Engineer",
+      "brief": "Implement accessible, maintainable standalone web interfaces. Focus on keyboard access."
+    },
+    {
+      "role": "Engineer",
+      "brief": "Implement accessible, maintainable standalone web interfaces. Focus on feedback."
+    },
+    {
+      "role": "Tester",
+      "brief": "Verify expected behavior with reproducible input sequences. Focus on empty states."
+    },
+    {
+      "role": "Tester",
+      "brief": "Verify expected behavior with reproducible input sequences. Focus on score updates."
+    },
+    {
+      "role": "Tester",
+      "brief": "Verify expected behavior with reproducible input sequences. Focus on success criteria."
+    },
+    {
+      "role": "Tester",
+      "brief": "Verify expected behavior with reproducible input sequences. Focus on invalid interactions."
+    },
+    {
+      "role": "Tester",
+      "brief": "Verify expected behavior with reproducible input sequences. Focus on repeated actions."
+    },
+    {
+      "role": "Designer",
+      "brief": "Design a readable and responsive interface. Focus on contrast."
+    },
+    {
+      "role": "Designer",
+      "brief": "Design a readable and responsive interface. Focus on responsive spacing."
+    },
+    {
+      "role": "Designer",
+      "brief": "Design a readable and responsive interface. Focus on legibility."
+    },
+    {
+      "role": "Reviewer",
+      "brief": "Check the implementation and required behavior against concrete evidence. Focus on data integrity."
+    },
+    {
+      "role": "Reviewer",
+      "brief": "Check the implementation and required behavior against concrete evidence. Focus on test coverage."
+    },
+    {
+      "role": "Reviewer",
+      "brief": "Check the implementation and required behavior against concrete evidence. Focus on consistency."
+    },
+    {
+      "role": "Reviewer",
+      "brief": "Check the implementation and required behavior against concrete evidence. Focus on clarity."
+    },
+    {
+      "role": "Reviewer",
+      "brief": "Check the implementation and required behavior against concrete evidence. Focus on regressions."
+    },
+    {
+      "role": "Planner",
+      "brief": "Write concise, actionable tasks with measurable acceptance checks. Focus on delivery scope."
+    }
+  ],
+  "groups": [
+    {
+      "name": "Build",
+      "members": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "name": "Test",
+      "members": [
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    {
+      "name": "Design",
+      "members": [
+        13,
+        14,
+        15
+      ]
+    },
+    {
+      "name": "Review",
+      "members": [
+        16,
+        17,
+        18,
+        19,
+        20
+      ]
+    }
+  ]
+}

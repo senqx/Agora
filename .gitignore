@@ -17,3 +17,7 @@ node_modules/
 /Agora-Benchmark/output/
 /Agora-Benchmark/releases/
 /Tideglass-*.html
+
+/projects/
+/library/
+!/team.example.json

@@ -17,12 +17,13 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const answers=[start,{action:'check'},draft,draft,{action:'reply',message:'The team reviews the plan.'},start,
   {action:'clarify',message:'What would you like the class to see?'},clock,{action:'check'},clock]
  const details=['2048 game','2048 game','clock website','website']
+ let needInput=false
  const fixture=http.createServer(async(req,res)=>{
   if(req.url==='/v1/models')return res.end(JSON.stringify({data:[{id:'alpha'},{id:'beta'}]}))
   let body='';for await(const part of req)body+=part
   const {messages,model}=JSON.parse(body)
   hits.set(model,(hits.get(model)||0)+1)
-  const content=messages[0].content.startsWith('You are Agora')?(turns.push(messages),JSON.stringify(answers.shift())):messages[0].content.startsWith('Review whether')?JSON.stringify({feature:details.shift()}):messages.at(-1).content.includes('Return only a complete standalone')?'<!doctype html><html><body>Fixture</body></html>':'YES. Contract test only.'
+  const content=needInput&&messages[1].content.includes('As Planner')?(needInput=false,'WAIT_FOR_INPUT Which layout?'):messages[0].content.startsWith('You are Agora')?(turns.push(messages),JSON.stringify(answers.shift())):messages[0].content.startsWith('Review whether')?JSON.stringify({feature:details.shift()}):messages.at(-1).content.includes('Return only a complete standalone')?'<!doctype html><html><body>Fixture</body></html>':'YES. Contract test only.'
   res.end(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]}))
  })
  let server
@@ -67,7 +68,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const action={op:'reject',id:first.rows.at(-1).proposal.id}
  assert.equal((await chat(action)).status,200)
  assert.equal((await chat({...action,op:'apply'})).status,400)
- assert(!fs.existsSync(path.join(dir,'Agora-project-1.json')))
+ assert(!fs.existsSync(path.join(dir,'projects','1','journal.json')))
  assert.equal((await (await chat(null,0)).json()).rows.length,0)
  const message=async text=>(await (await chat({op:'send',text},0)).json()).rows.at(-1)
  const health=await message('Do a quick check to each agent. Are they available?')
@@ -142,13 +143,49 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert.equal((await (await fetch(url+'/team/1/state')).json()).development.id,1)
  assert.equal((await change(remove)).status,400)
  assert.equal((await (await fetch(url+'/projects')).json()).length,1)
- assert(!fs.existsSync(path.join(dir,'Agora-project-2.json')))
- assert(!fs.existsSync(path.join(dir,'Agora-artifacts','2')))
- assert(fs.existsSync(path.join(dir,'Agora-artifacts','1')))
+ assert(!fs.existsSync(path.join(dir,'projects','2','journal.json')))
+ assert(!fs.existsSync(path.join(dir,'projects','2')))
+ assert(fs.existsSync(path.join(dir,'projects','1','artifacts')))
  const extra=await (await change({action:'create',name:'Second',brief:'Separate example'})).json()
  assert.equal(extra.id,3)
  assert.equal((await change({action:'delete',id:3,revision:extra.revision,confirm:'Second'})).status,200)
  assert.equal((await (await fetch(url+'/teams')).json()).length,1)
+ const setup={name:'Parallel lab',purpose:'Build standalone HTML projects',agents:Array.from({length:21},(_,i)=>({role:['Engineer','Tester','Designer','Planner'][Math.min(i,3)],brief:'Responsibility '+i})),groups:[{name:'Delivery',members:[1,2,3]}]}
+ fs.writeFileSync(path.join(dir,'setup.json'),JSON.stringify(setup))
+ const created=JSON.parse(await cli('team-new','setup.json'))
+ assert.equal(created.status,'live')
+ await cli('bind','fixture','alpha','2')
+ fs.writeFileSync(path.join(dir,'review.md'),'# Example')
+ await cli('publish','2','review.md','skill')
+ await cli('assign-skill','2','review.md',JSON.stringify({agents:[1],groups:[],roles:[]}))
+ const files=JSON.parse(fs.readFileSync(path.join(dir,'library','team-2','agents','A01','skills.json')))
+ assert.equal(files[0].name,'review.md')
+ const project=JSON.parse(await cli('project-new','2','Notes','Create a browser notebook','Text field and counter'))
+ needInput=true
+ await cli('run',String(project.id))
+ const readLive=async()=>await (await fetch(url+'/journal/'+project.id)).json()
+ for(let i=0;i<80&&!(await readLive()).questions?.length;i++)await wait(50)
+ const waiting=await readLive()
+ assert.equal(waiting.status,'Waiting for input')
+ assert.equal(waiting.states[4].status,'Waiting for input')
+ assert.deepEqual(waiting.states[1].waitingFor,[4])
+ const answer=()=>cli('answer',String(project.id),String(waiting.questions[0].id),'Single column')
+ await answer()
+ await assert.rejects(answer())
+ for(let i=0;i<150&&(await readLive()).running;i++)await wait(60)
+ const latest=await readLive()
+ assert.equal(latest.status,'Ready for inspection')
+ assert.equal(latest.questions.length,0)
+ assert(latest.events.some(e=>e.type==='Input received'))
+ const saved=JSON.parse(await cli('history',String(project.id),'session-1'))
+ assert.deepEqual(saved.journal.events,latest.events)
+ assert.equal(saved.performance.reduce((sum,a)=>sum+a.ballots,0),84)
+ await cli('finish',String(project.id))
+ await cli('archive',String(project.id))
+ await cli('continue',String(project.id))
+ assert.equal(JSON.parse(await cli('history',String(project.id))).length,3)
+ await cli('delete-project',String(project.id),'Notes')
+ assert(!fs.existsSync(path.join(dir,'projects',String(project.id))))
  const checklist=path.join(dir,'checks.json')
  const data=JSON.parse(fs.readFileSync(checklist))
  assert.equal(data.sha256,report.audit.files[0].sha256)
@@ -168,4 +205,47 @@ test('Untrusted model text cannot authorize or execute work',()=>{
  assert.throws(()=>parsePlan({finish_reason:'length',...choice({action:'status'})},['status']))
  assert.throws(()=>parsePlan(choice({action:'reply',message:'ACTION:START'}),['reply']))
  assert.deepEqual(parsePlan(choice({action:'status',op:'delete',project:99}),['status']),{action:'status'})
+})
+
+test('Pan limits keep the visible graph reachable at any zoom',()=>{
+ const code=fs.readFileSync(path.join(__dirname,'Agora-Control.cjs'),'utf8')
+ const panel=JSON.parse(code.slice(code.indexOf('const panel=')+12,code.indexOf(',lab="'+ '<!doctype')))
+ const body=panel.slice(panel.indexOf('function constrainCamera'),panel.indexOf(' function apply(){',panel.indexOf('function constrainCamera')))
+ const clamp=new Function(body+';return constrainCamera')()
+ for(const z of [0.1,1,3])for(const sign of [-1,1]){
+  const view={x:sign*1e8,y:-sign*1e8,z}
+  const units=[{x:100,y:100},{x:300,y:240}]
+  clamp(view,units,800,540)
+  assert(units.some(u=>view.x+z*u.x>=0&&view.x+z*u.x<=800&&view.y+z*u.y>=0&&view.y+z*u.y<=540))
+  if(z===1){assert(view.x+16>=-24&&view.x+384<=824);assert(view.y+42>=-24&&view.y+298<=564)}
+ }
+})
+
+test('Cancelling a question clears pending state and rejects stale replies',async()=>{
+ const controller=new AbortController(),r={events:[]}
+ const {inputQueue}=require('./Agora-Activity.cjs')
+ const queue=inputQueue(controller.signal,()=>{},r)
+ const waiting=queue.ask(1,'Which view?')
+ controller.abort()
+ await assert.rejects(waiting)
+ assert.equal(r.questions.length,0)
+ assert.throws(()=>queue.answer(1,'First'))
+})
+
+test('Legacy projects migrate once without overwriting unrelated files',t=>{
+ const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const modulePath=path.join(root,'Agora-Storage.cjs')
+ fs.copyFileSync(path.join(__dirname,'Agora-Storage.cjs'),modulePath)
+ const storage=require(modulePath)
+ fs.writeFileSync(path.join(root,'Agora-projects.json'),'[{"id":1}]')
+ fs.writeFileSync(path.join(root,'Agora-project-1.json'),'{"project":1}')
+ fs.mkdirSync(path.join(root,'Agora-artifacts','1','1'),{recursive:true})
+ fs.writeFileSync(path.join(root,'Agora-artifacts','1','1','v1.html'),'example')
+ storage.migrate();storage.migrate()
+ assert.equal(JSON.parse(fs.readFileSync(storage.journal(1))).project,1)
+ assert.equal(fs.readFileSync(storage.artifact(1,1,1),'utf8'),'example')
+ fs.writeFileSync(path.join(root,'Agora-project-1.json'),'conflict')
+ assert.throws(()=>storage.migrate(),/Conflicting/)
+ assert.equal(JSON.parse(fs.readFileSync(storage.journal(1))).project,1)
 })

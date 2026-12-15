@@ -15,13 +15,21 @@ This review covers the local terminal launcher, model registry, assignment resol
 | Workflow protocol | Isolated in-process HTTP fixture with 21 voters | The final test suite checks four clean decisions and six with a rejected first candidate. A separate earlier UI exercise used a combined design question before design and test acceptance were split. |
 | Ballot validity | Invalid answer and format retry | One retry. No vote or artifact after continued invalid output. |
 | Blocking and concurrency | Stop an in-flight local project, request duplicate start and attempt to finish while running | Duplicate start and early finish were rejected. Stop recorded the interruption. |
-| Revision | Reject an initial candidate, approve correction, inspect a second candidate in the fixture | The second implementation prompt used QA findings and static checks. Private voter feedback stayed in the operator journal. Both versions were retained. |
+| Revision | Reject an initial candidate, approve correction, inspect a second candidate in the fixture | The second implementation prompt used QA findings and static checks. Attributed ballots stay in the operator journal. The author receives unlabelled revision suggestions after the vote closes. Both versions were retained. |
 | Delivery | Verify the content-disposition of a submitted file | Source returned as an attachment. Delivery also checks the recorded SHA-256. |
 | Browser | Chrome screenshots of the catalog, graph, task board and ticket status | Initial board showed a misleading simulation caption and a duplicate ticket above empty columns. Current project view places model tickets in the workflow columns. |
 | Archive | Finish and archive a test project, read its journal, attempt to start again | History survived. A new run was refused while archived. |
 | Separation | Inspect portable archive startup and model prompts | Portable startup had no instance data. The live author receives a written spec and review findings, without the old benchmark source or its mutation. |
 
 The downloadable tests use a protocol fixture. Their purpose is to check the application even when no model is installed. They do not measure model performance or establish that a game is correct.
+
+## Waiting, privacy and portability review
+
+- The workspace inspector, map labels and CLI use the same persisted agent states. The headless integration test creates a team, pauses a Planner, answers once, rejects a stale answer, completes four rounds and verifies the archived journal.
+- Vote requests run concurrently. Each actor has a local model binding for the whole request, including retries. Rejection requires a reason. Comments are delivered after the last valid vote. Duplicate suggestions are combined in the author view. The operator retains the original messages and the mapping to reviewers. An invalid round cannot authorize a ticket.
+- Recovery detects repeated drafts, transfers the fourth attempt and stops on exhaustion. A truncated proposal gets one rewrite before blocking. Closing an unanswered request clears the pending question.
+- The migration test checks a legacy journal, artifact, repeated startup and duplicate file conflict. The CLI test verifies role binding, library publication, agent assignment, retained snapshots across continuation, confirmed deletion and isolation of the other project.
+- Camera checks cover extreme drags in both directions at multiple zoom levels. When the graph fits, the outer bounds allow 24 pixels of overscroll. At higher zoom the user can reach the rest of the graph.
 
 ## What remains limited
 

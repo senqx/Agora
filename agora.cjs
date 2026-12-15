@@ -75,14 +75,59 @@ async function main([op,a,b,c,d]){
    try{return {...item,...resolve(a,x,cfg)}}catch{return {...item,model:'Unassigned'}}
   }))
  }
+ const out=data=>console.log(JSON.stringify(data,null,2))
+ if(op==='team-new'){
+  const spec=JSON.parse(fs.readFileSync(a,'utf8').replace(/^\uFEFF/,''))
+  if(!Array.isArray(spec.agents)||!spec.agents.length||spec.agents.length%2!==1||spec.agents.length>101||!spec.agents.every(x=>x.role&&x.brief))throw Error('Supply an odd roster with roles and briefs.')
+  let t=await service('/setup',{action:'create',name:spec.name})
+  const change=async(action,args={})=>t=await service('/setup',{action,id:t.id,version:t.version,...args})
+  await change('brief',{model:spec.model||'Local model',purpose:spec.purpose,channel:'chat'})
+  await change('manual')
+  const roles=[...new Set(spec.agents.map(x=>x.role))]
+  for(const name of roles)await change('role',{index:-1,name,color:spec.colors?.[name]||'#4485ed'})
+  for(const [index,x] of spec.agents.entries()){
+   const role=roles.indexOf(x.role)
+   await change('add',{role,count:1})
+   await change('agent',{index,role,brief:x.brief,effort:x.effort??0})
+  }
+  await change('repair',{role:roles.indexOf(spec.repairRole||roles[0])})
+  if(t.gate.reason)throw Error('Draft '+t.id+' saved. '+t.gate.reason)
+  for(const g of spec.groups||[]){
+   const prev=await service('/teams/'+t.id+'/groups')
+   await service('/setup',{action:'channels',id:t.id,revision:prev.revision,version:prev.mesh.version,op:'roster',group:0,name:g.name,ids:g.members})
+   t=await service('/teams/'+t.id)
+  }
+  await change('launch')
+  return out({id:t.id,name:t.name,status:t.status})
+ }
+ if(op==='project-new')return out(await service('/projects',{action:'create',team:+a,name:b,brief:c,criteria:d}))
+ if(['archive','finish','continue','delete-project'].includes(op)){
+  const p=(await service('/projects')).find(p=>p.id===+a)
+  if(!p)throw Error('Unknown project')
+  return out(await service('/projects',{action:op==='delete-project'?'delete':op,id:p.id,revision:p.revision,confirm:b}))
+ }
+ if(op==='history')return out(await service('/history/'+Number(a)+(b?'/'+b:'')))
+ if(op==='answer')return out(await service('/local',{op:'input',project:+a,request:+b,text:c}))
+ if(op==='chat'||op==='apply'||op==='reject'){
+  const body=op==='chat'?{op:'send',text:b}:{op,id:b}
+  return out((await service('/orchestrator/'+Number(a)+'/'+Number(c||0),body)).rows.at(-1))
+ }
+ if(op==='library'||op==='publish'||op==='assign-skill'){
+  const view=await service('/teams/'+Number(a)+'/library')
+  if(op==='library')return out(view.docs.map(({name,kind,targets,archived})=>({name,kind,targets,archived})))
+  const action=op==='publish'?{op:'save',kind:c||'note',name:path.basename(b),text:fs.readFileSync(b,'utf8')}:{op:'assign',name:b,targets:JSON.parse(c),policy:view.policy,meshVersion:view.meshVersion}
+  const result=await service('/setup',{id:+a,action:'library',revision:view.revision,...action})
+  return out({revision:result.revision,documents:result.docs.length})
+ }
  if(op==='repair'){
   if(!b?.trim())throw Error('Supply one quoted bug report.')
   return console.log(await service('/local',{op:'repair',registry:true,project:Number(a),feedback:b}))
  }
  if(op==='run'||op==='stop')return console.log(await service('/local',{op:op==='run'?'start':'stop',registry:true,project:Number(a)}))
  if(op==='status'){
-  const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.status,latest:r.events?.at(-1)},null,2));return
+  const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.status,agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
  }
+ console.log('team-new FILE.json | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
  console.log('node agora.cjs serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT | repair PROJECT "BUG REPORT" | status PROJECT | stop PROJECT')
 }
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message);process.exitCode=1})

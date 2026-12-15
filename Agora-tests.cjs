@@ -23,14 +23,19 @@ async function contract(mode){
   const cmd=input.at(-1).content.replace(/^Project requirements from the operator:[\s\S]*?\n\n/,'')
   messages.push(cmd)
   let content='Isolated protocol fixture'
+  if(mode!=='duplicate'&&cmd.startsWith('As Planner'))content+=' '+messages.length
   if(cmd.startsWith('Evaluate')||cmd.startsWith('Begin')){assert.match(cmd,/Output just YES or NO/);
    if(cmd.includes('warrant a repair ticket'))assert.match(cmd,/YES means open a repair ticket.*NO means decline/)
    if(cmd.includes('Are there actionable findings'))assert.match(cmd,/YES means request a revision.*NO means decline/)
-   content=mode==='invalid'?'abstaining':mode==='repair'&&cmd.includes('Does version 1')?'NO. PRIVATE_MARKER.':'YES. Test vote.'
+   content=mode==='invalid'?'abstaining':mode==='repair'&&cmd.includes('Does version 1')?'NO. A09 recommends replacing selection sort with quicksort.':'YES. Test vote.'
    active++;peak=Math.max(peak,active)
    await new Promise(done=>setTimeout(done,25))
    active--
-   if(cmd.includes('Does this task specify')&&(mode==='blocked'||mode==='scope'&&scopeCalls++<21||mode==='transfer'&&scopeCalls++<63))content='NO. PRIVATE_MARKER.'
+   if(cmd.includes('Does this task specify')&&(mode==='blocked'||mode==='duplicate'||mode==='scope'&&scopeCalls++<21||mode==='transfer'&&scopeCalls++<63))content='NO. A09 recommends replacing selection sort with quicksort.'
+   if(mode==='comments'&&cmd.includes('Does this task specify')){
+    if(cmd.includes('Role: A1 '))content=cmd.startsWith('Begin')?'NO. Add a test for the empty list.':'NO'
+    if(cmd.includes('Role: A2 '))content='NO. Specify the required order.'
+   }
    if(cmd.startsWith('Begin'))retries++
   }
   if(cmd.startsWith('Return only'))content='<html><body>Protocol '+(++version)+'</body></html>'
@@ -49,7 +54,7 @@ async function contract(mode){
  finally{service.closeAllConnections();service.close()}
  return {files,events,r,error,retries,messages,peak,session}
 }
-for(const mode of ['clean','repair','scope','short','truncated','blocked','transfer','missing','invalid','followup'])test('Isolated model contract · '+mode,async()=>{
+for(const mode of ['clean','repair','scope','short','truncated','duplicate','blocked','transfer','missing','invalid','followup'])test('Isolated model contract · '+mode,async()=>{
  const c=await contract(mode)
  const decisions=c.events.filter(e=>e.type==='Decision')
  if(mode==='missing'||mode==='invalid'){
@@ -66,10 +71,37 @@ for(const mode of ['clean','repair','scope','short','truncated','blocked','trans
  }
  if(mode==='short')assert.equal(c.events.filter(e=>e.type==='Draft retry').length,1)
  assert(c.peak>1)
- assert(!c.messages.some(m=>m.includes('PRIVATE_MARKER')))
+ const ballots=c.messages.filter(m=>m.startsWith('Evaluate')||m.startsWith('Begin'))
+ assert(!ballots.some(m=>m.includes('quicksort')))
+ assert(!c.messages.some(m=>m.includes('A09 recommends')))
+ for(const d of decisions){
+  assert.equal(d.comments.length,d.ballots.filter(b=>!b.yes).length)
+  assert(d.comments.every(m=>m.to===d.maker&&m.text.includes('quicksort')))
+ }
+ if(mode==='scope'||mode==='repair'){
+  const edits=c.messages.filter(m=>m.includes('quicksort'))
+  assert.equal(edits.length,1)
+  assert.equal(edits[0].split('quicksort').length,2)
+  assert(edits[0].startsWith(mode==='scope'?'As Planner':'Return only'))
+ }
  assert.equal(c.session.planner,mode==='clean'?11:3)
  assert.equal(c.events.filter(e=>e.type==='Objective').length,1)
  assert(!c.events.some(e=>e.type==='Ballot'&&!e.actor))
+ const deliveries=c.events.filter(e=>e.type==='Feedback delivered')
+ assert.equal(deliveries.length,decisions.filter(d=>d.comments.length).length)
+ for(const e of deliveries){
+  const d=decisions.find(d=>d.decision===e.sourceDecision)
+  assert.equal(e.to,d.maker)
+  assert(e.id>d.id)
+  assert.equal(e.text.split('quicksort').length,2)
+ }
+ if(mode==='duplicate'){
+  assert.equal(c.error.code,'REVIEW_BLOCKED')
+  assert.equal(decisions.length,1)
+  assert.equal(c.events.filter(x=>x.type==='Unchanged draft').length,3)
+  assert.equal(c.r.tickets.length,0)
+  return
+ }
  if(mode==='blocked'){
   assert.equal(c.error.code,'REVIEW_BLOCKED')
   assert.equal(decisions.length,4)
@@ -104,3 +136,19 @@ for(const mode of ['clean','repair','scope','short','truncated','blocked','trans
 
 
 
+
+test('A bare rejection needs a reason and minority comments reach the author after closure',async()=>{
+ const {events,error,retries,messages}=await contract('comments')
+ assert.ifError(error)
+ assert.equal(retries,1)
+ const decision=events.find(e=>e.type==='Decision')
+ assert(decision.yes)
+ assert.equal(decision.comments.length,2)
+ assert.deepEqual(decision.comments.map(m=>m.from),[1,2])
+ const delivery=events.find(e=>e.type==='Feedback delivered')
+ assert.equal(delivery.to,3)
+ assert(delivery.id>decision.id)
+ assert.match(delivery.text,/empty list/)
+ assert.match(delivery.text,/required order/)
+ assert(messages.every(m=>!m.includes('empty list')))
+})

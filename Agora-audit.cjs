@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict')
 const id=Number(process.argv[2])
 assert(Number.isSafeInteger(id)&&id>0,'Run node Agora-audit.cjs PROJECT_ID')
-const r=JSON.parse(fs.readFileSync(path.join(__dirname,'Agora-project-'+id+'.json'),'utf8'))
+const r=JSON.parse(fs.readFileSync(require('./Agora-Storage.cjs').journal(id),'utf8'))
 const roster=new Set(r.actors.map(a=>a.id))
 assert.equal(r.project,id)
 assert.equal(roster.size,r.actors.length)
@@ -14,7 +14,7 @@ for(const [i,e] of r.events.entries()){
  if(e.type==='Voting'){
   assert(e.question?.trim().endsWith('?'),'Decision missing a question')
   assert.equal(e.expected,roster.size)
-  rounds.set(e.id,{id:e.id,session:e.session,question:e.question,voters:new Map(),start:e.time})
+  rounds.set(e.id,{id:e.id,session:e.session,question:e.question,voters:new Map(),maker:e.maker,start:e.time})
  }else if(e.type==='Ballot'||e.type==='Decision'){
   const q=rounds.get(e.decision)
   assert(q&&!q.end,'Answer missing open question')
@@ -32,12 +32,22 @@ for(const [i,e] of r.events.entries()){
    for(const b of e.ballots)assert.equal(q.voters.get(b.actor),b.yes)
    q.yes=[...q.voters.values()].filter(Boolean).length
    assert.equal(e.yes,q.yes>roster.size/2,'Majority mismatch')
+   if(q.maker!=null){
+    assert(roster.has(q.maker)&&q.maker===e.maker,'Mismatched author')
+    assert.deepEqual(e.comments,e.ballots.filter(b=>!b.yes).map(b=>({from:b.actor,to:e.maker,text:b.reason})),'Missing or misrouted rejection comment')
+    q.comments=e.comments.length
+   }
    q.end=e.time
   }
  }
+ if(e.type==='Feedback delivered'){
+  const q=rounds.get(e.sourceDecision)
+  assert(q?.end&&q.session===e.session&&q.comments>0&&q.maker===e.to&&!q.delivered&&e.text.trim(),'Incorrect feedback delivery')
+  q.delivered=true
+ }
  if(e.type==='Submitted'){
   assert(Number.isInteger(e.session)&&Number.isInteger(e.version))
-  const content=fs.readFileSync(path.join(__dirname,'Agora-artifacts',String(id),String(e.session),'v'+e.version+'.html'))
+  const content=fs.readFileSync(require('./Agora-Storage.cjs').artifact(id,e.session,e.version))
   assert.equal(crypto.createHash('sha256').update(content).digest('hex'),e.digest)
   files.push({session:e.session,version:e.version,bytes:content.length,sha256:e.digest})
  }
@@ -65,7 +75,8 @@ for(const session of r.sessions){
   const dispatched=round.filter(e=>e.type==='Considering')
   const first=round.find(e=>e.type==='Ballot')
   const complete=new Set(dispatched.map(e=>e.actor)).size===roster.size
-  return {question:q.question,yes:q.yes,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
+  if(session.end&&q.comments)assert(q.delivered,'Feedback delivery missing')
+  return {question:q.question,author:q.maker,comments:q.comments,feedbackDelivered:q.delivered,yes:q.yes,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
    dispatchMilliseconds:complete?Date.parse(dispatched.at(-1).time)-Date.parse(dispatched[0].time):null,
    allDispatchedBeforeFirstBallot:complete&&dispatched.at(-1).id<first.id}
  })})

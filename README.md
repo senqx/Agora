@@ -62,7 +62,7 @@ node agora.cjs run 1
 node agora.cjs status 1
 ```
 
-Run starts asynchronous work. Repeat status as needed. Watch the question, individual votes, decision and submitted version. The standard path has task readiness, interface, acceptance scenarios and handoff votes. Rejections can change this count. All voters receive independent concurrent requests. A provider can queue them internally. Design and test planning run together. The operator can inspect individual ballots in the Workspace checkpoint chain. Models receive only the decision outcome. Budget for at least 84 voter calls on the four-decision path plus planning, coding, review and possible retries. No timer forces completion. A blocked or interrupted session is a result. Record it. To cancel use `node agora.cjs stop 1`. Wait for the journal to stop before Ctrl+C in terminal A. Closing the browser does not stop work.
+Run starts asynchronous work. Repeat status as needed. Watch the question, individual votes, decision and submitted version. The standard path has task readiness, interface, acceptance scenarios and handoff votes. Rejections can change this count. All voters receive independent concurrent requests. A provider can queue them internally. Design and test planning run together. The operator can inspect individual ballots in the Workspace checkpoint chain. Voting models see no peer ballots. After the decision closes, the author receives anonymous change requests for revision. Budget for at least 84 voter calls on the four-decision path plus planning, coding, review and possible retries. No timer forces completion. A blocked or interrupted session is a result. Record it. To cancel use `node agora.cjs stop 1`. Wait for the journal to stop before Ctrl+C in terminal A. Closing the browser does not stop work.
 
 ## 4. Record quality before starting another session
 
@@ -74,7 +74,7 @@ cd ../..
 node benchmark.cjs compare solo
 ```
 
-This creates runs/solo/report.json and stamps runs/solo/checks.json with the latest submitted SHA-256 if a file exists. Find that version in runs/solo/Agora-artifacts/1/SESSION/vVERSION.html using the audit file list. Approval is a request for inspection. Review generated HTML as untrusted code before running it in an isolated environment without credentials or network access. No file means no browser score. The service does not execute these tests. The old probe assumes version-specific variables and must not be reused blindly.
+This creates runs/solo/report.json and stamps runs/solo/checks.json with the latest submitted SHA-256 if a file exists. Find that version in runs/solo/projects/1/artifacts/SESSION/vVERSION.html using the audit file list. Approval is a request for inspection. Review generated HTML as untrusted code before running it in an isolated environment without credentials or network access. No file means no browser score. The service does not execute these tests. The old probe assumes version-specific variables and must not be reused blindly.
 
 Edit checks.json. Record the test method in notes. Keep machine details private. For each check set passed to true, false or null for untested, and seen to a short string with your evidence. Preserve the test order and digest. Use a controlled board, restore state between tests and prevent random spawns from obscuring the observed cells. Use a reviewed test copy or debugger for state setup. Record any instrumentation.
 
@@ -122,3 +122,7 @@ For hardware comparisons run the same model revision and quantization on both ma
 ## 6. Git checkpoint and recovery
 
 Clone the private repository and run git switch -c experiments v0.1.0 before making changes. Run data is ignored. Keep private backups separately. Review staged files and commit identity before pushing.
+
+## Terminal and history
+
+Run the local service once with `node agora.cjs serve`. No browser is required. See [headless operation and waiting states](Agora-Operator-Guide.md#headless-operation-and-waiting-states) for setup, project approvals, answering a question and inspecting a compressed snapshot.

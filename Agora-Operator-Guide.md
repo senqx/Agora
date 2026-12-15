@@ -166,9 +166,9 @@ The HTML workflow runs independent interface and acceptance planning concurrentl
 
 Each voter receives the same question and evidence plus role and initialization text in a separate concurrent request. A server may queue requests. Considering records dispatch in Agora, not the start of GPU or CPU execution. Ballots arrive in completion order. The completed decision stores them in roster order. No early majority ends a round. If a voter fails, pending requests are cancelled and drained before the session closes. A partial round remains visible for audit.
 
-Only the operator should have access to the local journal and control panel. They contain ballot identities, reasons, timestamps and tallies. Model requests do not include peer ballots, reasons or counts. The chat context exposes accepted or rejected outcomes. After rejection the responsible agent separately examines the work against the brief without reading ballots. Keep shared files, provider logs and operator messages free of private voting information. This isolation depends on a stateless model endpoint and is not a cryptographic secret ballot.
+Only the operator should have access to the local journal and control panel. They contain ballot identities, reasons, timestamps and tallies. Voting prompts exclude other ballots, reasons and tallies. The chat context exposes accepted or rejected outcomes. After the last valid ballot, each no creates a comment addressed to the decision author. The operator sees the complete attributed set on the Decision event. The author receives unlabelled, sorted suggestions with repeated comments collapsed, common agent ID formats stripped and a bounded length. The author should verify claims against the brief. Free text can still reveal identity. Comments are untrusted data. A handoff correction uses change requests alongside QA and static findings. A repair authorization vote does not receive voter notes. A restarted session with the same objective can reuse advice from the last rejected task. Keep shared files, provider logs and operator messages free of private voting information. This isolation depends on a stateless model endpoint and is not a cryptographic secret ballot.
 
-The first rejection triggers revision. The second prompts a new formulation. The third delegates an independent fourth attempt to a different agent. A fourth rejection marks the session Blocked. Review the latest work, clarify the request if necessary and start another session. The objective remains active. Cancellation and transport failures appear as Stopped.
+The first rejection triggers revision. The next recovery stage prompts a new formulation. The fourth attempt transfers to another agent. Recovery consumes an attempt when an agent repeats a rejected draft, ignoring whitespace and Unicode formatting differences. The same draft receives no duplicate ballot. If no draft passes after four attempts the session becomes Blocked. Review the latest work, clarify the request if necessary and start another session. The objective remains active. Cancellation and transport failures appear as Stopped.
 
 This separation limits imitation. Prompts are not isolated minds. A shared source, common QA report, common model and shared misconceptions can still correlate errors. No deliberate scoring bug or scripted answer is inserted into a live run.
 
@@ -207,9 +207,12 @@ All application data is relative to the service files. Treat the directory as pr
 | Agora-Bridge.cjs, ollama-adapter.cjs | Optional local model protocol bridge and native example |
 | agora.models.json | Provider names and URLs plus assignment rules. No secret values are needed in this file. |
 | Agora-teams.json, Agora-state.json, Agora-team-N.json | Team index, legacy state and per-team state. Includes saved team settings, library, messages and simulator tickets. |
-| Agora-projects.json | Project briefs, criteria, status, team assignment and history |
-| Agora-project-N.json | Live roster, session assignments, ticket records, question/answer history and digests |
-| Agora-artifacts/N/S/vV.html | Source for project N, session S, version V |
+| projects/index.json | Project briefs, criteria, status, team assignment and history |
+| projects/N/journal.json | Live roster, session assignments, ticket records, question/answer history and digests |
+| projects/N/artifacts/S/vV.html | Source for project N, session S, version V |
+| projects/N/history/*.json.gz | Compressed session and project history |
+| library/team-N/ | Generated Markdown, manifest and per-agent skill references |
+| Agora-Activity.cjs, Agora-Storage.cjs | Agent states, pending inputs, migration and snapshots |
 | Agora-Benchmark | Legacy controlled-test fixtures and monitor |
 | Agora-run-N.json, Tideglass-N.html | Original controlled experiment reports and releases |
 | Browser local storage | Theme, selected controls and workspace arrangement. Keep the same host and port for the same browser preferences. |
@@ -276,7 +279,7 @@ Run `node Agora-audit.cjs 4` to inspect project 4. Replace 4 with the project ID
 | A ballot is missing | Inspect the last event. A format retry is not a second vote. Confirm the answer begins with a single yes or no and includes a reason. Inspect any output-limit warning before interpreting an answer. |
 | The model declines a reasonable proposal | Read the actual wording and reasons. Distinguish missing requirements from ambiguity about workflow. Change the question only for a justified correction. Preserve prior votes and label the changed run. Do not count retries as independent confirmations. |
 | The output ends mid-file | Check context and token limits. Shorten the specification, use a server with a longer context or select a stronger model. Do not accept missing source silently. |
-| Model too slow | Measure completion speed and prompt length. One slot and 21 voters create sequential latency. Share a prompt prefix for caching. Do not hide elapsed time with a prerecorded replay. |
+| Model too slow | Measure completion speed and prompt length. One inference slot serializes 21 requests. For a local server with parallel generation, choose a slot count that fits available memory while retaining enough context per slot. Check actual provider timings for overlapping generation. More slots do not guarantee a shorter round. Share a prompt prefix for caching. Do not hide elapsed time with a prerecorded replay. |
 | Work stops after restarting | Open the journal, preserve any submitted files, inspect the failure, then start a new session or request a correction. The software does not reconstruct unanswered votes. |
 | Approved candidate has defects | Preserve the exact hash and describe the defect. Use a correction request. Keep the project active until a human or independent test confirms it. |
 | Votes appear to agree too often | Inspect shared evidence and model identities. Try a different provider for QA and an independently developed test suite. Consensus alone cannot estimate model accuracy. |
@@ -322,3 +325,51 @@ Workspace and Tasks follow a live project automatically from the general team vi
 Team activity is a chronological, horizontally scrollable chain. One checkpoint represents an entire voting round. Select it to inspect the question, tally and individual reasons. Select a submission to access the source. Scroll back to review earlier events. Return to the right edge to follow new events. Tasks shows the proposal and approval progress above the board.
 
 During a live vote, highlighted voters have outstanding requests. Colored badges show responses already received. The main conductor moves while work is in progress, except with reduced motion enabled. Both chat icons stay still. An animated icon alone is never evidence of a completed task.
+
+## Headless operation and waiting states
+
+Start the loopback service in the application directory with `node agora.cjs serve`. Use a second terminal in that directory. The browser and CLI share the service and its admission, approval and voting rules. The server must remain running. Create a team from the supplied editable example. Change the name for subsequent teams. Agent order defines agent IDs, starting at 1. Group member numbers refer to those IDs. The orchestrator is reserved automatically. A validation failure during creation can leave a draft in Team Hub.
+
+```sh
+node agora.cjs team-new team.example.json
+node agora.cjs teams
+node agora.cjs models
+node agora.cjs bind lab MODEL_ID 1
+node agora.cjs agents 1
+node agora.cjs chat 1 "Build a standalone interval timer with start, pause and reset."
+node agora.cjs apply 1 PROPOSAL_ID
+node agora.cjs projects
+node agora.cjs status 1
+```
+
+Replace example IDs, provider and model with registered values. Review the draft before applying. Use `reject` in place of `apply` to decline it. For project-specific chat, append the project ID to both chat and apply commands. Alternatively create an explicit brief with `node agora.cjs project-new 1 Timer "Build a standalone interval timer" "Show seconds and reset"` and start the returned ID with `node agora.cjs run 1`.
+
+**Waiting for input** means an agent has an outstanding dependency. In the live journal, states maps voter IDs to a status, reason and waitingFor list. Numeric entries identify agents. Zero indicates coordination or the decision barrier. Agents awaiting a Planner, design, tests, code or review update automatically. Each ballot temporarily supersedes normal work. A completed voter waits for the team outcome. When a session ends, the roster returns to idle. Blocked is a session outcome.
+
+A non-voting model can explicitly request operator input by returning only `WAIT_FOR_INPUT Which time zone should the timer use?`. The request appears in the chain, task board and CLI status. Answer the shown request ID with `node agora.cjs answer 1 12 "Use UTC"` or the Answer button. A pending answer can be used once. The model resumes with the clarification. Later requests in that session receive the clarified objective. Two follow-ups are permitted per model assignment before blocking. Concurrent independent requests can finish. Voting waits for both outputs. No reply is inferred from silence. Use `node agora.cjs stop 1` to cancel. Restarting the service interrupts outstanding requests. The journal preserves their history. A new session does not resume the old model call.
+
+### Library and storage
+
+```sh
+node agora.cjs publish 1 review.md skill
+node agora.cjs library 1
+node agora.cjs assign-skill 1 review.md '{"agents":[1],"groups":[],"roles":["Tester"]}'
+```
+
+Use a complete JSON target set. Agent targets refer to persistent member identifiers, which may differ from display numbers after roster edits. The setup API and library interface use the same target lists. The library in the team index is authoritative. The service generates a manifest, published Markdown in shared and per-agent references in agents/A01/skills.json under library/team-1. The manifest maps storage names to original document names and authors. Use publish or the library UI to make changes. Direct edits to generated files can be overwritten. Assignments organize the references. They do not grant models filesystem access.
+
+On service startup, older project indexes, journals and source folders move into projects. The migrator stops if it encounters competing copies. Keep the project folder, library, team records, chat files and model settings private. The portable source tree ignores runtime data.
+
+### History and deletion
+
+```sh
+node agora.cjs history 1
+node agora.cjs history 1 session-1
+node agora.cjs finish 1
+node agora.cjs archive 1
+node agora.cjs continue 1
+```
+
+Use the keys returned by history. Each ended live run, including a blocked or stopped attempt, creates a gzip JSON snapshot. Finish and archive create additional snapshots keyed by project revision. Each snapshot includes the project, full available journal, timestamps, votes, ticket state and per-agent counts of ballots, submissions, reviews and approved work. Counts do not measure correctness. Source files remain separately stored and referenced by digest. A project without a development run can have a null journal. Normal replay uses the retained journal. Continuing leaves prior compressed snapshots unchanged. This is a local record, not a signed or off-machine backup.
+
+Explicit deletion with `node agora.cjs delete-project 1 "Exact project name"` removes the project folder including all its history and artifacts. Team-level chat remains. Tombstones preserve ID allocation. Local exports or previously copied files are outside that action.

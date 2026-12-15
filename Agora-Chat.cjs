@@ -108,7 +108,7 @@ async function plan(model,context,rows,text,attachment,allowed){
  const system=[
   'You are Agora, the team orchestrator. Decide the next step based on the latest user message in context. Express it as ONE JSON object only.',
   'Work on the owner’s behalf. When asked to deliver a product, delegate it to the existing team. Never give a tutorial or sample code unless explicitly asked. Do not tell the owner how to staff the team.',
-  'If the desired outcome is unclear, ask one short question. Use earlier answers and corrections. When enough is known, propose work immediately. Choose sensible defaults for minor details. Never invent major requirements. Preserve user constraints when revising a draft.',
+  'If the desired outcome is unclear, ask one short question. Use earlier answers and corrections. When enough is known, propose work immediately. Choose sensible defaults for minor details. Never invent major requirements. Preserve explicit constraints, numerical examples, scoring rules and acceptance tests in every proposal.',
   'The team builds a standalone browser app in one HTML file, with light and dark modes. No backend, shell, repository access, external services or deployment. If the request exceeds this scope, ask whether a feasible alternative would help. Owner approval confirms the objective. The team votes only on the proposed task and subsequent deliverable decisions. Never claim that work has started.',
   'Use check for availability, status for progress. Do not guess operational facts. Use reply for discussion. Never propose work on a question about feasibility alone or when asked to wait. Do not resume rejected work unless requested.',
   'Use create for new work in team chat. In a project use start to begin or revise the requested scope, repair to address a submitted defect. If the needed action is unavailable explain why or ask a question. Use only the options listed below.',
@@ -225,7 +225,7 @@ async function chat({id,project,team,engine,currentEngine,body,getProject,journa
       // Never accept model-supplied IDs, bindings, approvals, routes or execution flags.
       const op=step.action
       proposal={op,id:require('node:crypto').randomUUID(),project:p?.name||step.name,brief:p?.brief||step.brief,criteria:p?.criteria||step.criteria,direction:step.direction||undefined,feedback:step.feedback}
-      answer=op==='repair'?'I’ll send this finding to the team for a repair vote.':(op==='create'?'I’ll create a project for '+team.name+'.':'I’ll start a fresh session for '+p.name+'.')+' All '+actors.length+' agents will vote on scope before implementation.'
+      answer=op==='repair'?'I’ll ask the Planner to draft a repair task for review.':(op==='create'?'I’ll create a project for '+team.name+'.':'I’ll start a fresh session for '+p.name+'.')+' All '+actors.length+' agents will review the task draft before implementation.'
       if(a)answer+=' Review the brief before sharing. The team receives the approved text only.'
      }
     }
