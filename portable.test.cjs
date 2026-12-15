@@ -110,6 +110,9 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert.equal(build.proposal.op,'create')
  const apply={op:'apply',id:build.proposal.id}
  const result=await (await chat(apply,0)).json()
+ const live=(await (await fetch(url+'/team/1/state')).json()).development
+ assert.equal(live.id,2)
+ assert(live.events>0)
  assert.equal(result.rows.at(-1).proposal.projectId,2)
  assert.equal((await chat(apply,0)).status,400)
  const projects=await (await fetch(url+'/projects')).json()
@@ -122,6 +125,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   await wait(100)
  }
  assert.equal(journal.events.filter(e=>e.type==='Ballot').length,84)
+ const done=(await (await fetch(url+'/team/1/state')).json()).development
+ assert.equal(done.id,2);assert.equal(done.running,false);assert.equal(done.stage,'Ready for inspection')
  await cli('bind','fixture','absent','1','A08')
  const failed=await message('Are all agents available?')
  assert.deepEqual(failed.checks.filter(c=>c.issue).map(c=>c.id),['A08'])
@@ -134,6 +139,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert.equal((await change({...remove,confirm:'Wrong name'})).status,400)
  assert.equal((await change({...remove,revision:0})).status,400)
  assert.equal((await change(remove)).status,200)
+ assert.equal((await (await fetch(url+'/team/1/state')).json()).development.id,1)
  assert.equal((await change(remove)).status,400)
  assert.equal((await (await fetch(url+'/projects')).json()).length,1)
  assert(!fs.existsSync(path.join(dir,'Agora-project-2.json')))

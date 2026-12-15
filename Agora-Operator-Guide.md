@@ -301,3 +301,11 @@ Delete is available on assigned, unassigned, finished and archived cards. The co
 Keep chat in Agora available without provider registration. Connect each external identity explicitly per team and, where relevant, per project. Prefer a dedicated private bot conversation with verified sender and thread IDs. A label is useful for routing after identity verification. Use message IDs for deduplication and suppress echoes. Keep external channels read-only initially and open the corresponding Workspace for approvals.
 
 The older /bridge/message endpoint handles authenticated legacy commands. It is separate from this model conversation and can change simulation state. It does not provision external accounts, synchronize threads or deliver notifications. Do not expose it directly to the internet.
+
+### Monitoring the team
+
+Workspace and Tasks follow a live project automatically from the general team view. A project-specific URL stays on the selected project and shows a link if another project is running. Live activity comes from the recorded project journal. The general view follows the most recent project with recorded events when no project is running. Use Projects to inspect earlier runs.
+
+A proposal can have many votes before the team creates an implementation ticket. Tasks shows the proposed scope, revision number, ballot progress and outcomes above the board. Expand the scope or open Activity for the actual reasons. A rejected scope can return to planning twice. If all three proposals fail, the project session stops with zero implementation tickets. Its project can still be active for a later session. An approval in chat authorizes the run, while the team vote determines whether implementation begins.
+
+During a live vote, the highlighted agent is the one currently considering the question. Colored badges show responses already received. The main conductor moves while work is in progress, except with reduced motion enabled. Both chat icons stay still. An animated icon alone is never evidence of a completed task.

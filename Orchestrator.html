@@ -23,11 +23,18 @@
 #oNote:empty{display:none}
 #oFileName span{flex:1}
 @media(max-width:600px){#oDock{right:10px;bottom:10px;max-width:calc(100% - 20px)}#oDock #oLaunch{width:46px;height:46px}}
+#oDock #oLaunch,#oDock #oClose{position:relative;color:var(--ink)}
+#oLaunch .bubbleOutline{width:84%;height:84%;position:absolute;inset:8%}
+#oLaunch .gem{width:50%;height:50%;position:absolute;left:25%;top:20%}
+#oClose .bubbleOutline{position:absolute;width:26px;height:26px}
+#oClose .bubbleChevron{position:absolute;top:7px;width:15px;height:15px}
+#oDock #oLaunch:hover{transform:none;background:var(--card);border-color:var(--guide)}
+#network .hubGem .gem{overflow:visible}
 </style>
 <div id=oDock>
-<button id=oLaunch title="Chat with Orchestrator" aria-label="Chat with Orchestrator" aria-expanded="false" aria-controls="oChat">ICON32</button>
+<button id=oLaunch title="Chat with Orchestrator" aria-label="Chat with Orchestrator" aria-expanded="false" aria-controls="oChat"><svg class="bubbleOutline" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M24 4C12 4 4 11 4 21c0 6 3 10 8 14l-2 9 11-6h3c12 0 20-7 20-17S36 4 24 4Z"/></svg>ICON32</button>
 <div id=oChat hidden role=region aria-label="Orchestrator chat">
-<div id=oHead>ICON28<strong>Orchestrator</strong><button id=oClose aria-label="Close chat">×</button></div>
+<div id=oHead>ICON28<strong>Orchestrator</strong><button id=oClose aria-label="Collapse Orchestrator chat" title="Collapse chat"><svg class="bubbleOutline" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M24 4C12 4 4 11 4 21c0 6 3 10 8 14l-2 9 11-6h3c12 0 20-7 20-17S36 4 24 4Z"/></svg><svg class="bubbleChevron" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 5 5 5-5"/></svg></button></div>
 <div id=oFeed role=log aria-live=polite></div>
 <div id=oNote role=status></div>
 <div id=oFileName hidden><span></span><button id=oRemove aria-label="Remove attachment">×</button></div>
@@ -152,7 +159,7 @@ function followConductor(root){
  let frame=0
  function paint(t){
   const [arms,baton,nod]=conductingPose(t)
-  for(const svg of root.querySelectorAll('svg.gem')){
+  for(const svg of root.querySelectorAll('#network .hubGem svg.gem')){
    if(!svg.getClientRects().length&&t)continue
    svg.querySelector('.beatArms')?.setAttribute('d',arms)
    svg.querySelector('.beatStick')?.setAttribute('d',baton)
