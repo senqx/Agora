@@ -12,19 +12,31 @@ function transition(r,e){
    if(e.stage==='Proposal')wait([e.to],'Task draft')
    set(e.to,'Working',e.stage);break
   case 'Assigned':wait([0],'Design and test assignments');break
-  case 'Dependencies':wait(e.agents,e.text);break
+  case 'Dependencies':
+   wait(e.agents.length?e.agents:e.waiting||[],e.text)
+   for(const t of r.tickets||[]){
+    if(t.done||!t.dependsOn||e.agents.includes(t.owner))continue
+    const pending=t.dependsOn.map(id=>r.tickets.find(x=>x.id===id)).filter(x=>x&&!x.done)
+    if(pending.length)set(t.owner,'Waiting for input',pending.map(x=>x.title).join(', '),pending.map(x=>x.owner))
+   }
+   for(const id of e.waiting||[])set(id,'Waiting for input','Operator response',['user'])
+   break
   case 'Preparing':case 'Planning':case 'Investigating':case 'Working':case 'Repair':
    if(['Working','Repair'].includes(e.type))wait([e.actor],'Implementation')
    set(e.actor,'Working',e.stage||e.text);break
+  case 'Testing':wait([e.actor],'Browser checks');set(e.actor,'Working',e.text);break
+  case 'Test results':set(e.actor,'Working','Source review');break
+  case 'Queued':set(e.actor,'Queued',e.text);break
+  case 'Generating':set(e.actor,'Working',e.text);break
   case 'Submitted':wait([e.to],'Source review');set(e.to,'Working','Review');break
-  case 'Proposal':case 'Design':case 'Acceptance scenarios':case 'Review':case 'Diagnosis':
+  case 'Task revision':case 'Contribution':case 'Proposal':case 'Design':case 'Acceptance scenarios':case 'Review':case 'Diagnosis':
    for(const state of Object.values(states)){
     state.waitingFor=state.waitingFor.filter(id=>id!==e.actor)
     if(state.status==='Waiting for input'&&!state.waitingFor.length)state.reason='Next decision'
    }
    set(e.actor,'Waiting for input','Next decision',[0]);break
   case 'Waiting for input':set(e.actor,e.type,e.text,['user']);break
-  case 'Input received':set(e.actor,'Working','Resuming with answer');break
+  case 'Input received':if(states[e.actor]?.status!=='Voting')set(e.actor,'Working','Resuming with answer');break
   case 'Voting':all('Voting',e.question);break
   case 'Ballot':set(e.actor,'Waiting for input','Decision pending',[0]);break
   case 'Decision':wait([0],e.yes?'Accepted':'Rejected');break
@@ -59,3 +71,56 @@ function inputQueue(signal,emit,r){
  return {ask,answer}
 }
 module.exports={transition,inputQueue}
+
+// A group decision is a proxy label. Never score a pending or abandoned round.
+function voteScore(events,id){
+ let accepted=0,rejected=0,yes=0,no=0
+ for(const e of events){
+  if(typeof e.yes!=='boolean'||!e.ballots?.length)continue
+  const vote=e.ballots.find(b=>b.actor===id)
+  if(typeof vote?.yes!=='boolean')continue
+  if(e.yes){accepted++;if(vote.yes)yes++}
+  else{rejected++;if(!vote.yes)no++}
+ }
+ const total=accepted+rejected,matches=yes+no
+ return {accepted,rejected,yes,no,total,matches,percent:total?Math.round(1000*matches/total)/10:null}
+}
+
+// Also embedded in the workspace. Keep this independent of Node and the DOM.
+function chainHead(events,running){
+ const labels={'Task completed':'Task completed',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
+ const checkpoints=[],active=new Map()
+ let work='',round=null,received=0
+ const add=(e,title)=>{checkpoints.push({id:e.id,title});work='';round=null}
+ for(const e of events){
+  if(e.type==='Preparing')active.set(e.actor,e.stage)
+  if(['Design','Acceptance scenarios','Contribution','Task revision','Invalid tests','Unchanged draft','Waiting for input'].includes(e.type))active.delete(e.actor)
+  if(e.type==='Voting'||e.type==='Dependencies')active.clear()
+  if(e.type==='Decision'){add(e,e.yes?'Accepted':'Rejected');continue}
+  if(labels[e.type]){add(e,e.type==='Task completed'?e.text:labels[e.type]);if(e.type==='Submitted')work='Checking version '+e.version;else if(e.type==='Test results')work='Reviewing results';continue}
+  if(e.type==='Voting'){round=e;received=0}
+  if(round&&e.type==='Ballot'&&e.decision===round.id)received++
+  if(round){work='Voting · '+received+'/'+round.expected;continue}
+  if(['Preparing','Working','Repair','Planning','Investigating','Testing','Draft retry','Waiting for input','Delegated','Dependencies','Connecting'].includes(e.type))
+   work=e.type==='Waiting for input'?e.type:e.type==='Preparing'?'Preparing '+e.stage:e.text
+ }
+ if(active.size)work=active.size===1?'Preparing '+[...active.values()][0]:active.size+' agents preparing tasks'
+ return {checkpoints,head:checkpoints.at(-1)?.title||'Start',working:running?(work||'Preparing next step'):null}
+}
+module.exports.voteScore=voteScore
+module.exports.chainHead=chainHead
+
+// Only the destination consumes the message. Intermediaries forward it unchanged.
+function route(mesh,from,to){
+ if(from===to)return [from]
+ const group=id=>mesh.groups.find(g=>g.members.includes(id))
+ const x=group(from),y=group(to)
+ const linked=(edges,a,b)=>edges.some(([i,j])=>i===a&&j===b||j===a&&i===b)
+ for(const g of [x,y])if(g&&!g.members.includes(g.lead))throw Error('Missing group lead')
+ if(from&&to&&(mesh.full||x&&x===y||linked(mesh.direct,from,to)))return [from,to]
+ const hops=[from,x?.lead??from]
+ if(!(x&&y&&linked(mesh.links,x.id,y.id)))hops.push(0)
+ hops.push(y?.lead??to,to)
+ return [...new Set(hops)]
+}
+module.exports.route=route

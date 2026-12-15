@@ -53,6 +53,9 @@ async function contract(mode){
    }
    if(cmd.startsWith('Begin'))retries++
   }
+  if(cmd.startsWith('As Planner'))content=JSON.stringify({plan:content,tasks:[{title:'Widget',owner:1,work:'Build widget',after:[]},...(mode==='graph'?[{title:'Label',owner:4,work:'Label widget',after:[1]}]:[])]})
+  if(cmd.startsWith('Complete the assigned'))content=mode==='waiting'&&!input[0].content.includes('Operator response: Blue')?'WAIT_FOR_INPUT Which color?':'component-output-'+messages.length
+  if(cmd.startsWith('Write executable'))content='[{"name":"Load","steps":[["count","body",1]]}]'
   if(cmd.startsWith('Return only'))content='<html><body>Protocol '+(++version)+'</body></html>'
   const short=cmd.startsWith('As Planner')&&((mode==='short'&&drafts++===0)||mode==='truncated')
   send({choices:[{message:{content:short?'TRUNCATED_SENTINEL':content},finish_reason:short?'length':'stop'}]})
@@ -62,9 +65,12 @@ async function contract(mode){
  if(mode==='clean')actors[10].role='Planner'
  const session={id:1,assignments:[null,...actors].map(a=>({actor:a?.id||0,model:mode==='missing'?'unknown':'fixture',provider:'local',endpoint:'http://127.0.0.1:'+service.address().port+'/v1'}))}
  const events=[],files=[],r={tickets:[],events}
- const emit=(type,text,data)=>{const e={id:events.length+1,type,text,...data};events.push(e);return e}
+ let resume,answered=false
+ const emit=(type,text,data)=>{const e={id:events.length+1,type,text,...data};events.push(e)
+  if(type==='Decision'&&resume&&!answered){answered=true;resume('Blue')}
+  return e}
  let error
- try{await workflow({prior:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>files.push(name),signal:new AbortController().signal,auth:()=>''})}
+ try{await workflow({askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks:async()=>[{name:'Load',passed:mode!=='failedTests'}],prior:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
  catch(e){error=e}
  finally{service.closeAllConnections();service.close()}
  return {files,events,r,error,retries,messages,peak,session}
@@ -131,7 +137,7 @@ for(const mode of ['clean','repair','scope','short','truncated','duplicate','blo
   assert(seq.slice(0,21).every(e=>e.type==='Considering'))
  }
 
- assert.equal(decisions.length,mode==='repair'?6:mode==='scope'?5:mode==='transfer'?7:mode==='followup'?2:4)
+ assert.equal(decisions.length,mode==='repair'?8:mode==='scope'?7:mode==='transfer'?9:mode==='followup'?5:6)
  if(mode==='clean'){
   const types=c.events.map(e=>e.type)
   assert(types.lastIndexOf('Preparing')<Math.min(types.indexOf('Design'),types.indexOf('Acceptance scenarios')))
@@ -174,8 +180,8 @@ test('Local slots bound dispatch, with independent reasoned ballots for every vo
  assert.equal(c.peak,4)
  assert(c.session.inference.some(x=>x.queueMs>=20))
  const rounds=c.events.filter(e=>e.type==='Decision')
- assert.equal(rounds.length,4)
- assert.equal(c.retries,4)
+ assert.equal(rounds.length,6)
+ assert.equal(c.retries,6)
  for(const d of rounds){
   assert.equal(d.ballots.length,21)
   assert.equal(d.comments.length,1)
@@ -208,4 +214,110 @@ test('A suspended host does not consume a model deadline on resume',t=>{
  for(let i=0;i<3;i++){now+=1000;tick()}
  assert(limit.signal.aborted)
  limit.close()
+})
+
+test('Approved executable checks remain binding even when every handoff vote is yes',async()=>{
+ const c=await contract('failedTests')
+ assert.equal(c.error?.code,'REVIEW_BLOCKED')
+ assert.equal(c.events.filter(e=>e.type==='Tests approved').length,1)
+ const runs=c.events.filter(e=>e.type==='Test results')
+ assert.equal(runs.length,3)
+ assert.equal(new Set(runs.map(e=>e.suiteHash)).size,1)
+ assert(!c.events.some(e=>e.type==='Approved'))
+})
+test('Agreement counts closed yes and no outcomes once, including minority ballots',()=>{
+ const {voteScore,chainHead}=require('./Agora-Activity.cjs')
+ const events=Array.from({length:10},(_,i)=>({id:i+1,type:'Decision',yes:i<5,ballots:[{actor:1,yes:i<4||i===9}]}))
+ events.push({type:'Voting',id:11,expected:21},{type:'Ballot',decision:11,actor:1,yes:true})
+ assert.deepEqual(voteScore(events,1),{yes:4,no:4,accepted:5,rejected:5,matches:8,total:10,percent:80})
+ assert.equal(voteScore(events,2).percent,null)
+ assert.equal(chainHead(events,true).working,'Voting · 1/21')
+ assert.equal(chainHead(events,false).working,null)
+})
+
+test('Independent workers overlap and approved prerequisites feed dependent tasks',async()=>{
+ const c=await contract('graph')
+ assert.ifError(c.error)
+ const [first,second]=c.r.tickets
+ assert.deepEqual(second.dependsOn,[first.id])
+ const start=c.events.findIndex(e=>e.ticket===second.id&&e.type==='Preparing')
+ const done=c.events.findIndex(e=>e.ticket===first.id&&e.type==='Task completed')
+ assert(done>0&&start>done)
+ assert(c.messages.some(m=>m.startsWith('Complete the assigned')&&m.includes(first.output)))
+ assert(c.messages.some(m=>m.startsWith('Return only')&&m.includes(second.output)))
+ assert.equal(new Set(c.events.slice(0,done).filter(e=>e.type==='Preparing').map(e=>e.actor)).size,3)
+})
+
+test('One worker waiting for input yields to productive work and the private vote', {timeout:6000},async()=>{
+ const c=await contract('waiting')
+ assert.ifError(c.error)
+ const order=c.events.map(e=>e.type)
+ assert(order.indexOf('Design')<order.indexOf('Contribution'))
+ assert.equal(c.r.tickets.filter(t=>t.done).length,4)
+})
+test('Planner cannot assign an outsider or create circular prerequisites',()=>{
+ const {parse}=require('./Agora-Plan.cjs')
+ for(const [owner,after] of [[0,[]],[99,[]],[1,[1]],[1,[2]]]){
+  assert.throws(()=>parse(JSON.stringify({plan:'build',tasks:[{owner,after,title:'a',work:'b'}]}),[{id:1}]))
+ }
+ const checks=require('./Agora-Checks.cjs')
+ for(const steps of [[['click','a']],[['shell','cmd']],[['text','body']]])assert.throws(()=>checks.parse(JSON.stringify([{name:'test',steps}])))
+})
+
+test('Connections use intragroup links, authorized lead relays and the orchestrator',()=>{
+ const {route}=require('./Agora-Activity.cjs')
+ const mesh={groups:[{id:8,members:[1,2],lead:1},{id:9,members:[3,4],lead:3}],direct:[],links:[]}
+ assert.deepEqual(route(mesh,2,1),[2,1])
+ assert.deepEqual(route(mesh,0,4),[0,3,4])
+ assert.deepEqual(route(mesh,2,4),[2,1,0,3,4])
+ assert.deepEqual(route(mesh,5,4),[5,0,3,4])
+ mesh.links.push([8,9])
+ assert.deepEqual(route(mesh,2,4),[2,1,3,4])
+ mesh.direct.push([2,4])
+ assert.deepEqual(route(mesh,4,2),[4,2])
+})
+test('Optional channels are disabled by default, filter and deduplicate inbound messages, and disconnect',async()=>{
+ const {create}=require('./Agora-Plugins.cjs')
+ const sent=[],requests=[],inbox=[],plugin={id:'fixture',name:'Test',fields:['TOKEN'],async send(c,text){sent.push(text)},async read(){return inbox.slice()}}
+ let saved
+ const options={providers:[plugin],active:id=>id===3,reply:async(id,text)=>{requests.push([id,text]);return 'Answer'},atomic:(f,data)=>{saved=JSON.stringify(data)},file:require('node:path').join(__dirname,'missing-fixture-'+Date.now()+'.json')}
+ const empty=create({...options,env:{}})
+ assert.throws(()=>empty.set(3,{id:'fixture',enabled:true}))
+ const hub=create({...options,env:{AGORA_FIXTURE_3_TOKEN:'sensitive'}})
+ assert.equal(hub.list(3)[0].enabled,false)
+ hub.notify(3,'Hidden');await hub.tick()
+ assert.deepEqual(sent,[])
+ assert.throws(()=>hub.set(2,{id:'fixture',enabled:true}))
+ hub.set(3,{id:'fixture',enabled:true,inbound:true})
+ hub.notify(3,'Done')
+ const time=Date.now()+100
+ inbox.push({id:'a',time:1,text:'Agora 3: old'},{id:'b',time,text:'unrelated'},{id:'c',time,text:'Agora 4: other'},{id:'d',time,text:'Agora 3: Hello'})
+ await Promise.all([hub.tick(),hub.tick()]);await hub.tick()
+ assert.deepEqual(requests,[[3,'Hello']])
+ assert.deepEqual(sent,['Team 3 · Done','Team 3 · Answer'])
+ assert(!saved.includes('sensitive')&&!JSON.stringify(hub.list(3)).includes('sensitive'))
+ hub.notify(3,'Discard')
+ hub.set(3,{id:'fixture',enabled:false})
+ await hub.tick()
+ assert.equal(sent.length,2)
+})
+test('Teams, Outlook and Telegram use only the configured recipient and sender',async t=>{
+ const {builtins}=require('./Agora-Plugins.cjs')
+ const calls=[],c={CHAT:'42',USER:'u',EMAIL:'operator@example.invalid',TOKEN:'fixture'},signal=new AbortController().signal
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  calls.push([url,opts])
+  if(url.includes('getUpdates'))return Response.json({result:[42,43].map(i=>({update_id:i,message:{chat:{type:'private',id:42},from:{id:i},date:100,text:'Agora 1: hello'}}))})
+  if(opts.body)return Response.json({})
+  if(url.includes('inbox'))return Response.json({value:['other',c.EMAIL].map(address=>({id:'x',receivedDateTime:new Date().toISOString(),subject:'Agora 1',from:{emailAddress:{address}},body:{content:'hello'}}))})
+  return Response.json({value:['u','other'].map(id=>({id,createdDateTime:new Date().toISOString(),from:{user:{id}},messageType:'message',body:{contentType:'html',content:'<p>Agora 1: hello</p>'}}))})
+ })
+ for(const p of builtins){
+  await p.send(c,'Hello',signal)
+  const messages=await p.read(c,{team:1},signal)
+  assert.deepEqual(messages.filter(m=>m.text).map(m=>m.text),['Agora 1: hello'])
+ }
+ assert(calls.every(([,o])=>o.redirect==='error'))
+ assert.match(calls[0][0],/chats\/42\/messages$/)
+ assert.equal(JSON.parse(calls[2][1].body).message.toRecipients[0].emailAddress.address,c.EMAIL)
+ assert.equal(JSON.parse(calls[4][1].body).chat_id,'42')
 })

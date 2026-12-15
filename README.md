@@ -125,4 +125,6 @@ Clone the private repository and run git switch -c experiments v0.1.0 before mak
 
 ## Terminal and history
 
-Run the local service once with `node agora.cjs serve`. No browser is required. See [headless operation and waiting states](Agora-Operator-Guide.md#headless-operation-and-waiting-states) for setup, project approvals, answering a question and inspecting a compressed snapshot.
+Run the local service once with `node agora.cjs serve`. The web UI is optional. Executable HTML acceptance tests require a local Chromium browser. Set AGORA_BROWSER to its absolute executable path if automatic discovery fails. See [headless operation and waiting states](Agora-Operator-Guide.md#headless-operation-and-waiting-states) for setup, project approvals, answering a question and inspecting a compressed snapshot.
+
+See the [operator guide](Agora-Operator-Guide.md#communication-plugins) for optional chat connections, work scheduling, browser checks and live scoring.

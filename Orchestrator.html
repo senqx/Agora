@@ -5,6 +5,8 @@
 #oDock button{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;border:0;padding:0;border-radius:50%;background:transparent;color:var(--mut);font-size:20px}
 #oDock button:hover{background:var(--base);color:var(--ink)}
 #oDock #oLaunch{width:54px;height:54px;border:1px solid #e4a54380;background:var(--card);box-shadow:0 4px 18px #16213226;transition:transform .16s}
+#oAlert{position:absolute;right:62px;bottom:10px;white-space:nowrap;box-shadow:0 3px 12px #0001}
+#oDock #oAlert{height:34px;width:auto;padding:0 12px;border-radius:12px;border:1px solid var(--edge);background:var(--card);color:var(--ink);font:600 13px system-ui}
 #oDock #oLaunch:hover{transform:translateY(-2px)}
 #oChat{display:flex;flex-direction:column;width:346px;max-width:100%;height:min(456px,68dvh);min-height:0;overflow:hidden;border:1px solid var(--edge);border-radius:20px;background:var(--card);box-shadow:0 12px 44px #10172324;font:14px/1.45 system-ui}
 #oHead,#oForm,#oFileName{display:flex;align-items:center;gap:8px;padding:12px 14px}
@@ -32,6 +34,7 @@
 #network .hubGem .gem{overflow:visible}
 </style>
 <div id=oDock>
+<button id=oAlert hidden aria-live=polite></button>
 <button id=oLaunch title="Chat with Orchestrator" aria-label="Chat with Orchestrator" aria-expanded="false" aria-controls="oChat"><svg class="bubbleOutline" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M24 4C12 4 4 11 4 21c0 6 3 10 8 14l-2 9 11-6h3c12 0 20-7 20-17S36 4 24 4Z"/></svg>ICON32</button>
 <div id=oChat hidden role=region aria-label="Orchestrator chat">
 <div id=oHead>ICON28<strong>Orchestrator</strong><button id=oClose aria-label="Collapse Orchestrator chat" title="Collapse chat"><svg class="bubbleOutline" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M24 4C12 4 4 11 4 21c0 6 3 10 8 14l-2 9 11-6h3c12 0 20-7 20-17S36 4 24 4Z"/></svg><svg class="bubbleChevron" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 5 5 5-5"/></svg></button></div>
@@ -49,7 +52,48 @@
  const el=id=>document.getElementById('o'+id),dock=el('Dock'),feed=el('Feed'),input=el('Text'),note=el('Note'),file=el('File')
  document.getElementById('stageShell').append(dock)
  const url='/orchestrator/'+spaceId+'/'+selectedProject
- let busy=false
+ let busy=false,notice=null,seen=''
+ function displayNotice(){
+  document.getElementById('oUpdate')?.remove()
+  const alert=el('Alert')
+  alert.hidden=true
+  if(!notice)return
+  if(el('Chat').hidden){
+   alert.textContent=notice.label
+   alert.hidden=seen===notice.key
+   return
+  }
+  seen=notice.key
+  const d=line(notice.text,'offer')
+  d.id='oUpdate'
+  if(notice.question){
+   const b=document.createElement('button')
+   b.textContent='Answer'
+   b.onclick=()=>inputDialog(notice.question)
+   d.append(b)
+  }else{
+   const link=document.createElement('a')
+   link.href=notice.href
+   link.textContent=notice.download?'Download result':'View tasks'
+   d.append(document.createElement('br'),link)
+  }
+  feed.scrollTop=feed.scrollHeight
+ }
+ window.agoraUpdate=(r,id,name)=>{
+  const last=r.events?.at(-1),q=r.running&&r.questions?.[0]
+  const approved=!r.running&&last?.type==='Ready for inspection'&&r.events.findLast(e=>e.type==='Approved'&&e.session===last.session)
+  const stopped=!r.running&&['Stopped','Blocked','Interrupted'].includes(last?.type)
+  const key=[id,q?.id||last?.id].join('-')
+  if(!q&&!approved&&!stopped){notice=null;displayNotice();return}
+  if(notice?.key===key)return
+  const prefix=(name||'Project '+id)+' · '
+  notice={key,question:q?.id,download:!!approved,
+   label:q?'Input needed':approved?'Ready for review':'Needs attention',
+   text:prefix+(q?q.text:approved?'The team approved version '+approved.version+'. It’s ready for your inspection.':'Work stopped. '+last.text),
+   href:approved?'/artifact/'+id+'/'+approved.session+'/'+approved.version:'/team/'+spaceId+'/?project='+id+'#tasks'}
+  displayNotice()
+ }
+ el('Alert').onclick=()=>open(true)
  function line(text,style=''){
   const d=document.createElement('div');d.className=style;d.textContent=text;feed.append(d);return d
  }
@@ -107,13 +151,14 @@
    const data=await res.json()
    if(!res.ok)throw Error(data.error)
    if(body?.op==='send'){input.value='';clear();grow()}
-   draw(data);note.textContent=''
+   draw(data);displayNotice();note.textContent=''
   }catch(e){el('Pending')?.remove();note.textContent=e.message}
   finally{busy=false;for(const k of ['Text','Attach','Remove','Send'])el(k).disabled=false
    if(!el('Chat').hidden&&document.activeElement===document.body)input.focus()}
  }
  function open(show){
   el('Launch').hidden=show;el('Launch').setAttribute('aria-expanded',String(show));el('Chat').hidden=!show
+  displayNotice()
   if(show){request();if(!busy)input.focus()}else el('Launch').focus()
  }
  el('Launch').onclick=()=>open(true);el('Close').onclick=()=>open(false)

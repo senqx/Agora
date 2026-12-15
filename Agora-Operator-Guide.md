@@ -153,27 +153,28 @@ Choose an active, launched team. An odd roster of at least three and a passing s
 |---|---|---|
 | Connection | Service | Resolve every binding, including the orchestrator. Check each provider's model list. Stop if any assigned ID is missing. |
 | Objective | A00 | Record the approved goal and delegate planning without a ballot. |
-| Planning | Dedicated or temporary Planner | Propose one actionable task with observable checks. The team retains the same voter count. |
-| Creation vote | All voting agents | Review the draft for a clear deliverable and checks. Only a majority-approved draft opens an implementation ticket. |
+| Planning | Dedicated or temporary Planner | Propose an integration plan with concrete checks, component owners and prerequisite task numbers. The team retains the same voter count. |
+| Creation vote | All voting agents | Approve the plan and vote on each proposed component before its ticket opens. |
 | Assignment | Service | Select the first engineering or developer role as author, the first distinct tester or QA role as reviewer, and a third design role. Use distinct roster entries as fallbacks. |
 | Interface guidance | Designer | Produce layout, theme and interaction guidance for the author. |
-| Test plan | Reviewer | Propose concrete scenarios and edge cases. |
+| Test plan | Reviewer | Author executable JSON scenarios and edge cases. |
 | Design vote | All voting agents | Decide whether to adopt the proposed design. |
 | Acceptance vote | All voting agents | Decide whether these scenarios are sufficient to begin. |
 | Implementation | Author | Generate a complete HTML document with inline CSS and JavaScript. No earlier game or template is supplied to the first attempt. |
 | Static inspection | Service | Save exact normalized candidate, calculate SHA-256, check document bounds, detect selected dependencies, parse inline JavaScript without executing it and detect unchanged repairs. |
-| Review | Reviewer | Inspect the source and describe findings against the proposed scenarios. This is a model's source review. |
+| Browser checks | Service | Execute the approved suite against the candidate. Record results alongside the file. |
+| Review | Reviewer | Inspect the source and recorded results. Explain any remaining defects. |
 | Handoff vote | All voting agents | Answer whether the candidate meets acceptance criteria. Reviewers receive the source, design, tests, QA report and static findings. |
 | Repair vote | All voting agents | If a candidate needs changes and attempts remain, decide whether to authorize revision. The next prompt includes the previous source and findings. |
-| Inspection | Operator | A majority-approved candidate with passing static checks is available for functional inspection. Decide whether to finish the project. |
+| Inspection | Operator | A majority-approved candidate with passing static and browser checks is available for functional inspection. Decide whether to finish the project. |
 
-The implementation budget is three versions. No number of voting rounds is required to fill a quota. Each decision opens a distinct question. The operator can see whose request is in progress and the received answers. Any voter can disagree with the author. The author votes as well. A00 coordinates and does not vote. With 21 voters, at least 11 yes answers are required and all 21 must have replied. A rejected draft enters recovery. The approved objective stays active. A failed handoff goes to the repair decision when budget remains. A static failure blocks handoff even if the model vote passes.
+The implementation budget is three versions. No number of voting rounds is required to fill a quota. Each decision opens a distinct question. The operator can see whose request is in progress and the received answers. Any voter can disagree with the author. The author votes as well. A00 coordinates and does not vote. With 21 voters, at least 11 yes answers are required and all 21 must have replied. A rejected draft enters recovery. The approved objective stays active. A failed handoff goes to the repair decision when budget remains. A failed static or browser check blocks handoff even if the model vote passes.
 
 ### Parallel work and private voting
 
 The orchestrator delegates to the first role containing the word Planner. Without one, it chooses the first manager, analyst or lead, then falls back to the design agent. This is a session assignment. It changes neither the saved role nor the model binding. The journal records the objective, planner, author of the approved draft and implementation owner.
 
-The HTML workflow runs independent interface and acceptance planning concurrently. Each active stage finishes its current request before voting starts. The team pauses new development and the simulation timer skips work during the vote. Each prepared proposal receives a separate round in stable order. Work resumes after all pending questions are decided. Accepted drafts survive retries. The runner supports one live project per team and one implementation ticket per session. It does not suspend a provider mid-generation.
+The HTML workflow starts ready component, design and testing tasks concurrently, with at most one task per owner per batch. Each active stage finishes its current request before voting starts. The team pauses new development and the simulation timer skips work during the vote. Each prepared proposal receives a separate round in stable order. Work resumes after all pending questions are decided. Accepted drafts survive retries. The runner supports one live project per team and multiple component tickets with one final integration per session. It does not suspend a provider mid-generation.
 
 Each voter receives the same question and evidence plus role and initialization text in a separate concurrent request. Considering means that Agora has scheduled a review. It includes time waiting for a slot. Ballots arrive in completion order. The completed decision stores them in roster order. No early majority ends a round. If a voter fails, pending requests are cancelled and drained before the session closes. A partial round remains visible for audit.
 
@@ -183,13 +184,13 @@ The first rejection triggers revision. The next recovery stage prompts a new for
 
 This separation limits imitation. Prompts are not isolated minds. A shared source, common QA report, common model and shared misconceptions can still correlate errors. No deliberate scoring bug or scripted answer is inserted into a live run.
 
-On llama.cpp the runner requests a JSON ballot with exactly two fields. For example, {"vote":"NO","reason":"Add a restart test that verifies the initial score."} A server rejecting the schema with HTTP 400 or 422 gets a request without schema enforcement. Other servers receive a plain text prompt requiring YES or NO followed by a reason. The parser supports both forms, including emphasis or an Answer prefix for text. A response marked truncated is invalid. An invalid format triggers one explicit reformat request. A second failure stops the session. Network failure, missing model, empty response and invalid ballots never count as no, yes or abstention. A partial round does not become a decision. The service requests temperature 0.25. It limits ballot output to 160 tokens, format retries to 192, task drafts to 360, QA to 650 and implementation to 6,500. A truncated task, design or test proposal is discarded. The agent gets one concise rewrite request at double the output limit. A second truncation blocks that session before the draft reaches voters. Other small outputs can be cut short by a provider. The implementation runner rejects long responses flagged as truncated. Model availability checks allow 12 seconds in the runner. Browser catalog discovery allows eight seconds.
+On llama.cpp the runner requests a JSON ballot with exactly two fields. For example, {"vote":"NO","reason":"Add a restart test that verifies the initial score."} A server rejecting the schema with HTTP 400 or 422 gets a request without schema enforcement. Other servers receive a plain text prompt requiring YES or NO followed by a reason. The parser supports both forms, including emphasis or an Answer prefix for text. A response marked truncated is invalid. An invalid format triggers one explicit reformat request. A second failure stops the session. Network failure, missing model, empty response and invalid ballots never count as no, yes or abstention. A partial round does not become a decision. The service requests temperature 0.25. It limits ballot output to 160 tokens, format retries to 192, plan drafts to at most 4,000, executable test drafts to 1,400, QA to 650 and implementation to 6,500. A truncated task, design or test proposal is discarded. The agent gets one concise rewrite request at double the output limit. A second truncation blocks that session before the draft reaches voters. Other small outputs can be cut short by a provider. The implementation runner rejects long responses flagged as truncated. Model availability checks allow 12 seconds in the runner. Browser catalog discovery allows eight seconds.
 
 Each project session runs one queue per endpoint. The runner detects llama.cpp from the model catalog and reads total_slots from /props, falling back to four if unavailable. Other providers default to the team size. Set AGORA_MODEL_SLOTS to a positive integer before starting the control server to override auto-detection. For example, use 2 for a server supporting two concurrent generations. External clients and other teams can still occupy provider slots.
 
 The deadline starts when Agora dispatches the HTTP request. It covers the response headers and body and is the largest of 300 seconds, half a second per allowed output token and 30 milliseconds per character of serialized input messages. This gives a 6,500-token implementation up to 3,250 seconds. A one-second heartbeat charges at most two seconds per tick, so host suspension or long event loop stalls do not exhaust a request on resume. Queue and request metrics still measure wall time. Stop cancels outstanding calls. The session.inference list records actor, slot limit, local queue time (queueMs), request duration (requestMs) and whether schema enforcement was requested for each successful completion. Request duration includes any delay inside the provider. These measurements are kept out of model prompts.
 
-On a clean path there are three planning decisions and one handoff decision. A correction adds a repair authorization and another handoff. This is the current HTML workflow. An application with more work packages would need additional scoped tickets and decisions. Agent count is independent of the number of decision points. Model request count also includes planning, design, QA and source generation, plus any format retries.
+Each new component adds a creation and delivery vote. A correction adds a repair authorization and another handoff. The work determines the decision count.
 
 ### Monitoring a project
 
@@ -390,3 +391,49 @@ node agora.cjs continue 1
 Use the keys returned by history. Each ended live run, including a blocked or stopped attempt, creates a gzip JSON snapshot. Finish and archive create additional snapshots keyed by project revision. Each snapshot includes the project, full available journal, timestamps, votes, ticket state and per-agent counts of ballots, submissions, reviews and approved work. Counts do not measure correctness. Source files remain separately stored and referenced by digest. A project without a development run can have a null journal. Normal replay uses the retained journal. Continuing leaves prior compressed snapshots unchanged. This is a local record, not a signed or off-machine backup.
 
 Explicit deletion with `node agora.cjs delete-project 1 "Exact project name"` removes the project folder including all its history and artifacts. Team-level chat remains. Tombstones preserve ID allocation. Local exports or previously copied files are outside that action.
+
+## Communication plugins
+
+Built-in chat is always available. Open a launched team’s settings from Team Hub and expand **Communication plugins**. Each channel starts off. Configure the host first, then choose **Notifications only** or **Notifications and chat** and select **Save plugins**. Use **Off** to disconnect and discard undelivered messages. The server polls every 15 seconds. No external message is sent just by opening settings.
+
+The following examples use team 7. Replace 7 with the numeric team ID shown by `node agora.cjs teams`. Provide the listed environment variables only to the local server, then start or restart it with `node agora.cjs serve`. Keep tokens in an OS secret store. Never put them in team descriptions, project files, source control or chat.
+
+| Plugin | Variables for team 7 | How to address the orchestrator |
+|---|---|---|
+| Microsoft Teams | AGORA_TEAMS_7_TOKEN, AGORA_TEAMS_7_CHAT, AGORA_TEAMS_7_USER | Use the chat ID and the operator’s Microsoft user ID. In that private chat write `Agora 7: What is the status?` |
+| Telegram | AGORA_TELEGRAM_7_TOKEN, AGORA_TELEGRAM_7_CHAT | Use a dedicated bot. Start a private chat with it and configure the operator’s numeric private chat ID. Send `Agora 7: What is the status?` |
+| Outlook | AGORA_OUTLOOK_7_TOKEN, AGORA_OUTLOOK_7_EMAIL | Use a dedicated mailbox and configure one operator email address. Send a fresh plain text email to that mailbox with subject `Agora 7` and the request in the body. |
+
+For Teams and Outlook, supply valid delegated Microsoft Graph access tokens. Use a work or school account for Teams. Teams needs ChatMessage.Send and, for chat, Chat.Read. Outlook needs Mail.Send and, for chat, Mail.Read. Use the least permissions required. The server does not perform OAuth sign-in or token refresh. Replace an expired token and restart the service. Use a dedicated Telegram bot per team and disable webhooks for polling. See the [Teams send](https://learn.microsoft.com/en-us/graph/api/chatmessage-post?view=graph-rest-1.0), [Teams read](https://learn.microsoft.com/en-us/graph/api/chat-list-messages?view=graph-rest-1.0), [Outlook send](https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0), [Outlook read](https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0) and [Telegram polling](https://core.telegram.org/bots/api#getupdates) references.
+
+Notifications contain the project name and a short status when input, inspection or intervention is needed. They omit artifacts and individual votes. Two-way mode additionally submits matching inbound text to the team conversation and its assigned orchestrator model. Replies may contain project information. Use a private recipient. External text can propose work and consume chat inference, but cannot apply proposals, change settings or authorize execution. Review proposals and answer outstanding agent questions inside Agora. Sender addresses alone are insufficient identity verification for privileged commands. Incoming attachments are ignored. The Teams and Outlook adapters read the latest 50 chat messages or 25 inbox messages. Use dedicated channels to avoid missing messages during bursts.
+
+```sh
+node agora.cjs plugins 7
+node agora.cjs plugins 7 telegram notify
+node agora.cjs plugins 7 teams chat
+node agora.cjs plugins 7 outlook off
+```
+
+Local agora.plugins.json stores enabled channels, recent message IDs, polling offsets and pending delivery text. Protect this file like the chat history. Credentials stay in the environment. Delivery is best effort. An ambiguous network failure can lead to a repeated notification. If delivery fails, check the status in team settings, permissions and token expiry. The built-in workspace remains usable without external accounts.
+
+To add another adapter, set AGORA_CHANNEL_MODULES to absolute CommonJS filenames separated by the platform path delimiter. Only use reviewed code. These modules run with server permissions. Export an object with unique lowercase id, name, uppercase fields array, async send(config,text,signal) and optional async read(config,{team,offset},signal). Fields are read from AGORA_PLUGIN_TEAM_FIELD using the uppercase plugin ID. Filter authorized senders inside read and return an array of objects with stable id, time in Unix milliseconds, text prefixed with the team label and optional next numeric offset. Honor cancellation, enforce timeouts and keep credentials out of errors. Web users can enable installed adapters only.
+
+## Parallel work and verified delivery
+
+1. Describe the goal in built-in chat. Inspect the project summary and apply it. The orchestrator delegates planning to the planner or a temporary planner. The operator’s goal stays active even when a proposed solution is rejected.
+2. The proposed plan contains an ordered tasks array. Each entry has a numeric owner, title, work and an after array referencing earlier tasks by one-based position. Only eligible team members can own tasks. Unknown owners, duplicates in after and cycles require another draft. The plan vote includes the integration, design and testing responsibilities. Each additional component requires a creation vote.
+3. Agora dispatches ready work to distinct owners in parallel. A physical server slot limit can queue requests. If an agent needs input it yields, and independent workers can continue. Pending model responses finish before the team enters private voting. Work resumes after the batch of decisions. Dependencies unlock only after approval. An agent can have multiple assigned tasks but works on one at a time.
+4. A group is fully connected internally. Direct links and the full mesh allow direct exchanges. Linked groups relay through leads. Coordination between unlinked groups goes through their leads and the orchestrator. Independent agents contact the orchestrator directly. The journal records the route in via. Relays pass envelopes and do not receive another voter’s answer in their model context.
+5. The tester proposes a JSON array of named cases with steps. The team approves it before execution. A candidate runs in a temporary headless Chromium profile with separate sandboxed frames and a restrictive content policy. Test authors can specify click, input, exact text, attribute and count checks with CSS selectors. The runner supports synchronous standalone HTML. It does not provide shell access, networked services, arbitrary tester scripts or asynchronous waits. This is a browser sandbox, not a virtual machine for hostile code.
+6. Every candidate gets the same approved suite. The tester and voters see the results. The final handoff requires a majority, static checks and every browser assertion. A repair of a previously tested submission reuses the suite after a hash check. A failed handoff can lead to two revisions. If the budget runs out, the orchestrator reports the block. A successful handoff appears in built-in chat with the download. Completion still requires operator inspection.
+
+Example case for a counter project
+
+```json
+[{"name":"Count after one click","steps":[["text","#count","0"],["click","#add"],["text","#count","1"]]}]
+```
+
+Run `node agora.cjs watch 7` for the live chain or `node agora.cjs status 7` for one snapshot. HEAD marks the most recent completed checkpoint. NOW shows work in progress. The workspace uses a pulsing marker and a jump-to-latest control. Select an agent for its project-wide estimated accuracy. Each closed decision counts once. Four matches out of five accepted decisions and four out of five rejected decisions give eight out of ten, or 80%. Incomplete votes never affect this estimate. The metric measures majority agreement. A unanimous team can still be wrong.
+
+Run `node agora.cjs check 7` to repeat the latest suite or `node agora.cjs check 7 2 1` for project 7, session 2, version 1. This verifies the suite and HTML digests and returns results without changing votes or history. Sessions before executable suite support have no suite to rerun. The session artifact folder contains acceptance.json, v1.html and v1.checks.json, with additional numbered files for revisions.

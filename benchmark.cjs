@@ -7,7 +7,7 @@ const read=f=>JSON.parse(fs.readFileSync(f,'utf8').replace(/^\uFEFF/,''))
 const save=(f,x)=>fs.writeFileSync(f,JSON.stringify(x,null,2)+'\n')
 const seed=read(path.join(root,'Estuary.json'))
 const base=read(path.join(root,'Historical.json'))
-const runtime=['agora.cjs','Agora-Assignments.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
+const runtime=['agora.cjs','Agora-Assignments.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-Checks.cjs','Agora-Plan.cjs','Agora-Plugins.cjs','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
 function folder(name){
  assert(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(name||''),'Choose a short run name using letters, digits, _ and -')
  return path.join(root,'runs',name)

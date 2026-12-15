@@ -124,10 +124,44 @@ async function main([op,a,b,c,d]){
   return console.log(await service('/local',{op:'repair',registry:true,project:Number(a),feedback:b}))
  }
  if(op==='run'||op==='stop')return console.log(await service('/local',{op:op==='run'?'start':'stop',registry:true,project:Number(a)}))
+ if(op==='check'){
+  const storage=require('./Agora-Storage.cjs'),checks=require('./Agora-Checks.cjs')
+  const r=JSON.parse(fs.readFileSync(storage.journal(a),'utf8'))
+  const submission=r.events.findLast(e=>e.type==='Submitted'&&(!b||e.session===Number(b))&&(!c||e.version===Number(c)))
+  if(!submission)throw Error('Select a submitted version.')
+  const {session,version,digest}=submission
+  const approved=r.events.find(e=>e.type==='Tests approved'&&e.session===session)
+  if(!approved)throw Error('This session has no approved executable tests.')
+  const suite=fs.readFileSync(storage.suite(a,session),'utf8'),html=fs.readFileSync(storage.artifact(a,session,version),'utf8')
+  if(checks.hash(suite)!==approved.suiteHash||checks.hash(html)!==digest)throw Error('Test suite or artifact mismatch.')
+  const results=await checks.run(suite,html)
+  console.log(JSON.stringify({session,version,results},null,2))
+  if(results.some(x=>!x.passed))process.exitCode=1
+  return
+ }
+ if(op==='plugins'){
+  const route='/teams/'+Number(a)+'/plugins'
+  if(!b)return out(await service(route))
+  if(!['off','notify','chat'].includes(c))throw Error('Choose off, notify or chat.')
+  return out(await service(route,{id:b,enabled:c!=='off',inbound:c==='chat'}))
+ }
+ if(op==='watch'){
+  const {chainHead}=require('./Agora-Activity.cjs')
+  let last=''
+  while(true){
+   const r=await service('/journal/'+Number(a))
+   const chain=chainHead(r.events||[],r.running)
+   const line=chain.checkpoints.slice(-4,-1).map(c=>c.title+' → ').join('')+'[HEAD · '+chain.head+']'+(chain.working?' → [NOW · '+chain.working+']':' · '+r.status)
+   if(line!==last)console.log(line.replace(/[\x00-\x1f\x7f-\x9f]/g,' '))
+   last=line
+   if(!r.running)return
+   await new Promise(done=>setTimeout(done,1200))
+  }
+ }
  if(op==='status'){
-  const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.status,agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
+  const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.status,activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
  }
  console.log('team-new FILE.json | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
- console.log('node agora.cjs serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT | repair PROJECT "BUG REPORT" | status PROJECT | stop PROJECT')
+ console.log('node agora.cjs serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT | repair PROJECT "BUG REPORT" | status PROJECT | watch PROJECT | plugins TEAM [ID off|notify|chat] | check PROJECT [SESSION [VERSION]] | stop PROJECT')
 }
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message);process.exitCode=1})

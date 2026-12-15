@@ -7,7 +7,7 @@ async function listen(server){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
  return server.address().port
 }
-test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:45000},async t=>{
+test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:90000},async t=>{
  const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
  const dir=path.join(root,'runs','trial')
  const hits=new Map(),turns=[]
@@ -25,7 +25,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const {messages,model}=JSON.parse(body)
   calls.push({model,prompt:messages.map(m=>m.content).join(" ")})
   hits.set(model,(hits.get(model)||0)+1)
-  const content=needInput&&messages[1].content.includes('As Planner')?(needInput=false,'WAIT_FOR_INPUT Which layout?'):messages[0].content.startsWith('You are Agora')?(turns.push(messages),JSON.stringify(answers.shift())):messages[0].content.startsWith('Review whether')?JSON.stringify({feature:details.shift()}):messages.at(-1).content.includes('Return only a complete standalone')?'<!doctype html><html><body>Fixture</body></html>':'YES. Contract test only.'
+  const content=needInput&&messages.at(-1).content.includes('As Planner')?(needInput=false,'WAIT_FOR_INPUT Which layout?'):messages[0].content.startsWith('You are Agora')?(turns.push(messages),JSON.stringify(answers.shift())):messages[0].content.startsWith('Review whether')?JSON.stringify({feature:details.shift()}):messages.at(-1).content.includes('As Planner')?JSON.stringify({plan:'Deliver widget',tasks:[{title:'Widget',owner:1,work:'Make a widget',after:[]}]}):messages.at(-1).content.includes('Write executable browser tests')&&!messages.at(-1).content.includes('Binary question:')?'[{"name":"Load","steps":[["text","body","Fixture"]]}]':messages.at(-1).content.includes('Return only a complete standalone')?'<!doctype html><html><body>Fixture</body></html>':'YES. Contract test only.'
   res.end(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]}))
  })
  let server
@@ -49,14 +49,16 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  await cli('bind','fixture','alpha','1','A08')
  assert.match(await node(dir,'preflight.cjs','--chat'),/Ready for 21/)
  server=spawn(process.execPath,['agora.cjs','serve'],{cwd:dir,env,windowsHide:true,stdio:['ignore','ignore','pipe']})
- let errors='';server.stderr.on('data',chunk=>errors+=chunk)
+ let errors='';server.stderr.on('data',chunk=>{errors+=chunk;process.stderr.write(chunk)})
  const url='http://127.0.0.1:'+port
- for(let i=0;i<100;i++){
+ for(let i=0;i<300;i++){
   if(server.exitCode!==null)throw Error(errors)
   if(await fetch(url+'/teams').then(r=>r.ok).catch(()=>false))break
   await wait(100)
  }
  assert.match(await cli('teams'),/Estuary Lab/)
+ const plugins=JSON.parse(await cli('plugins','1'))
+ assert(plugins.length>=3&&plugins.every(p=>!p.enabled))
  assert.match(await cli('projects'),/Estuary/)
  assert.match(await cli('agents','1'),/beta/)
  assert.equal((await fetch(url+'/team/1/?project=1')).status,200)
@@ -92,18 +94,20 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert.equal((await chat(approve)).status,200)
  assert.equal((await chat(approve)).status,400)
  let journal
- for(let i=0;i<100;i++){
+ for(let i=0;i<300;i++){
   journal=await (await fetch(url+'/journal/1')).json()
   if(!journal.running)break
   await wait(100)
  }
  assert.equal(journal.events.at(-1).type,'Ready for inspection',JSON.stringify(journal.events.at(-1)))
- assert.equal(journal.events.filter(e=>e.type==='Ballot').length,84)
+ assert.equal(journal.events.filter(e=>e.type==='Ballot').length,126)
+ assert.match(await cli('check','1'),/"passed": true/)
+ assert.match(await cli('watch','1'),/HEAD/)
  assert(hits.get('beta')>=25)
  await node(root,'benchmark.cjs','compare','trial')
  const report=JSON.parse(fs.readFileSync(path.join(dir,'report.json')))
  assert(report.inputMatches)
- assert.equal(report.audit.completed,4)
+ assert.equal(report.audit.completed,6)
  const clarify=await message('I have an idea for the classroom.')
  assert.equal(clarify.action,'clarify')
  assert(!clarify.proposal)
@@ -122,12 +126,12 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert.equal(projects.length,2)
  assert.equal(projects[1].team,1)
  assert.match(projects[1].brief,/clock website/)
- for(let i=0;i<100;i++){
+ for(let i=0;i<300;i++){
   journal=await (await fetch(url+'/journal/2')).json()
   if(!journal.running)break
   await wait(100)
  }
- assert.equal(journal.events.filter(e=>e.type==='Ballot').length,84)
+ assert.equal(journal.events.filter(e=>e.type==='Ballot').length,126)
  const done=(await (await fetch(url+'/team/1/state')).json()).development
  assert.equal(done.id,2);assert.equal(done.running,false);assert.equal(done.stage,'Ready for inspection')
  await cli('bind','fixture','absent','1','A08')
@@ -202,7 +206,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const latest=await readLive()
  assert.equal(latest.status,'Ready for inspection')
  const carried=calls.filter(c=>c.prompt.includes('notebook conventions'))
- assert.equal(carried.length,1)
+ assert.equal(carried.length,2)
+ assert(carried.every(c=>c.model==='beta'&&!c.prompt.includes('Binary question:')&&!c.prompt.includes('# Example')))
  assert.equal(carried[0].model,'beta')
  assert(carried[0].prompt.includes('review.md'))
  assert(!carried[0].prompt.includes('# Example'))
@@ -211,7 +216,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert(latest.events.some(e=>e.type==='Input received'))
  const saved=JSON.parse(await cli('history',String(project.id),'session-1'))
  assert.deepEqual(saved.journal.events,latest.events)
- assert.equal(saved.performance.reduce((sum,a)=>sum+a.ballots,0),84)
+ assert.equal(saved.performance.reduce((sum,a)=>sum+a.ballots,0),126)
  await cli('finish',String(project.id))
  await cli('archive',String(project.id))
  await cli('continue',String(project.id))

@@ -81,7 +81,7 @@ function snapshot(p,r,kind){
  const tmp=path.join(folder,require('node:crypto').randomUUID()+'.tmp')
  const performance=(r?.actors||[]).map(a=>{
   const byAgent=r.events.filter(e=>e.actor===a.id)
-  return {id:a.id,role:a.role,ballots:byAgent.filter(e=>e.type==='Ballot').length,submissions:byAgent.filter(e=>e.type==='Submitted').length,reviews:byAgent.filter(e=>e.type==='Review').length,approvedTasks:r.tickets.filter(t=>t.owner===a.id&&t.done).length}
+  return {id:a.id,role:a.role,estimatedAccuracy:require('./Agora-Activity.cjs').voteScore(r.events,a.id),ballots:byAgent.filter(e=>e.type==='Ballot').length,submissions:byAgent.filter(e=>e.type==='Submitted').length,reviews:byAgent.filter(e=>e.type==='Review').length,approvedTasks:r.tickets.filter(t=>t.owner===a.id&&t.done).length}
  })
  const payload=JSON.stringify({schema:1,created:new Date().toISOString(),project:p,journal:r,performance})
  fs.writeFileSync(tmp,zlib.gzipSync(payload),{flag:'wx',flush:true})
@@ -95,3 +95,5 @@ function history(id,key){
  return JSON.parse(zlib.gunzipSync(fs.readFileSync(safe('projects',number(id),'history',key+'.json.gz'))))
 }
 Object.assign(module.exports,{snapshot,history})
+
+module.exports.suite=(id,session)=>safe('projects',number(id),'artifacts',number(session),'acceptance.json')
