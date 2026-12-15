@@ -269,3 +269,19 @@ Run `node Agora-audit.cjs 4` to inspect project 4. Replace 4 with the project ID
 | Votes appear to agree too often | Inspect shared evidence and model identities. Try a different provider for QA and an independently developed test suite. Consensus alone cannot estimate model accuracy. |
 | No project movement on the map | Enter the project through Projects rather than a team-only URL. Check that the project is active and that the selected URL includes its numeric project ID. Open Activity to inspect events shorter than the poll interval. |
 
+
+## Workspace conversation
+
+Open the amber star above the role strip on the right of Workspace. This built-in chat is available to each launched team, even when the older intake preference is Task inbox. Assign A00 through Models or let it inherit a default. Without an assignment, type status for a local summary. The panel only appears in Workspace. Enter sends, Shift+Enter adds a line and Escape closes.
+
+Each team has an Agora-chat-N.json file. A general team thread and each selected project have separate histories of up to 100 messages. The service stores them in plain text. Deleting the team removes its chat file. The model gets the team purpose, a status summary, current project brief and criteria when applicable, excerpts from the six latest project events, and up to six earlier messages. The chat reads current project state even when viewing earlier activity. Responses may take longer during a run on a shared server.
+
+Attach one UTF-8 text, Markdown, data or source file up to 8 KB. Only attach material approved for the selected model provider. The current request includes the full file contents. The chat history keeps its name and the conversation, including any excerpts the model repeats. Attaching does not add a file to the team library.
+
+On an active project the model can suggest starting development or, when there is an existing submission, sending a report to a repair vote. Only a recognized suggestion creates Apply and Reject controls. Read the action before applying. Model requests may incur costs. Reject declines without starting a run. A new exchange supersedes the previous pending proposal. Changed project state or assignments can invalidate it. Approval starts the normal flow with its usual votes. Neither model text nor attachments directly execute commands.
+
+### Optional external conversations
+
+Keep chat in Agora available without provider registration. Connect each external identity explicitly per team and, where relevant, per project. Prefer a dedicated private bot conversation with verified sender and thread IDs. A label is useful for routing after identity verification. Use message IDs for deduplication and suppress echoes. Keep external channels read-only initially and open the corresponding Workspace for approvals.
+
+The older /bridge/message endpoint handles authenticated legacy commands. It is separate from this model conversation and can change simulation state. It does not provision external accounts, synchronize threads or deliver notifications. Do not expose it directly to the internet.

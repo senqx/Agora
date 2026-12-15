@@ -1,0 +1,106 @@
+<style>
+#stageShell{max-width:100vw}
+#oDock{position:absolute;right:18px;bottom:16px;z-index:12;display:flex;align-items:flex-end;flex-direction:column;max-width:calc(100% - 32px);max-height:calc(100% - 30px);color:var(--ink);text-align:left}
+#oDock [hidden]{display:none!important}
+#oDock button{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;border:0;padding:0;border-radius:50%;background:transparent;color:var(--mut);font-size:20px}
+#oDock button:hover{background:var(--base);color:var(--ink)}
+#oDock #oLaunch{width:54px;height:54px;border:1px solid #e4a54380;background:var(--card);box-shadow:0 4px 18px #16213226;transition:transform .16s}
+#oDock #oLaunch:hover{transform:translateY(-2px)}
+#oChat{display:flex;flex-direction:column;width:346px;max-width:100%;height:min(456px,68dvh);min-height:0;overflow:hidden;border:1px solid var(--edge);border-radius:20px;background:var(--card);box-shadow:0 12px 44px #10172324;font:14px/1.45 system-ui}
+#oHead,#oForm,#oFileName{display:flex;align-items:center;gap:8px;padding:12px 14px}
+#oHead{border-bottom:1px solid var(--edge)}
+#oHead strong{flex:1;font-size:15px}
+#oFeed{flex:1;overflow:auto;overscroll-behavior:contain;padding:14px 16px;overflow-wrap:anywhere;user-select:text}
+#oFeed>div{white-space:pre-wrap;margin:0 0 14px}
+#oFeed .mine{margin-left:auto;max-width:86%;width:fit-content;padding:9px 12px;border-radius:15px 15px 4px;background:var(--base)}
+#oFeed .offer{padding:12px;border:1px solid var(--edge);border-radius:13px}
+#oFeed .offer button{font-size:13px;width:auto;padding:6px 12px;border-radius:10px;margin:8px 6px 0 0}
+#oDock #oSend,#oFeed .offer button:first-of-type{background:var(--ink);color:var(--card)}
+#oForm{border:1px solid var(--edge);margin:0 10px 10px;border-radius:18px;padding:6px;gap:3px;align-items:flex-end}
+#oForm:focus-within{border-color:#d79636}
+#oForm textarea{border:0;outline:none;resize:none;padding:6px 2px;min-height:32px;max-height:96px;flex:1;min-width:0;width:0;font:14px/20px system-ui;background:transparent;color:inherit}
+#oNote,#oFileName{padding:0 16px 8px;font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+#oNote:empty{display:none}
+#oFileName span{flex:1}
+@media(max-width:600px){#oDock{right:10px;bottom:10px;max-width:calc(100% - 20px)}#oDock #oLaunch{width:46px;height:46px}}
+</style>
+<div id=oDock>
+<button id=oLaunch title="Chat with Orchestrator" aria-label="Chat with Orchestrator" aria-expanded="false" aria-controls="oChat">ICON32</button>
+<div id=oChat hidden role=region aria-label="Orchestrator chat">
+<div id=oHead>ICON28<strong>Orchestrator</strong><button id=oClose aria-label="Close chat">×</button></div>
+<div id=oFeed role=log aria-live=polite></div>
+<div id=oNote role=status></div>
+<div id=oFileName hidden><span></span><button id=oRemove aria-label="Remove attachment">×</button></div>
+<form id=oForm>
+<input hidden type=file id=oFile accept=".txt,.md,.json,.csv,.js,.ts,.css,.html,.py,.log,.c,.cpp,.h">
+<button type=button id=oAttach title="Attach a text file up to 8 KB" aria-label="Attach a text file"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11 11 20A6 6 0 0 1 2.5 11.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+<textarea rows=1 id=oText aria-label="Message Orchestrator" maxlength=2400 placeholder="Message Orchestrator…"></textarea>
+<button id=oSend aria-label="Send message"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M10 17V3m-6 6 6-6 6 6"/></svg></button>
+</form></div></div>
+<script>
+;(()=>{
+ const el=id=>document.getElementById('o'+id),dock=el('Dock'),feed=el('Feed'),input=el('Text'),note=el('Note'),file=el('File')
+ document.getElementById('stageShell').append(dock)
+ const url='/orchestrator/'+spaceId+'/'+selectedProject
+ let busy=false
+ function line(text,style=''){
+  const d=document.createElement('div');d.className=style;d.textContent=text;feed.append(d);return d
+ }
+ function draw(data){
+  feed.replaceChildren()
+  if(!data.model){
+   line('I can give you a local status update. Assign a model to A00 to chat or share files.')
+   const link=document.createElement('a');link.href='/#models';link.textContent='Set up Models';link.target='_blank';link.rel='noopener';line('').append(link)
+  }else if(!data.rows.length)line('What would you like to work on?')
+  el('Attach').title=data.model?'Attach a text file up to 8 KB for '+data.model:'Set up Models first'
+  for(const m of data.rows){
+   line((m.name?'📎 '+m.name+'\n':'')+m.text,m.role==='user'?'mine':'')
+   const a=m.proposal
+   if(a){
+    const box=line((a.op==='start'?'Start development · ':'Request a repair vote · ')+a.project+(a.feedback?'\n'+a.feedback:'')+'\n'+(a.result||'Applying starts model requests and shares project details with the assigned providers.'),'offer')
+    if(!a.result)for(const op of ['apply','reject']){
+     const btn=document.createElement('button');btn.textContent=op==='apply'?'Apply':'Reject';btn.onclick=()=>request({op,id:a.id});box.append(btn)
+    }
+   }
+  }
+  feed.scrollTop=feed.scrollHeight
+ }
+ function clear(){file.value='';el('FileName').hidden=true}
+ function grow(){input.style.height='auto';input.style.height=input.scrollHeight+'px'}
+ async function request(body){
+  if(busy)return
+  busy=true;note.textContent=body?.op==='send'?'Thinking…':''
+  for(const k of ['Text','Attach','Remove','Send'])el(k).disabled=true
+  try{
+   if(body?.op==='send'&&file.files[0]){
+    const f=file.files[0];if(f.size>8192)throw Error('Choose a file up to 8 KB.')
+    body.attachment={name:f.name,text:await f.text()}
+   }
+   if(body?.op==='send'){line((body.attachment?'📎 '+body.attachment.name+'\n':'')+body.text,'mine').id='oPending';feed.scrollTop=feed.scrollHeight}
+   const res=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+   const data=await res.json()
+   if(!res.ok)throw Error(data.error)
+   if(body?.op==='send'){input.value='';clear();grow()}
+   draw(data);note.textContent=''
+  }catch(e){el('Pending')?.remove();note.textContent=e.message}
+  finally{busy=false;for(const k of ['Text','Attach','Remove','Send'])el(k).disabled=false
+   if(!el('Chat').hidden&&document.activeElement===document.body)input.focus()}
+ }
+ function open(show){
+  el('Launch').hidden=show;el('Launch').setAttribute('aria-expanded',String(show));el('Chat').hidden=!show
+  if(show){request();if(!busy)input.focus()}else el('Launch').focus()
+ }
+ el('Launch').onclick=()=>open(true);el('Close').onclick=()=>open(false)
+ el('Attach').onclick=()=>file.click();el('Remove').onclick=()=>{clear();note.textContent=''}
+ file.onchange=()=>{const f=file.files[0];if(!f)return clear()
+  if(f.size>8192){clear();note.textContent='Choose a file up to 8 KB.';return}
+  note.textContent='The file contents will be sent to the orchestrator model.'
+  el('FileName').hidden=false;el('FileName').firstElementChild.textContent=f.name
+ }
+ input.oninput=grow
+ dock.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape')open(false)
+  if(e.target===input&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();el('Form').requestSubmit()}}
+ dock.onpointerdown=e=>e.stopPropagation()
+ el('Form').onsubmit=e=>{e.preventDefault();if(input.value.trim()||file.files[0])request({op:'send',text:input.value})}
+})()
+</script>
