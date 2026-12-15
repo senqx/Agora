@@ -18,10 +18,12 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   {action:'clarify',message:'What would you like the class to see?'},clock,{action:'check'},clock]
  const details=['2048 game','2048 game','clock website','website']
  let needInput=false
+ const calls=[]
  const fixture=http.createServer(async(req,res)=>{
   if(req.url==='/v1/models')return res.end(JSON.stringify({data:[{id:'alpha'},{id:'beta'}]}))
   let body='';for await(const part of req)body+=part
   const {messages,model}=JSON.parse(body)
+  calls.push({model,prompt:messages.map(m=>m.content).join(" ")})
   hits.set(model,(hits.get(model)||0)+1)
   const content=needInput&&messages[1].content.includes('As Planner')?(needInput=false,'WAIT_FOR_INPUT Which layout?'):messages[0].content.startsWith('You are Agora')?(turns.push(messages),JSON.stringify(answers.shift())):messages[0].content.startsWith('Review whether')?JSON.stringify({feature:details.shift()}):messages.at(-1).content.includes('Return only a complete standalone')?'<!doctype html><html><body>Fixture</body></html>':'YES. Contract test only.'
   res.end(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]}))
@@ -160,6 +162,27 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  await cli('assign-skill','2','review.md',JSON.stringify({agents:[1],groups:[],roles:[]}))
  const files=JSON.parse(fs.readFileSync(path.join(dir,'library','team-2','agents','A01','skills.json')))
  assert.equal(files[0].name,'review.md')
+ const binding=(who,body)=>fetch(url+'/teams/2/models/'+who,body?{method:'POST',headers:{origin:url,'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+ const info=await (await binding(1)).json()
+ assert.equal(info.current.model,'alpha')
+ assert.deepEqual(info.context.skills,['review.md'])
+ assert(!JSON.stringify(info).includes('# Example'))
+ const draftNote=await (await binding(1,{action:'draft',stamp:info.stamp})).json()
+ assert(draftNote.notes)
+ assert(!calls.at(-1).prompt.includes('# Example'))
+ const switchRequest={action:'switch',stamp:info.stamp,notes:'Remember the notebook conventions.',provider:'fixture',model:'beta'}
+ assert.equal((await binding(1,{...switchRequest,model:'missing'})).status,400)
+ assert.equal((await binding(1,switchRequest)).status,200)
+ assert.equal((await binding(1,switchRequest)).status,400)
+ const modelState=await (await fetch(url+'/team/2/state')).json()
+ assert.equal(modelState.modelMap[1].model,'beta')
+ assert.equal(modelState.modelMap[2].model,'alpha')
+ const summary=(await (await fetch(url+'/teams')).json()).find(t=>t.id===2).overview
+ assert.equal(summary.agents,21)
+ assert.equal(summary.orchestrator.model,'alpha')
+ assert.equal(summary.models.find(x=>x.model==='alpha').count,20)
+ assert.equal(summary.models.find(x=>x.model==='beta').count,1)
+ assert(!(await (await fetch(url+'/models')).text()).includes('notebook conventions'))
  const project=JSON.parse(await cli('project-new','2','Notes','Create a browser notebook','Text field and counter'))
  needInput=true
  await cli('run',String(project.id))
@@ -169,12 +192,21 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert.equal(waiting.status,'Waiting for input')
  assert.equal(waiting.states[4].status,'Waiting for input')
  assert.deepEqual(waiting.states[1].waitingFor,[4])
+ const busy=await (await binding(1)).json()
+ assert(busy.busy)
+ assert.equal((await binding(1,{...switchRequest,model:'alpha',stamp:busy.stamp})).status,400)
  const answer=()=>cli('answer',String(project.id),String(waiting.questions[0].id),'Single column')
  await answer()
  await assert.rejects(answer())
  for(let i=0;i<150&&(await readLive()).running;i++)await wait(60)
  const latest=await readLive()
  assert.equal(latest.status,'Ready for inspection')
+ const carried=calls.filter(c=>c.prompt.includes('notebook conventions'))
+ assert.equal(carried.length,1)
+ assert.equal(carried[0].model,'beta')
+ assert(carried[0].prompt.includes('review.md'))
+ assert(!carried[0].prompt.includes('# Example'))
+ assert(!carried[0].prompt.includes('Binary question:'))
  assert.equal(latest.questions.length,0)
  assert(latest.events.some(e=>e.type==='Input received'))
  const saved=JSON.parse(await cli('history',String(project.id),'session-1'))

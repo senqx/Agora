@@ -136,7 +136,7 @@ async function plan(model,context,rows,text,attachment,allowed){
 }
 
 
-async function chat({id,project,team,engine,currentEngine,body,getProject,journal,start,create,busy,atomic}){
+async function chat({id,project,team,engine,currentEngine,body,getProject,journal,start,create,busy,atomic,handoff}){
  check(team?.status==='live'&&engine,'Team unavailable.')
  const current=()=>project?getProject(project):null
  const valid=()=>!project||current()?.team===id
@@ -198,7 +198,7 @@ async function chat({id,project,team,engine,currentEngine,body,getProject,journa
     }
    }
    const context={
-    team:team.name,purpose:team.purpose,roster:actors.map(a=>[label(a),a.role]),
+    team:team.name,purpose:team.purpose,handoff:handoff||undefined,roster:actors.map(a=>[label(a),a.role]),
     running:running?.name||null,selectedProject:p?{name:p.name,brief:p.brief,criteria:p.criteria,status:p.status,question:p.question}:null,
     latestStatus:latest?.running?'Working':latest?.status,submitted:!!submitted,recent:latest?.events.filter(e=>['Objective','Assigned','Submitted','Approved','Decision'].includes(e.type)).slice(-5).map(e=>e.type==='Decision'?[e.question,e.yes?'Accepted':'Rejected']:[e.type,e.text?.slice(0,180)]),
     activeSimulation:summary.active||null
@@ -240,4 +240,4 @@ async function chat({id,project,team,engine,currentEngine,body,getProject,journa
   return view()
  }finally{locks.delete(id)}
 }
-module.exports={chat,file,isBusy:id=>locks.has(id),parsePlan,plan}
+module.exports={chat,complete,file,isBusy:id=>locks.has(id),parsePlan,plan}

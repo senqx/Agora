@@ -23,7 +23,7 @@ node agora.cjs serve
 
 5. Leave the last command running. Open [Team Hub](http://127.0.0.1:4317/). Use another terminal in the same directory for status and control. The optional Windows launcher is Start-Agora.cmd. Run one instance per data directory.
 6. Create a team. Describe the goal, choose a focus, answer the model question, select in-app chat and inspect the orchestrator's suggested roster. Edit or build the team manually. Give every agent an assignment, choose colors for ordinary roles, complete the simulated admission check and launch the workspace.
-7. Open [Models](http://127.0.0.1:4317/#models). A team setup model description is planning text. The Models page controls actual runtime bindings. Confirm the model is available for every agent and for A00, the orchestrator. Choose a different binding per team, role or agent as needed.
+7. Open [Models](http://127.0.0.1:4317/#models) to check available models or add a provider. Team Hub shows how many agents use each model. Open the team and select an agent in Workspace to set or change its model. Check the orchestrator separately.
 8. Open [Projects](http://127.0.0.1:4317/#projects), create a project and supply a brief and acceptance criteria. You can save it unassigned, then assign a launched team. Answer any clarification through its project card. Select Workspace or Tasks. Use Local model or Start development to review the resolved assignments. Confirm the start once.
 9. Watch the question, responses and assignments in either view. Open Activity or the ticket to inspect the sequence. An approved file still needs a functional review. Download a version, examine the source and test in an isolated browser before using it.
 10. Finish the project after reviewing the result. Review history becomes available on the project. Archive it to clear active work, or continue it to retain its history. The team remains available. A new model session starts a new implementation from the brief. It does not automatically edit the last artifact.
@@ -72,6 +72,17 @@ Run commands from the directory containing agora.cjs. A terminal from Codex, Cla
 | bridge MODULE PORT | Runs a trusted CommonJS adapter on a separate loopback port. Keep this process running while using it. |
 
 The service uses port 4317 by default. Set AGORA_PORT in all relevant terminals before starting the service or querying it. For example, use `$env:AGORA_PORT='4320'` in PowerShell or `export AGORA_PORT=4320` on Linux. Adjust browser URLs accordingly.
+
+### Changing an agent’s model
+
+In Team Hub, each agent counts once under the effective model, including inherited defaults. Unassigned agents have no binding. A00 is shown separately and does not vote. The overview shows configuration. Check Models for current availability.
+
+1. Add the destination server in Models and confirm it advertises the desired ID.
+2. Open the live team Workspace while the team is idle. Select the agent or orchestrator and choose **Change model** or **Set model**.
+3. Review the prior note and assigned skill filenames. You can ask the outgoing model for a draft based on its responsibilities and up to six recent recorded work entries across this team’s projects. Review the draft for accuracy and sensitive details. You can write the note yourself if the outgoing server is offline.
+4. Select a different connected model and save. If team history or configuration changed, reopen the agent first. The change applies only to that agent on this team. Past sessions keep their recorded assignments.
+
+The note is stored locally in agora.models.json. Work prompts can include that note, current skill references and recent work from the same project. Skill bodies and private ballots are excluded from the handoff. This transfers written context only. It does not train the new model. Terminal bind and unbind commands are direct configuration edits and bypass the guided handoff. Use them for initial setup while idle.
 
 ### Binding example
 
@@ -229,7 +240,9 @@ For a backup, stop work and shut down the server first. Copy the whole applicati
 |---|---|
 | GET /teams, GET /projects | List current teams or projects |
 | GET /models | Refresh provider IDs and report available teams, roles and bindings |
-| POST /models | JSON action add, remove or bind. Omitting provider on a bind clears that rule. |
+| POST /models | Register or remove a provider. |
+| GET /teams/TEAM/models/ID | Read a member’s assignment, handoff context, busy flag and revision stamp. Use numeric IDs, including 0 for the orchestrator. |
+| POST /teams/TEAM/models/ID | Send the stamp and action draft to request a note from the current model. Send the stamp, action switch, provider, model and notes to save the reviewed handoff. |
 | POST /local | JSON op start or stop with numeric project and registry true. Resolve bindings on start. |
 | GET /journal/N | Read the project journal or an empty object if there is no session |
 | GET /artifact/N/S/V | Download a submitted version after digest verification |

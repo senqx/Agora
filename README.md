@@ -55,7 +55,7 @@ node agora.cjs projects
 node agora.cjs agents 1
 ```
 
-Expect Estuary Lab, Estuary and all 22 assignments. Open [Models](http://127.0.0.1:4317/#models) to inspect or change them, then [Workspace](http://127.0.0.1:4317/team/1/?project=1#workspace) or [Tasks](http://127.0.0.1:4317/team/1/?project=1#tasks). Start once from Tasks or use the following commands.
+Expect Estuary Lab, Estuary and all 22 assignments. Open [Models](http://127.0.0.1:4317/#models) to check availability. Change an individual assignment by selecting that agent in the team workspace. Monitor the run in [Workspace](http://127.0.0.1:4317/team/1/?project=1#workspace) or [Tasks](http://127.0.0.1:4317/team/1/?project=1#tasks). Start once from Tasks or use the following commands.
 
 ```sh
 node agora.cjs run 1
