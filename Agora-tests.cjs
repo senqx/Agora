@@ -17,14 +17,23 @@ async function contract(mode){
  const messages=[]
  const service=http.createServer(async(req,res)=>{
   const send=obj=>res.end(JSON.stringify(obj))
+  if(mode==='structured'||mode==='timeout'){
+   res.setHeader('Server','llama.cpp')
+   if(req.url==='/props')return send({total_slots:4})
+  }
   if(req.url==='/v1/models')return send({data:[{id:'fixture'}]})
   let text='';for await(const part of req)text+=part
-  const {messages:input}=JSON.parse(text)
+  const {messages:input,response_format}=JSON.parse(text)
   const cmd=input.at(-1).content.replace(/^Project requirements from the operator:[\s\S]*?\n\n/,'')
   messages.push(cmd)
   let content='Isolated protocol fixture'
   if(mode!=='duplicate'&&cmd.startsWith('As Planner'))content+=' '+messages.length
-  if(cmd.startsWith('Evaluate')||cmd.startsWith('Begin')){assert.match(cmd,/Output just YES or NO/);
+  if(cmd.startsWith('Evaluate')||cmd.startsWith('Begin')){assert.match(cmd,/Start with YES or NO|Return one JSON object/);
+   if(mode==='timeout'){
+    res.writeHead(200)
+    res.write('{"choices":[')
+    return
+   }
    if(cmd.includes('warrant a repair ticket'))assert.match(cmd,/YES means open a repair ticket.*NO means decline/)
    if(cmd.includes('Are there actionable findings'))assert.match(cmd,/YES means request a revision.*NO means decline/)
    content=mode==='invalid'?'abstaining':mode==='repair'&&cmd.includes('Does version 1')?'NO. A09 recommends replacing selection sort with quicksort.':'YES. Test vote.'
@@ -35,6 +44,12 @@ async function contract(mode){
    if(mode==='comments'&&cmd.includes('Does this task specify')){
     if(cmd.includes('Role: A1 '))content=cmd.startsWith('Begin')?'NO. Add a test for the empty list.':'NO'
     if(cmd.includes('Role: A2 '))content='NO. Specify the required order.'
+   }
+   if(mode==='structured'){
+    assert.deepEqual(response_format.json_schema.schema.required,['vote','reason'])
+    content=JSON.stringify({vote:'YES',reason:'The requested checks match.'})
+    if(cmd.includes('Role: A1 '))content=JSON.stringify({vote:'NO',reason:'Add a boundary test.'})
+    if(cmd.includes('Role: A2 ')&&!cmd.startsWith('Begin'))content='{"vote":"YES","reason":""}'
    }
    if(cmd.startsWith('Begin'))retries++
   }
@@ -151,4 +166,29 @@ test('A bare rejection needs a reason and minority comments reach the author aft
  assert.match(delivery.text,/empty list/)
  assert.match(delivery.text,/required order/)
  assert(messages.every(m=>!m.includes('empty list')))
+})
+
+test('Local slots bound dispatch, with independent reasoned ballots for every voter',async()=>{
+ const c=await contract('structured')
+ assert.ifError(c.error)
+ assert.equal(c.peak,4)
+ assert(c.session.inference.some(x=>x.queueMs>=20))
+ const rounds=c.events.filter(e=>e.type==='Decision')
+ assert.equal(rounds.length,4)
+ assert.equal(c.retries,4)
+ for(const d of rounds){
+  assert.equal(d.ballots.length,21)
+  assert.equal(d.comments.length,1)
+  assert.equal(d.comments[0].text,'Add a boundary test.')
+ }
+})
+
+test('A stalled response body cancels the round without dispatching the remaining queue',async t=>{
+ const normal=AbortSignal.timeout.bind(AbortSignal)
+ t.mock.method(AbortSignal,'timeout',ms=>normal(ms===300000?250:ms))
+ const c=await contract('timeout')
+ assert.match(c.error.message,/timed out after 300s/)
+ assert.equal(c.messages.filter(m=>m.startsWith('Evaluate')).length,4)
+ assert.equal(c.events.filter(e=>e.type==='Considering').length,21)
+ assert(!c.events.some(e=>['Decision','Ballot'].includes(e.type)))
 })
