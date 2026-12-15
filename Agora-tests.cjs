@@ -184,11 +184,28 @@ test('Local slots bound dispatch, with independent reasoned ballots for every vo
 })
 
 test('A stalled response body cancels the round without dispatching the remaining queue',async t=>{
- const normal=AbortSignal.timeout.bind(AbortSignal)
- t.mock.method(AbortSignal,'timeout',ms=>normal(ms===300000?250:ms))
+ const normal=setInterval
+ t.mock.method(globalThis,'setInterval',(fn,ms)=>normal(()=>{for(let i=0;i<301;i++)fn()},ms===1000?250:ms))
+ let now=0
+ t.mock.method(performance,'now',()=>now+=1000)
  const c=await contract('timeout')
  assert.match(c.error.message,/timed out after 300s/)
  assert.equal(c.messages.filter(m=>m.startsWith('Evaluate')).length,4)
  assert.equal(c.events.filter(e=>e.type==='Considering').length,21)
  assert(!c.events.some(e=>['Decision','Ballot'].includes(e.type)))
+})
+
+test('A suspended host does not consume a model deadline on resume',t=>{
+ const code=fs.readFileSync(require.resolve('./Agora-Local.cjs'),'utf8')
+ const start=code.indexOf('function activeDeadline')
+ const create=Function(code.slice(start,code.indexOf('function exchange',start))+';return activeDeadline')()
+ let now=0,tick
+ t.mock.method(performance,'now',()=>now)
+ t.mock.method(globalThis,'setInterval',fn=>{tick=fn;return {unref(){}}})
+ const limit=create(5000)
+ now+=1400000;tick()
+ assert(!limit.signal.aborted)
+ for(let i=0;i<3;i++){now+=1000;tick()}
+ assert(limit.signal.aborted)
+ limit.close()
 })

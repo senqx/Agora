@@ -20,7 +20,19 @@ function parseBallot(text){
  if(reason.length<3||!/[\p{L}\p{N}]/u.test(reason)||/^(?:yes|no|none|reject(?:ed)?|disagree|no reason|n\/a|no comment)[.! ]*$/i.test(reason))return
  return {yes:vote==='YES',reason:reason.slice(0,550)}
 }
-// A bounded wall clock covers headers and body, independent of fetch's header timeout.
+// Count scheduled runtime so a suspended host cannot expire every local call on wake.
+function activeDeadline(ms){
+ const controller=new AbortController()
+ let last=performance.now(),elapsed=0
+ const timer=setInterval(()=>{
+  const now=performance.now()
+  elapsed+=Math.min(now-last,2000)
+  last=now
+  if(elapsed>=ms)controller.abort(new Error('Inference deadline exceeded'))
+ },1000)
+ timer.unref()
+ return {signal:controller.signal,close:()=>clearInterval(timer)}
+}
 function exchange(url,token,body,signal){
  return new Promise((resolve,reject)=>{
   const req=http.request(url,{method:body?'POST':'GET',signal,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})}},res=>{
@@ -51,9 +63,9 @@ module.exports=async function develop({p,r,actors,session,emit,write,prior,signa
    else pool.active++
   }
   const dispatched=Date.now()
-  const ms=body?Math.max(300000,body.max_tokens*500):12000
-  const deadline=AbortSignal.timeout(ms)
-  const combined=AbortSignal.any([signal,...(cancel?[cancel]:[]),deadline])
+  const ms=body?Math.max(300000,body.max_tokens*500,JSON.stringify(body.messages).length*30):12000
+  const deadline=activeDeadline(ms)
+  const combined=AbortSignal.any([signal,...(cancel?[cancel]:[]),deadline.signal])
   try{
    combined.throwIfAborted()
    const {data,server}=await exchange(endpoint+path,token,body,combined)
@@ -77,10 +89,11 @@ module.exports=async function develop({p,r,actors,session,emit,write,prior,signa
    }
    return data
   }catch(err){
-   if(deadline.aborted)throw Error('A'+actor+' timed out after '+ms/1000+'s at '+endpoint+' (queued '+Math.round((dispatched-start)/1000)+'s before dispatch).')
+   if(deadline.signal.aborted)throw Error('A'+actor+' timed out after '+ms/1000+'s at '+endpoint+' (queued '+Math.round((dispatched-start)/1000)+'s before dispatch).')
    if(err.code&&!combined.aborted)throw Error('Local endpoint '+endpoint+' failed: '+err.code)
    throw err
   }finally{
+   deadline.close()
    if(body){
     const next=pool.waiters.shift()
     if(next)next()
