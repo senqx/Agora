@@ -106,6 +106,57 @@ Server names use a lowercase letter followed by up to 31 lowercase letters, numb
 
 If a local service requires a bearer token, set AGORA_TOKEN_ followed by the uppercased provider name in the environment of Agora and any terminal that performs discovery. For studio the key is AGORA_TOKEN_STUDIO. Set it through your own secret manager or terminal environment. Do not paste secrets into project text, model IDs, URLs, logs or the config file. Restart the service after changing its environment. Register a token-bearing provider from the CLI. The web form cannot create a provider whose matching token variable is already set.
 
+## Local models and the team smoke test
+
+Start the service with `node agora.cjs serve`. Open Models in Team Hub or run the following commands in another terminal in the same directory.
+
+```sh
+node agora.cjs public
+node agora.cjs public start qwen08
+node agora.cjs public
+```
+
+Choose qwen08 (Qwen3.5 0.8B), gemma1 (Gemma 3 1B IT), coder15 (Qwen2.5 Coder 1.5B Instruct) or qwen2 (Qwen3.5 2B). Review the linked model terms before installing. The first start downloads the selected Q4_K_M weights and a compatible llama.cpp runtime using curl and tar. The catalog pins revisions and verifies SHA-256 before use. Allow room for the download, the archive, the unpacked runtime and inference memory. Retrying resumes a partial download. If verification fails, check the file in .agora-models before replacing it. Preserve this private cache between restarts. You can set AGORA_LLAMA_SERVER to an absolute path to your own trusted executable.
+
+Wait for Ready before assigning work. The first local model supplies the global default only when no bindings exist. Other providers remain available through Add model and the adapter contract below. Use Workspace to change an individual member after launch. Local servers listen on loopback starting at port 11920. Set AGORA_PUBLIC_PORT before first use to choose another base. AGORA_PUBLIC_SLOTS controls parallel contexts per model (1–8, default 2, 16384 tokens each). Start with one slot on memory-constrained systems. Each loaded model uses additional memory. AGORA_MODEL_SLOTS separately controls simultaneous smoke requests (default 2). More simultaneous requests can increase latency.
+
+Stop an idle model with `node agora.cjs public stop qwen08`. Stop preserves bindings and weights, so callers need to wait for another start. Exiting the service closes its managed inference children. Active installations with cached weights resume on startup. Independently hosted providers stay under their owner's control. Avoid stopping the service during work.
+
+### Before launch
+
+Initialize every member, then open Team smoke test on the final setup screen. Existing teams can use Settings. Check the team goal and models. Draft teams can set a team default, which takes precedence over global assignments. Individual and role assignments for this team still win.
+
+1. Enter 4–20 distinct decisions in pairs with equal numbers of expected approvals and rejections. Use concrete examples with enough context for a cold reviewer. Include realistic edge cases such as a test that would pass even if a reset button were broken.
+2. Optionally ask the orchestrator for draft examples. Check every label and edit ambiguous proposals. Keep a separate set of new cases for retesting. Reusing tuned cases inflates confidence.
+3. Run the test. Each voter receives its role, brief, goal and proposal independently. The expected answer stays with Agora. A00 coordinates and never votes. A missing or malformed response leaves that decision incomplete. Stop lets in-flight calls finish.
+4. Inspect agent matches and missed examples. A voter needs at least 75% on approvals and 75% on rejections separately. The team needs all ballots and at least 95% correct strict majorities. With fewer than 20 examples even one team error triggers review. These thresholds flag a small sample for human review. They do not certify future reliability.
+5. Edit a brief or model and rerun, or explicitly keep the configuration. You can also skip the test. The existing modeled launch floor still applies. Smoke scores compare against human labels. Workspace agreement compares against team outcomes. Shared mistakes can produce high agreement and poor results.
+
+For the terminal, save a UTF-8 JSON array as cases.json. Each item has a text string and a boolean yes. The following example is for a team implementing an offline counter that starts at zero and increments by one.
+
+```json
+[
+  {"text":"Display 0 before the first click.","yes":true},
+  {"text":"Load the required script from a remote server.","yes":false},
+  {"text":"After two clicks assert the displayed count is 2.","yes":true},
+  {"text":"Add two on every click.","yes":false}
+]
+```
+
+Use a matching team specification. Replace 1 with the returned identifier.
+
+```sh
+node agora.cjs team-new team.example.json --draft
+node agora.cjs smoke 1
+node agora.cjs smoke 1 suggest
+node agora.cjs smoke 1 run cases.json
+node agora.cjs smoke 1
+node agora.cjs launch 1
+```
+
+Use `smoke 1 assign PROVIDER MODEL` for a draft default, `smoke 1 stop` to cancel and `launch 1 --reviewed` only after reviewing a warning. Poll until complete. The latest result replaces the previous local Agora-smoke-ID.json. Save the CLI output separately for comparisons. A change to team context or assignments can mark it stale. Replacing weights behind an unchanged model ID requires a manual retest. Examples go to the providers you assigned and stay in local results. Keep sensitive content out of prompts and Git.
+
+
 ## Provider and adapter contract
 
 Direct registration requires two non-streaming JSON operations.

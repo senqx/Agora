@@ -38,7 +38,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const reserved=http.createServer(),port=await listen(reserved)
  await new Promise(done=>reserved.close(done))
  const env={...process.env,AGORA_PORT:String(port),AGORA_TOKEN_FIXTURE:''}
- for(const f of fs.readdirSync(__dirname))if(f.endsWith('.cjs')||f.endsWith('.svg')||f==='Orchestrator.html'||['Agora-Benchmark','Estuary.json','Historical.json'].includes(f))fs.cpSync(path.join(__dirname,f),path.join(root,f),{recursive:true})
+ for(const f of fs.readdirSync(__dirname))if(f.endsWith('.cjs')||f.endsWith('.svg')||f==='Orchestrator.html'||f==='Smoke.html'||['Agora-Benchmark','Estuary.json','Historical.json'].includes(f))fs.cpSync(path.join(__dirname,f),path.join(root,f),{recursive:true})
  const node=async(cwd,...args)=>(await run(process.execPath,args,{cwd,env,windowsHide:true})).stdout
  await node(root,'benchmark.cjs','new','trial')
  await assert.rejects(node(root,'benchmark.cjs','new','trial'),/already exists/)
@@ -57,6 +57,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   await wait(100)
  }
  assert.match(await cli('teams'),/Estuary Lab/)
+ assert.equal(JSON.parse(await cli('public')).length,4)
+ assert.equal(JSON.parse(await cli('smoke','1')).unassigned,0)
  const plugins=JSON.parse(await cli('plugins','1'))
  assert(plugins.length>=3&&plugins.every(p=>!p.enabled))
  assert.match(await cli('projects'),/Estuary/)
