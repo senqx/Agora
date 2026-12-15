@@ -1,0 +1,672 @@
+{
+  "team": {
+    "id": 1,
+    "name": "Estuary Lab",
+    "status": "live",
+    "purpose": "Develop a small original browser puzzle with numbered tiles and a target of 2048.",
+    "model": "Local OpenAI-compatible coding model",
+    "channel": "chat",
+    "roles": [
+      {
+        "name": "Engineer",
+        "color": "#4485ed"
+      },
+      {
+        "name": "Tester",
+        "color": "#9971ef"
+      },
+      {
+        "name": "Code reviewer",
+        "color": "#ec8944"
+      },
+      {
+        "name": "Designer",
+        "color": "#21aa80"
+      }
+    ],
+    "members": [
+      {
+        "pet": 1,
+        "role": 0,
+        "brief": "Implement core game state and rendering.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 2,
+        "role": 0,
+        "brief": "Review collision rules.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 3,
+        "role": 0,
+        "brief": "Check row compression and indexing.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 4,
+        "role": 0,
+        "brief": "Inspect code readability.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 5,
+        "role": 0,
+        "brief": "Review restart correctness.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 6,
+        "role": 0,
+        "brief": "Verify score accumulation.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 7,
+        "role": 1,
+        "brief": "Test with minimal reproducible moves.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 8,
+        "role": 1,
+        "brief": "Check undo state including score.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 9,
+        "role": 1,
+        "brief": "Check that a tile cannot merge twice.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 10,
+        "role": 1,
+        "brief": "Review unreachable cells and stuck positions.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 11,
+        "role": 1,
+        "brief": "Test win and loss state transitions.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 12,
+        "role": 1,
+        "brief": "Check keyboard handling.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 13,
+        "role": 1,
+        "brief": "Look for event handler duplication.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 14,
+        "role": 2,
+        "brief": "Check for external dependencies.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 15,
+        "role": 2,
+        "brief": "Inspect the responsive grid.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 16,
+        "role": 2,
+        "brief": "Compare requirements with actual features.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 17,
+        "role": 2,
+        "brief": "Review color contrast.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 18,
+        "role": 2,
+        "brief": "Check impossible moves and spawn logic.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 19,
+        "role": 2,
+        "brief": "Assess touch accessibility.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 20,
+        "role": 3,
+        "brief": "Design a polished game with both themes.",
+        "effort": 0,
+        "ready": true
+      },
+      {
+        "pet": 21,
+        "role": 3,
+        "brief": "Check instruction clarity.",
+        "effort": 0,
+        "ready": true
+      }
+    ],
+    "repairRole": 0,
+    "orchestrator": {
+      "id": "orchestrator",
+      "role": "Orchestrator",
+      "team": 1
+    },
+    "version": 1,
+    "lastPet": 21,
+    "answers": {
+      "goal": "Develop a small original browser puzzle with numbered tiles and a target of 2048.",
+      "kind": "Software",
+      "first": "An accessible standalone HTML game with deterministic undo and restart",
+      "focus": "Accuracy and testing",
+      "model": "Local OpenAI-compatible coding model",
+      "contact": "In-app chat"
+    },
+    "manual": true
+  },
+  "state": {
+    "s": {
+      "roles": [
+        "Engineer",
+        "Tester",
+        "Code reviewer",
+        "Designer"
+      ],
+      "colors": [
+        "#4485ed",
+        "#9971ef",
+        "#ec8944",
+        "#21aa80"
+      ],
+      "tasks": [
+        "Delivery"
+      ],
+      "names": [
+        "Base family"
+      ],
+      "next": 22,
+      "task": 0,
+      "global": 0,
+      "target": 95,
+      "route": 0,
+      "detect": 80,
+      "fp": 0.5,
+      "kinds": [
+        1,
+        0,
+        1,
+        1
+      ],
+      "seed": 42,
+      "rule": 0,
+      "groups": [
+        10
+      ],
+      "agents": [
+        {
+          "id": 1,
+          "pet": 1,
+          "role": 0,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Implement core game state and rendering.",
+          "method": 0,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 2,
+          "pet": 2,
+          "role": 0,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Review collision rules.",
+          "method": 1,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 3,
+          "pet": 3,
+          "role": 0,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Check row compression and indexing.",
+          "method": 2,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 4,
+          "pet": 4,
+          "role": 0,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Inspect code readability.",
+          "method": 3,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 5,
+          "pet": 5,
+          "role": 0,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Review restart correctness.",
+          "method": 4,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 6,
+          "pet": 6,
+          "role": 0,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Verify score accumulation.",
+          "method": 5,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 7,
+          "pet": 7,
+          "role": 1,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Test with minimal reproducible moves.",
+          "method": 6,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 8,
+          "pet": 8,
+          "role": 1,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Check undo state including score.",
+          "method": 0,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 9,
+          "pet": 9,
+          "role": 1,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Check that a tile cannot merge twice.",
+          "method": 1,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 10,
+          "pet": 10,
+          "role": 1,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Review unreachable cells and stuck positions.",
+          "method": 2,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 11,
+          "pet": 11,
+          "role": 1,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Test win and loss state transitions.",
+          "method": 3,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 12,
+          "pet": 12,
+          "role": 1,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Check keyboard handling.",
+          "method": 4,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 13,
+          "pet": 13,
+          "role": 1,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Look for event handler duplication.",
+          "method": 5,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 14,
+          "pet": 14,
+          "role": 2,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Check for external dependencies.",
+          "method": 6,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 15,
+          "pet": 15,
+          "role": 2,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Inspect the responsive grid.",
+          "method": 0,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 16,
+          "pet": 16,
+          "role": 2,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Compare requirements with actual features.",
+          "method": 1,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 17,
+          "pet": 17,
+          "role": 2,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Review color contrast.",
+          "method": 2,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 18,
+          "pet": 18,
+          "role": 2,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Check impossible moves and spawn logic.",
+          "method": 3,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 19,
+          "pet": 19,
+          "role": 2,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Assess touch accessibility.",
+          "method": 4,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 20,
+          "pet": 20,
+          "role": 3,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Design a polished game with both themes.",
+          "method": 5,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        },
+        {
+          "id": 21,
+          "pet": 21,
+          "role": 3,
+          "g": 0,
+          "p": [
+            75
+          ],
+          "repair": [
+            75
+          ],
+          "bad": false,
+          "brief": "Check instruction clarity.",
+          "method": 6,
+          "effort": 0,
+          "model": "Local OpenAI-compatible coding model"
+        }
+      ],
+      "methodRisk": 0
+    },
+    "role": 0,
+    "limit": 4,
+    "repair": 75,
+    "floor": true,
+    "paused": false,
+    "jobs": [],
+    "messages": [],
+    "seq": 0,
+    "revision": 1,
+    "mesh": {
+      "groups": [
+        {
+          "id": 1,
+          "name": "Build",
+          "members": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "lead": 1
+        },
+        {
+          "id": 2,
+          "name": "Testing",
+          "members": [
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13
+          ],
+          "lead": 7
+        },
+        {
+          "id": 3,
+          "name": "Review",
+          "members": [
+            14,
+            15,
+            16,
+            17,
+            18,
+            19
+          ],
+          "lead": 14
+        },
+        {
+          "id": 4,
+          "name": "Design",
+          "members": [
+            20,
+            21
+          ],
+          "lead": 20
+        }
+      ],
+      "links": [],
+      "direct": [],
+      "full": false,
+      "next": 5,
+      "version": 4
+    }
+  },
+  "project": {
+    "id": 1,
+    "name": "Estuary",
+    "brief": "Create a small original game called Estuary. Merge matching numbers to reach 2048 on a 5 by 4 grid with two permanent central reef blockers at indexes 7 and 12. A swipe slides tiles within each segment. A tile merges once per move. Use an original river theme, typography and layout.",
+    "criteria": "A playable single HTML file. Add a tile only after a valid move. Sum all merges into score. Include keyboard and swipe input, undo, restart, win and loss messages and a light/dark switch. No external dependencies.",
+    "status": "Active",
+    "team": 1,
+    "revision": 1,
+    "history": [],
+    "question": ""
+  }
+}

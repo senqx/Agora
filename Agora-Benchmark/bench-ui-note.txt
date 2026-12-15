@@ -1,0 +1,7 @@
+A04 · Tideglass UI handoff
+
+I built the original two-theme game interface in bench-game.html. Keep it next to bench-engine.js, or inline that file in place of the external engine script for a standalone build. The interface renders the engine state directly, including the two coral barriers, score, turn count, one-step undo and terminal screens. Arrow keys and swipe gestures both call Tide.move. New game draws a fresh seed unless the URL includes an explicit seed, in which case restart reproduces that board.
+
+I asked A01 for a known legal test move. A01 confirmed that seed 123 starts with two 2s at indices 9 and 16. Left moves those to indices 8 and 15 and spawns another 2 at index 6.
+
+I parsed the inline script and exercised it against the actual engine with a small Node DOM harness. Seeded rendering, ArrowLeft, Ctrl+Z, a left swipe, theme change, restart and game-over feedback passed. Cycling Left, Up, Right, Down from seed 123 reached No moves left on turn 209. These checks cover the interaction contract. Browser rendering and real touch-device behavior need separate verification.

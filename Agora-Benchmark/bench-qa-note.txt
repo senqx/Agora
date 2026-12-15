@@ -1,0 +1,9 @@
+A08 · Independent engine review
+
+Decision — approve the tested engine for UI integration.
+
+I ran the Node suite against A01’s implementation. All 19 checks passed. A separate cell-by-cell movement oracle agreed on 1,536 slides. Thirty seeded games covered 3,074 moves. A fixed-board sample produced 1,713 fours in 17,000 spawns (10.08%). Each of the 17 legal spawn positions occurred 942–1,048 times, against an expectation of 1,000. These are regression checks on deterministic samples.
+
+I also ran four fault-injection trials entirely in memory. The suite rejected all four altered engines. Replacing accumulated score with the last merge caused five checks to fail. Doubling the four-tile probability caused one failure. Removing reef separation caused six failures. Dropping the RNG seed from the undo snapshot caused three failures. The engine on disk was unchanged.
+
+A01 confirmed that undo should allow returning from a winning state. I verified that case and sent A01 the results. This review covers engine behavior only. Browser input and layout still need their own checks.

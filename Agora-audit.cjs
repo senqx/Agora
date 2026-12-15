@@ -1,0 +1,66 @@
+'use strict'
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict')
+const id=Number(process.argv[2])
+assert(Number.isSafeInteger(id)&&id>0,'Run node Agora-audit.cjs PROJECT_ID')
+const r=JSON.parse(fs.readFileSync(path.join(__dirname,'Agora-project-'+id+'.json'),'utf8'))
+const roster=new Set(r.actors.map(a=>a.id))
+assert.equal(r.project,id)
+assert.equal(roster.size,r.actors.length)
+assert(!roster.has(0)&&roster.size%2===1,'Voting roster must be odd and exclude A00')
+const rounds=new Map(),files=[],sessions=[],issues=[]
+for(const [i,e] of r.events.entries()){
+ assert.equal(e.id,i+1,'Event sequence gap')
+ assert(Number.isFinite(Date.parse(e.time)),'Timestamp missing')
+ if(e.type==='Voting'){
+  assert(e.question?.trim().endsWith('?'),'Decision missing a question')
+  assert.equal(e.expected,roster.size)
+  rounds.set(e.id,{id:e.id,session:e.session,question:e.question,voters:new Map(),start:e.time})
+ }else if(e.type==='Ballot'||e.type==='Decision'){
+  const q=rounds.get(e.decision)
+  assert(q&&!q.end,'Answer missing open question')
+  assert.equal(q.session,e.session)
+  assert.equal(q.question,e.question)
+  if(e.type==='Ballot'){
+   assert(roster.has(e.actor)&&!q.voters.has(e.actor),'Duplicate or unknown voter')
+   assert.equal(typeof e.yes,'boolean')
+   assert(e.reason?.trim())
+   q.voters.set(e.actor,e.yes)
+  }else{
+   assert.equal(q.voters.size,roster.size)
+   assert.equal(e.ballots.length,roster.size)
+   assert.equal(new Set(e.ballots.map(b=>b.actor)).size,roster.size)
+   for(const b of e.ballots)assert.equal(q.voters.get(b.actor),b.yes)
+   q.yes=[...q.voters.values()].filter(Boolean).length
+   assert.equal(e.yes,q.yes>roster.size/2,'Majority mismatch')
+   q.end=e.time
+  }
+ }
+ if(e.type==='Submitted'){
+  assert(Number.isInteger(e.session)&&Number.isInteger(e.version))
+  const content=fs.readFileSync(path.join(__dirname,'Agora-artifacts',String(id),String(e.session),'v'+e.version+'.html'))
+  assert.equal(crypto.createHash('sha256').update(content).digest('hex'),e.digest)
+  files.push({session:e.session,version:e.version,bytes:content.length,sha256:e.digest})
+ }
+ if(e.type==='Approved')assert(files.some(f=>f.session===e.session&&f.version===e.version&&f.sha256===e.digest))
+}
+for(const session of r.sessions){
+ const events=r.events.filter(e=>e.session===session.id)
+ const questions=[...rounds.values()].filter(q=>q.session===session.id)
+ const decisions=questions.filter(q=>q.end)
+ const phases={voting:0,writing:0,sourceReview:0,other:0}
+ let phase='other',cursor=Date.parse(session.start)
+ for(const e of events){
+  const t=Date.parse(e.time)
+  phases[phase]+=t-cursor
+  cursor=t
+  if(e.type==='Voting')phase='voting'
+  if(e.type==='Working'||e.type==='Repair')phase='writing'
+  if(e.type==='Submitted')phase='sourceReview'
+  if(['Review','Decision'].includes(e.type))phase='other'
+ }
+ if(session.end)phases[phase]+=Date.parse(session.end)-cursor
+ for(const q of questions.filter(q=>!q.end))issues.push({session:session.id,question:q.id,received:q.voters.size})
+ sessions.push({session:session.id,start:session.start,end:session.end,seconds:session.end?Math.round((Date.parse(session.end)-Date.parse(session.start))/1000):null,model:session.model,events:events.length,ballots:events.filter(e=>e.type==='Ballot').length,formatRetries:events.filter(e=>e.type==='Format retry').length,last:events.at(-1)?.type,decisions:decisions.map(q=>({question:q.question,yes:q.yes,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000)}))})
+ Object.assign(sessions.at(-1),{phaseMilliseconds:phases,outputLimitWarnings:events.filter(e=>e.type==='Output limit').length})
+}
+console.log(JSON.stringify({project:id,team:r.team,status:r.status,running:r.running,voters:roster.size,completed:[...rounds.values()].filter(q=>q.end).length,incomplete:issues,sessions,files},null,2))

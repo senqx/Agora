@@ -1,0 +1,271 @@
+# Agora operator guide
+
+## Start here
+
+Agora is a local Node.js service with a browser control panel. The service owns the project journal, model calls, votes and output files. Closing a browser tab does not stop a running team. Stopping the service interrupts live work.
+
+This version has two kinds of work. A **project opened through Projects** can ask real models to develop a standalone HTML application. **Team-level task simulation** remains available for experimenting with policy and reliability. It generates simulated decisions and never calls a model. The older Tideglass regression harness is retained for historical comparisons. It assembles fixed sources. Estuary uses the project runner and starts from the written brief.
+
+### Five-minute setup checklist
+
+1. Extract the portable package to a new writable directory. Keep the included filenames and capitalization. Do not extract over another installation containing live data. No npm install is needed.
+2. Use Node 24 or later. The runtime uses built-in modules and should run on Linux or macOS. Test your host before a presentation. The bundled code does not include a model, OS-specific AI server, credentials or personal project history.
+3. Start a local inference server that speaks the model contract below. Keep it on loopback. Its address must be reachable **from the Node process**. A terminal inside a container, virtual machine, remote SSH session, WSL or managed desktop environment may have a different loopback interface.
+4. In a terminal in this directory, run the following commands. Replace the address and model ID with your own.
+
+```sh
+node --version
+node agora.cjs add studio http://127.0.0.1:1234/v1
+node agora.cjs models
+node agora.cjs bind studio YOUR_EXACT_MODEL_ID
+node agora.cjs serve
+```
+
+5. Leave the last command running. Open [Team Hub](http://127.0.0.1:4317/). Use another terminal in the same directory for status and control. The optional Windows launcher is Start-Agora.cmd. Run one instance per data directory.
+6. Create a team. Describe the goal, choose a focus, answer the model question, select in-app chat and inspect the orchestrator's suggested roster. Edit or build the team manually. Give every agent an assignment, choose colors for ordinary roles, complete the simulated admission check and launch the workspace.
+7. Open [Models](http://127.0.0.1:4317/#models). A team setup model description is planning text. The Models page controls actual runtime bindings. Confirm the model is available for every agent and for A00, the orchestrator. Choose a different binding per team, role or agent as needed.
+8. Open [Projects](http://127.0.0.1:4317/#projects), create a project and supply a brief and acceptance criteria. You can save it unassigned, then assign a launched team. Answer any clarification through its project card. Select Workspace or Tasks. Use Local model or Start development to review the resolved assignments. Confirm the start once.
+9. Watch the question, responses and assignments in either view. Open Activity or the ticket to inspect the sequence. An approved file still needs a functional review. Download a version, examine the source and test in an isolated browser before using it.
+10. Finish the project after reviewing the result. Review history becomes available on the project. Archive it to clear active work, or continue it to retain its history. The team remains available. A new model session starts a new implementation from the brief. It does not automatically edit the last artifact.
+
+## What connects to what
+
+| Object | Meaning | Example |
+|---|---|---|
+| Provider | Named server that handles inference | lab |
+| Endpoint | Base address used by the server process | http://127.0.0.1:1234/v1 |
+| Model | Exact identifier reported by that provider | example-model |
+| Agent | Team identity with a role, assignment and history | A07, tester |
+| Binding | Rule that resolves an identity to a provider and model | team 1, A07, lab, example-model |
+| Project | Reusable brief and acceptance criteria assigned to a team | Estuary |
+| Session | One live attempt with a frozen mapping and its own version numbers | session 1 |
+| Decision | One binary question and the full set of agent answers | Should we adopt this design? |
+| Ticket | Work authorized by a creation ballot | L1 |
+| Artifact | A versioned candidate with a SHA-256 digest | session 1, v2.html |
+
+The roster is supplied by the team. A provider advertises **model IDs**, never team membership. One model can serve all assignments sequentially. Distinct agent identities send different prompts. They may share weights, weaknesses and context from the same task. A model count is not a measure of independence.
+
+### Terminal reference
+
+Run commands from the directory containing agora.cjs. A terminal from Codex, Claude or another host can run these commands when it has Node, the same directory and permission to access localhost. This is not a way to reuse a host's desktop sign-in, subscription, memory, tools or credentials. A terminal host without the required inference endpoint can still manage a running Agora installation.
+
+| Command after node agora.cjs | Behavior |
+|---|---|
+| serve | Starts the hub, API, workspace and task service in the foreground. Ctrl+C stops this instance. |
+| add NAME URL | Registers a named endpoint. This does not download weights, launch inference or confirm connectivity. |
+| models | Checks each registered provider and prints the IDs it advertises. With no registrations, probes the conventional 11434 and 1234 ports without saving them. |
+| bind NAME MODEL | Sets the global default for future sessions. |
+| bind NAME MODEL TEAM | Overrides the default for one numeric team ID. |
+| bind NAME MODEL TEAM ROLE | Overrides that team default for the exact role name. Quote names containing spaces. |
+| bind NAME MODEL TEAM A07 | Overrides the agent. Use A00 for the orchestrator and zero-pad single digits. |
+| unbind TEAM A07 | Removes an individual override. The next applicable rule takes effect. |
+| unbind TEAM ROLE | Removes a role override. |
+| unbind TEAM | Clears that team default. Other overrides remain. |
+| unbind | Clears the global default. |
+| remove NAME | Removes an unreferenced provider. Unbind it first. |
+| teams | Lists teams through the running service. |
+| agents TEAM | Shows the roster and resolved provider, endpoint and model. Unassigned means no binding. Use models to check reachability. |
+| projects | Lists project IDs, states and assigned teams. |
+| run PROJECT | Starts one real session. The acknowledgement means the request was accepted. Follow status for the actual result. |
+| status PROJECT | Prints current status and the last journal event once. |
+| stop PROJECT | Aborts outstanding work and records the interruption. The inference server may finish a request already received. |
+| bridge MODULE PORT | Runs a trusted CommonJS adapter on a separate loopback port. Keep this process running while using it. |
+
+The service uses port 4317 by default. Set AGORA_PORT in all relevant terminals before starting the service or querying it. For example, use `$env:AGORA_PORT='4320'` in PowerShell or `export AGORA_PORT=4320` on Linux. Adjust browser URLs accordingly.
+
+### Binding example
+
+```sh
+node agora.cjs add studio http://127.0.0.1:1234/v1
+node agora.cjs add lab http://127.0.0.1:11434/v1
+node agora.cjs models
+node agora.cjs bind studio MODEL_A
+node agora.cjs bind lab MODEL_B 6
+node agora.cjs bind studio MODEL_C 6 "Code reviewer"
+node agora.cjs bind lab MODEL_D 6 A08
+node agora.cjs bind studio MODEL_E 6 A00
+node agora.cjs agents 6
+```
+
+For team 1, a specific identity wins, then an exact role, then the team's default, then the global default. In this example A08 uses MODEL_D even if that agent has the Code reviewer role. The orchestrator uses MODEL_E. An unavailable override blocks preflight rather than silently changing the intended model. Refresh Models after loading or unloading weights. Model IDs are case-sensitive. A model appearing in a list does not guarantee support for a particular request size or prompt format.
+
+Server names use a lowercase letter followed by up to 31 lowercase letters, numbers or underscores. Registration accepts HTTP on localhost or 127.0.0.1 with an explicit port at least 1024 and path /v1. No URL credentials, fragments or query strings. localhost is normalized to 127.0.0.1. Registration and assignment are separate so a disconnected server can be configured before it starts. The web catalog lists reachable IDs and preserves unavailable bindings. There is no persistent cache of every unloaded model.
+
+### Authentication
+
+If a local service requires a bearer token, set AGORA_TOKEN_ followed by the uppercased provider name in the environment of Agora and any terminal that performs discovery. For studio the key is AGORA_TOKEN_STUDIO. Set it through your own secret manager or terminal environment. Do not paste secrets into project text, model IDs, URLs, logs or the config file. Restart the service after changing its environment. Register a token-bearing provider from the CLI. The web form cannot create a provider whose matching token variable is already set.
+
+## Provider and adapter contract
+
+Direct registration requires two non-streaming JSON operations.
+
+1. GET /v1/models returns an object containing a data array. Each item has a string id.
+2. POST /v1/chat/completions accepts the chosen model, system and user messages, temperature and max_tokens. It returns choices[0].message.content as nonempty text and should supply finish_reason. Long implementation responses ending in length are rejected. A reasoning-only, tool-only, multipart or empty response does not satisfy the contract.
+
+```json
+{"data":[{"id":"my-coder"}]}
+```
+
+```json
+{"model":"my-coder","messages":[{"role":"system","content":"Review this implementation."},{"role":"user","content":"Does the button have a label?"}],"temperature":0.25,"max_tokens":80}
+```
+
+```json
+{"choices":[{"message":{"role":"assistant","content":"YES. The button has a visible label."},"finish_reason":"stop"}]}
+```
+
+For a different API, use a local gateway. The included ollama-adapter.cjs illustrates a native adapter. For a server with a compatible /v1 API, registration alone is simpler.
+
+```sh
+node agora.cjs bridge ./ollama-adapter.cjs 11888
+```
+
+In another terminal, run `node agora.cjs add native http://127.0.0.1:11888/v1`, then `node agora.cjs models`. Bind the desired model. The example connects to the native Ollama service already running on 127.0.0.1:11434. It does not install Ollama.
+
+A trusted CommonJS adapter exports two async functions. models() returns a list of strings. chat(request, signal) converts the request to its provider's format and returns a string or an object with content and finish_reason. Pass the abort signal through when possible. Translate provider timeouts, context length and truncation explicitly. The bridge rejects browser-origin requests and unknown models, limits request size and returns an error on adapter failure. It executes code with the operator's account permissions. Only start code you have reviewed. Do not take a module path from a prompt or URL.
+
+This design also permits a gateway to reach a hosted service. In that case the gateway's token, vendor terms, data transfer, billing, retention and retry behavior are the operator's responsibility. A loopback URL does not prove that a gateway keeps data local. No hosted inference account is built in. Do not assume support for a vendor merely because a desktop app is installed.
+
+## Lifecycle and review protocol
+
+### Team setup and project intake
+
+The sole orchestrator has an amber signal tower and a protected role. The other identities have animal portraits. Team setup uses a rule-based assistant. The live model orchestrator begins after project start. Team selection and configuration are operator decisions. They do not generate artificial review votes.
+
+A project has a name, brief, acceptance criteria, an optional assigned team and a revision number. Unassigned projects are saved independently. An assigned brief shorter than 15 trimmed characters, or criteria shorter than eight, triggers a clarification. This is a length-based intake check. It cannot determine whether a long specification is actually clear. A clarification response is saved along with the resulting status. A concurrent edit with a stale revision is rejected. Refresh and reapply the change.
+
+Choose an active, launched team. An odd roster of at least three and a passing simulated admission gate are required. The admission gate models assumptions about performance. It cannot certify the accuracy of a new endpoint. The runner freezes the model selection for the session. Use the same roster when continuing a live project. Start a separate project after altering the team's roster or instructions. One active local session is allowed per team.
+
+### Execution sequence
+
+| Stage | Actor | Evidence or effect |
+|---|---|---|
+| Connection | Service | Resolve every binding, including the orchestrator. Check each provider's model list. Stop if any assigned ID is missing. |
+| Planning | A00 | Produce a concise proposed deliverable from the project's brief and acceptance criteria. |
+| Creation vote | All voting agents | Decide whether the proposed scope matches the requested product and its essential requirements well enough to begin design. A majority is required before a ticket exists. |
+| Assignment | Service | Select the first engineering or developer role as author, the first distinct tester or QA role as reviewer, and a third design role. Use distinct roster entries as fallbacks. |
+| Interface guidance | Designer | Produce layout, theme and interaction guidance for the author. |
+| Test plan | Reviewer | Propose concrete scenarios and edge cases. |
+| Design vote | All voting agents | Decide whether to adopt the proposed design. |
+| Acceptance vote | All voting agents | Decide whether these scenarios are sufficient to begin. |
+| Implementation | Author | Generate a complete HTML document with inline CSS and JavaScript. No earlier game or template is supplied to the first attempt. |
+| Static inspection | Service | Save exact normalized candidate, calculate SHA-256, check document bounds, detect selected dependencies, parse inline JavaScript without executing it and detect unchanged repairs. |
+| Review | Reviewer | Inspect the source and describe findings against the proposed scenarios. This is a model's source review. |
+| Handoff vote | All voting agents | Answer whether the candidate meets acceptance criteria. Reviewers receive the source, design, tests, QA report and static findings. |
+| Repair vote | All voting agents | If a candidate needs changes and attempts remain, decide whether to authorize revision. The next prompt includes the previous source and findings. |
+| Inspection | Operator | A majority-approved candidate with passing static checks is available for functional inspection. Decide whether to finish the project. |
+
+The implementation budget is three versions. No number of voting rounds is required to fill a quota. Each decision opens a distinct question. The operator can see whose request is in progress and the received answers. Any voter can disagree with the author. The author votes as well. A00 coordinates and does not vote. With 21 voters, at least 11 yes answers are required and all 21 must have replied. Scope rejection can trigger replanning with up to four voter objections and a maximum of three proposals per session. Design, acceptance-plan or repair rejection stops the session. A failed handoff goes to the repair decision when budget remains. A static failure blocks handoff even if the model vote passes.
+
+Agents receive the same evidence for a question, plus their role and initialization text. One vote is a separate completion call. The runner does not include earlier votes on that question in later voters' prompts. This avoids direct imitation. Prompts are not isolated minds. A shared source, common QA report, common model and shared misconceptions can still correlate errors. No deliberate scoring bug or scripted answer is inserted into a live run.
+
+A valid ballot begins with YES or NO and supplies a short reason. The parser tolerates emphasis and an Answer prefix. An invalid format triggers one explicit reformat request. A second failure stops the session. Network failure, missing model, empty response and invalid ballots never count as no, yes or abstention. A partial round does not become a decision. The service requests temperature 0.25. It limits ballot output to 80 tokens, format retries to 96, standard planning work to 320, QA to 650 and implementation to 6,500. Small outputs can be cut short by a provider. The implementation runner rejects long responses flagged as truncated. Model availability checks allow 12 seconds in the runner. A chat call has a 300-second timeout. Browser catalog discovery allows eight seconds.
+
+On a clean path there are three planning decisions and one handoff decision. A correction adds a repair authorization and another handoff. This is the current HTML workflow. An application with more work packages would need additional scoped tickets and decisions. Agent count is independent of the number of decision points. Model request count also includes planning, design, QA and source generation, plus any format retries.
+
+### Monitoring a project
+
+The Projects page is the entry point for project-specific work. The project URL carries the project ID. Switching between Workspace and Tasks retains that ID. The regular team workspace remains available for team structure changes outside a monitored session. The project view is read-only for the graph so an operator cannot accidentally drag a running team into a different topology.
+
+* Workspace shows the project status, teams, participating agents, current event or question, messages and vote markers. Select an agent to inspect its assigned role, model binding, actions and recorded votes. Green edges visualize the exchange represented by the current event. A green check is a yes, a red cross a no. Pending requests are distinct from no. Select Activity for all saved events.
+* Tasks shows the current question or action, its answer, ticket status and owner. An implementation ticket moves through Working, Review, Repair or Approved. Blocked means a session stopped without completing that ticket. Open the ticket for its event history. Use Activity for the proposal that preceded ticket creation. Opening Activity shows a snapshot. Reopen it for newer events.
+* Browser refreshes read state from the service. The monitor polls the journal approximately every 900 ms. If several events arrive within one interval, the current graph may skip intermediate frames. They remain in the journal. The graph is an event visualization, not a network packet trace.
+* The live runner routes requests through the service. Author, QA and designer exchange explicit artifacts through the orchestrator. Existing workspace group links describe the configured team network. The local runner does not implement independent peer processes, direct provider-to-provider conversations or automatic lead routing. It does not send messages to third parties.
+* A completed run and a finished project are different states. Ready for inspection means the model and static gates passed. The operator can finish after functional verification. Finish or archive unlocks retrospective playback. Playback walks recorded events, with a slider, pause and play. It makes no inference calls. It uses a presentation interval, not original event timing. The event timestamps preserve the actual order and elapsed time.
+* Older projects with simulator frames can be inspected from the same history view. Their fidelity is limited to evidence actually recorded. Legacy Tideglass reports use the original recorded roster and their separate benchmark records. Deleting a team detaches its projects. Retain the team or back up its data before deletion.
+
+### Interpreting statistics
+
+Project activity counts actual ballot responses, submitted versions and reviews per identity. It does not assign a correctness percentage to an unverified live answer. The raw yes rate measures approval tendency. Agreement with a majority measures consensus. Neither one establishes whether a proposed change worked. An agent's approval can be wrong even when everyone approves.
+
+For measured accuracy, independently determine the correct label for each binary question and preserve its provenance. Exclude policy choices without a ground truth. For agent i use the number of matching labels divided by the number of labeled answers by i, alongside the denominator. Report false acceptance of known defects, rejection of valid changes, outcomes after correction and time to release separately. The earlier controlled test had a known mutation and can be scored. The local development workflow does not yet implement a general labeling system. A single successful project cannot demonstrate 95% end-to-end reliability.
+
+For a future reliability study, keep independent held-out projects. Randomize task order and record the model family, version, effort, prompt and test lineage. Compare single-model and multi-model teams under the same costs. Measure whether errors occur together at the project level. Do not treat the 21 answers to the same question as 21 independent projects.
+
+## Storage and operational recovery
+
+All application data is relative to the service files. Treat the directory as private. The app is intended for a trusted, single-user machine. It has no general account or tenant isolation. Keep it bound to loopback. Do not publish the service or the inference API directly on a network. The local runtime does not provide remote authentication.
+
+| File or directory | Purpose |
+|---|---|
+| agora.cjs | Terminal launcher, binding resolution and discovery |
+| Agora-Control.cjs | Embedded panel, simulator, team and project services |
+| Agora-Local.cjs | Live HTML development and decision protocol |
+| Agora-Bridge.cjs, ollama-adapter.cjs | Optional local model protocol bridge and native example |
+| agora.models.json | Provider names and URLs plus assignment rules. No secret values are needed in this file. |
+| Agora-teams.json, Agora-state.json, Agora-team-N.json | Team index, legacy state and per-team state. Includes saved team settings, library, messages and simulator tickets. |
+| Agora-projects.json | Project briefs, criteria, status, team assignment and history |
+| Agora-project-N.json | Live roster, session assignments, ticket records, question/answer history and digests |
+| Agora-artifacts/N/S/vV.html | Source for project N, session S, version V |
+| Agora-Benchmark | Legacy controlled-test fixtures and monitor |
+| Agora-run-N.json, Tideglass-N.html | Original controlled experiment reports and releases |
+| Browser local storage | Theme, selected controls and workspace arrangement. Keep the same host and port for the same browser preferences. |
+
+Brief, criteria, selected agent initialization text, design, test material, generated source and peer findings can enter prompts. Only provide information the configured model may process. The shared library and files on disk are not automatically uploaded to providers. The runtime has no arbitrary filesystem tool, shell execution tool, git integration or repository editing capability. It produces one browser artifact. It does not yet edit a general multi-file application.
+
+Model outputs are untrusted. Static checking is not a sandbox or a full security audit. The service returns candidate files as downloaded attachments and verifies their recorded hash. Inspect them before opening. Use an isolated browser profile without accounts or secrets, restrict network access and test against the acceptance criteria. Generated code can contain errors or unwanted behavior. Avoid running commands or installing dependencies suggested by generated HTML.
+
+For a backup, stop work and shut down the server first. Copy the whole application data directory including models config, team files, journals and artifact subdirectories. Exclude weights and binaries if reproducible from separate verified downloads. Keep credentials outside the backup. Restore into an empty directory and start a single service. Do not share a writable data directory between concurrent server processes. Journal writes replace files using a temporary file. A crash between source creation and journal update may leave an unattached file. A session marked running without an active controller becomes Interrupted upon reading its journal. It is never treated as a successful vote.
+
+### HTTP endpoints for local tooling
+
+| Method and path | Effect |
+|---|---|
+| GET /teams, GET /projects | List current teams or projects |
+| GET /models | Refresh provider IDs and report available teams, roles and bindings |
+| POST /models | JSON action add, remove or bind. Omitting provider on a bind clears that rule. |
+| POST /local | JSON op start or stop with numeric project and registry true. Resolve bindings on start. |
+| GET /journal/N | Read the project journal or an empty object if there is no session |
+| GET /artifact/N/S/V | Download a submitted version after digest verification |
+| POST /projects | Create, assign, answer, finish, archive or continue. Updates include the latest project revision. |
+
+Local writes use application/json and an Origin matching the printed HTTP host and port. Use the CLI for normal operation. The API is a local interface and can change. The earlier communication bridge for Teams, email, Slack or Telegram is independent of the model protocol bridge. It remains disabled by default and requires separately authenticated integration code. No external messages are sent by model registration.
+
+## Correct a submitted version
+
+A new development run and a versioned correction serve different purposes. A new session starts from the project brief. A correction starts from the latest submitted source for this project. Open the active project's Tasks view after submission and select **Request correction**, or use the CLI.
+
+```sh
+node agora.cjs repair 4 "After two merges on the same move the score increases by only one merge. Reproduce with two separate matching pairs. The score must increase by both."
+```
+
+This text is an example report. Replace it with an actual finding. In a shared shell, command-line reports can remain in shell history. Avoid confidential content. Give steps, expected result, observed behavior, device or browser and an isolated example. The report limit is 1,800 characters. Finish or archive prevents new work until the project is continued.
+
+1. The service identifies the latest submitted version, reads its source from the project-specific artifact folder and verifies SHA-256 against the journal. It does not accept arbitrary filesystem paths.
+2. The new session records its parent session, version and digest. It sends the prior source and issue to the configured voters. A new ticket requires a majority after all answers arrive.
+3. The QA role identifies a possible cause and proposes a regression scenario from the source. The author gets the previous artifact, report and diagnosis. Corrections can start a new version series in a new session. Version 1 in that series is distinct from version 1 of the earlier session.
+4. Unchanged revisions fail a static check. QA and the full handoff vote repeat. Prior versions remain readable. A successful handoff still requires an independent functional check.
+5. If an earlier session ended during planning without a candidate, there is nothing to repair. Correct the planning issue and use Start development. Previously rejected scope concerns may be included on the next run.
+
+A new session after a correction uses the selected model bindings at that time. If comparing model performance, record changes before starting. Corrections are scoped to the latest submission. To branch from a particular older candidate, preserve that version separately. An arbitrary-version branch selector is not implemented.
+
+## Timing a real project
+
+Use the audit described below. For each session the phaseMilliseconds object gives elapsed wall time attributed to voting, writing, sourceReview and other. Voting begins when a question opens and includes all waits and retries until the decision. Writing covers Working or Repair to Submitted. Source review covers Submitted to Review. Other includes preflight, planning, design, acceptance scenarios, repair diagnosis and transitions. A stopped phase ends at the session end. A live phase is counted through the latest journal event only. Divide by 1000 for seconds. Compare phases across runs using the same model, roster, prompts and hardware. No estimate includes model download or setup before the session.
+
+If a ballot is invalid twice the session stops. The round stays incomplete, even if some votes would already constitute a majority. Starting again creates a fresh session. A repair request targets the latest submitted artifact and checks its digest, so an intervening stopped vote without a submission does not destroy the candidate. No previous ballot is reused. Check outputLimitWarnings for partial short completions. This field counts recorded warnings only. Earlier versions did not emit them. The first and retry prompts request a short reason up to 18 words. A reason may exceed that length or reach a token cap. Inspect the raw recorded excerpts before treating them as evidence.
+
+## Verify and audit
+
+Run `node --test Agora-tests.cjs` from the application directory. It exercises seven isolated cases, including assignment precedence, initial scope rejection, normal handoff, revision, missing models, invalid ballots and a report against an earlier submission. The suite runs without downloaded weights. Its fixture cannot establish inference quality.
+
+Run `node Agora-audit.cjs 4` to inspect project 4. Replace 4 with the project ID. A journal must already exist in the same directory. For a private machine-readable report, redirect stdout to a file in a location you control. The audit checks sequential event IDs, parseable times, odd voter count, unique identities, full participation on closed decisions, consistent question and vote association, majority arithmetic and candidate digests. Pending rounds appear under incomplete. A running session can therefore have an incomplete round without a failure. The audit checks structural consistency. It does not prove the truth of an answer, the origin of a response, the absence of tampering, or functional correctness of source code.
+
+### Troubleshooting
+
+| Symptom | Diagnosis and recovery |
+|---|---|
+| Browser cannot open the hub | Confirm the terminal is still running, the process printed a listening address and the port matches the URL. A second server can conflict with the first. |
+| Model unavailable or connection refused | Start the inference process. Verify the configured port, /v1 path and model list from the controller's host. Use Refresh. An unloaded model may disappear from discovery. |
+| Model appears online but chat fails | Verify chat-completions support, token permissions, requested output length and context window. Discovery is an inventory check only. |
+| Model renamed or moved | Update the binding for each affected identity. Remove stale overrides before deleting the old provider. |
+| 401 or 403 | Check authentication variables in the service process. Never put a token in a URL. The adapter rejects browser-origin requests. |
+| A ballot is missing | Inspect the last event. A format retry is not a second vote. Confirm the answer begins with a single yes or no and includes a reason. Inspect any output-limit warning before interpreting an answer. |
+| The model declines a reasonable proposal | Read the actual wording and reasons. Distinguish missing requirements from ambiguity about workflow. Change the question only for a justified correction. Preserve prior votes and label the changed run. Do not count retries as independent confirmations. |
+| The output ends mid-file | Check context and token limits. Shorten the specification, use a server with a longer context or select a stronger model. Do not accept missing source silently. |
+| Model too slow | Measure completion speed and prompt length. One slot and 21 voters create sequential latency. Share a prompt prefix for caching. Do not hide elapsed time with a prerecorded replay. |
+| Work stops after restarting | Open the journal, preserve any submitted files, inspect the failure, then start a new session or request a correction. The software does not reconstruct unanswered votes. |
+| Approved candidate has defects | Preserve the exact hash and describe the defect. Use a correction request. Keep the project active until a human or independent test confirms it. |
+| Votes appear to agree too often | Inspect shared evidence and model identities. Try a different provider for QA and an independently developed test suite. Consensus alone cannot estimate model accuracy. |
+| No project movement on the map | Enter the project through Projects rather than a team-only URL. Check that the project is active and that the selected URL includes its numeric project ID. Open Activity to inspect events shorter than the poll interval. |
+
