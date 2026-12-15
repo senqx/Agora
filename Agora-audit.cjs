@@ -60,7 +60,15 @@ for(const session of r.sessions){
  }
  if(session.end)phases[phase]+=Date.parse(session.end)-cursor
  for(const q of questions.filter(q=>!q.end))issues.push({session:session.id,question:q.id,received:q.voters.size})
- sessions.push({session:session.id,start:session.start,end:session.end,seconds:session.end?Math.round((Date.parse(session.end)-Date.parse(session.start))/1000):null,model:session.model,events:events.length,ballots:events.filter(e=>e.type==='Ballot').length,formatRetries:events.filter(e=>e.type==='Format retry').length,last:events.at(-1)?.type,decisions:decisions.map(q=>({question:q.question,yes:q.yes,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000)}))})
+ sessions.push({session:session.id,start:session.start,end:session.end,seconds:session.end?Math.round((Date.parse(session.end)-Date.parse(session.start))/1000):null,model:session.model,events:events.length,ballots:events.filter(e=>e.type==='Ballot').length,formatRetries:events.filter(e=>e.type==='Format retry').length,last:events.at(-1)?.type,decisions:decisions.map(q=>{
+  const round=events.filter(e=>e.decision===q.id)
+  const dispatched=round.filter(e=>e.type==='Considering')
+  const first=round.find(e=>e.type==='Ballot')
+  const complete=new Set(dispatched.map(e=>e.actor)).size===roster.size
+  return {question:q.question,yes:q.yes,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
+   dispatchMilliseconds:complete?Date.parse(dispatched.at(-1).time)-Date.parse(dispatched[0].time):null,
+   allDispatchedBeforeFirstBallot:complete&&dispatched.at(-1).id<first.id}
+ })})
  Object.assign(sessions.at(-1),{phaseMilliseconds:phases,outputLimitWarnings:events.filter(e=>e.type==='Output limit').length})
 }
 console.log(JSON.stringify({project:id,team:r.team,status:r.status,running:r.running,voters:roster.size,completed:[...rounds.values()].filter(q=>q.end).length,incomplete:issues,sessions,files},null,2))

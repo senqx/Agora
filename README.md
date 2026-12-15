@@ -62,7 +62,7 @@ node agora.cjs run 1
 node agora.cjs status 1
 ```
 
-Run starts asynchronous work. Repeat status as needed. Watch the question, individual votes, decision and submitted version. The standard path has scope, interface, acceptance scenarios and handoff votes. Rejections can change this count. Calls are sequential even with separate providers. Budget for at least 84 voter calls on the four-decision path plus planning, coding, review and possible retries. No timer forces completion. An interrupted or declined project is a result. Record it. To cancel use `node agora.cjs stop 1`. Wait for the journal to stop before Ctrl+C in terminal A. Closing the browser does not stop work.
+Run starts asynchronous work. Repeat status as needed. Watch the question, individual votes, decision and submitted version. The standard path has task readiness, interface, acceptance scenarios and handoff votes. Rejections can change this count. All voters receive independent concurrent requests. A provider can queue them internally. Design and test planning run together. The operator can inspect individual ballots in the Workspace checkpoint chain. Models receive only the decision outcome. Budget for at least 84 voter calls on the four-decision path plus planning, coding, review and possible retries. No timer forces completion. A blocked or interrupted session is a result. Record it. To cancel use `node agora.cjs stop 1`. Wait for the journal to stop before Ctrl+C in terminal A. Closing the browser does not stop work.
 
 ## 4. Record quality before starting another session
 

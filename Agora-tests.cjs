@@ -13,7 +13,7 @@ test('Model selection uses exact agent, role, team and global precedence',()=>{
  assert.throws(()=>resolve(1,null,{providers:[],bindings:[]}))
 })
 async function contract(mode){
- let version=0,retries=0,scopeCalls=0
+ let drafts=0,active=0,peak=0,version=0,retries=0,scopeCalls=0
  const messages=[]
  const service=http.createServer(async(req,res)=>{
   const send=obj=>res.end(JSON.stringify(obj))
@@ -26,14 +26,20 @@ async function contract(mode){
   if(cmd.startsWith('Evaluate')||cmd.startsWith('Begin')){assert.match(cmd,/Output just YES or NO/);
    if(cmd.includes('warrant a repair ticket'))assert.match(cmd,/YES means open a repair ticket.*NO means decline/)
    if(cmd.includes('Are there actionable findings'))assert.match(cmd,/YES means request a revision.*NO means decline/)
-   content=mode==='invalid'?'abstaining':mode==='repair'&&cmd.includes('Does version 1')?'NO. Fixture defect.':'YES. Test vote.'
-   if(mode==='scope'&&cmd.includes('Does the proposed scope')&&scopeCalls++<21)content='NO. Wrong scope in test.';if(cmd.startsWith('Begin'))retries++
+   content=mode==='invalid'?'abstaining':mode==='repair'&&cmd.includes('Does version 1')?'NO. PRIVATE_MARKER.':'YES. Test vote.'
+   active++;peak=Math.max(peak,active)
+   await new Promise(done=>setTimeout(done,25))
+   active--
+   if(cmd.includes('Does this task specify')&&(mode==='blocked'||mode==='scope'&&scopeCalls++<21||mode==='transfer'&&scopeCalls++<63))content='NO. PRIVATE_MARKER.'
+   if(cmd.startsWith('Begin'))retries++
   }
   if(cmd.startsWith('Return only'))content='<html><body>Protocol '+(++version)+'</body></html>'
-  send({choices:[{message:{content},finish_reason:'stop'}]})
+  const short=cmd.startsWith('As Planner')&&((mode==='short'&&drafts++===0)||mode==='truncated')
+  send({choices:[{message:{content:short?'TRUNCATED_SENTINEL':content},finish_reason:short?'length':'stop'}]})
  })
  await new Promise(ok=>service.listen(0,'127.0.0.1',ok))
  const actors=Array.from({length:21},(_,i)=>({role:i===0?'Engineer':i===1?'Tester':'Designer',id:i+1,brief:'Test only'}))
+ if(mode==='clean')actors[10].role='Planner'
  const session={id:1,assignments:[null,...actors].map(a=>({actor:a?.id||0,model:mode==='missing'?'unknown':'fixture',provider:'local',endpoint:'http://127.0.0.1:'+service.address().port+'/v1'}))}
  const events=[],files=[],r={tickets:[],events}
  const emit=(type,text,data)=>{const e={id:events.length+1,type,text,...data};events.push(e);return e}
@@ -41,23 +47,59 @@ async function contract(mode){
  try{await workflow({prior:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>files.push(name),signal:new AbortController().signal,auth:()=>''})}
  catch(e){error=e}
  finally{service.closeAllConnections();service.close()}
- return {files,events,r,error,retries,messages}
+ return {files,events,r,error,retries,messages,peak,session}
 }
-for(const mode of ['clean','repair','scope','missing','invalid','followup'])test('Isolated model contract · '+mode,async()=>{
+for(const mode of ['clean','repair','scope','short','truncated','blocked','transfer','missing','invalid','followup'])test('Isolated model contract · '+mode,async()=>{
  const c=await contract(mode)
  const decisions=c.events.filter(e=>e.type==='Decision')
  if(mode==='missing'||mode==='invalid'){
   assert.match(c.error.message,mode==='missing'?/Missing model/:/Invalid ballot/)
   assert.equal(c.events.filter(e=>e.type==='Ballot').length,0)
-  assert.equal(c.files.length,0);assert.equal(c.retries,mode==='invalid'?1:0);return
+  assert.equal(c.files.length,0);assert(mode==='invalid'?c.retries>=1&&c.retries<=21:c.retries===0);assert(!decisions.length);return
+ }
+ assert(!c.messages.some(m=>m.includes('TRUNCATED_SENTINEL')))
+ if(mode==='truncated'){
+  assert.equal(c.error.code,'REVIEW_BLOCKED')
+  assert.equal(c.r.tickets.length,0)
+  assert.equal(decisions.length,0)
+  return
+ }
+ if(mode==='short')assert.equal(c.events.filter(e=>e.type==='Draft retry').length,1)
+ assert(c.peak>1)
+ assert(!c.messages.some(m=>m.includes('PRIVATE_MARKER')))
+ assert.equal(c.session.planner,mode==='clean'?11:3)
+ assert.equal(c.events.filter(e=>e.type==='Objective').length,1)
+ assert(!c.events.some(e=>e.type==='Ballot'&&!e.actor))
+ if(mode==='blocked'){
+  assert.equal(c.error.code,'REVIEW_BLOCKED')
+  assert.equal(decisions.length,4)
+  assert.equal(c.r.tickets.length,0)
+  return
  }
  assert.ifError(c.error)
- assert.equal(decisions.length,mode==='repair'?6:mode==='scope'?5:mode==='followup'?2:4)
+ assert.equal(c.r.tickets[0].creator,mode==='transfer'?2:c.session.planner)
+ assert(c.events.findIndex(e=>e.type==='Assigned')>c.events.findIndex(e=>e.type==='Decision'&&e.yes))
+ for(const q of c.events.filter(e=>e.type==='Voting')){
+  const seq=c.events.filter(e=>e.decision===q.id)
+  assert(seq.slice(0,21).every(e=>e.type==='Considering'))
+ }
+
+ assert.equal(decisions.length,mode==='repair'?6:mode==='scope'?5:mode==='transfer'?7:mode==='followup'?2:4)
+ if(mode==='clean'){
+  const types=c.events.map(e=>e.type)
+  assert(types.lastIndexOf('Preparing')<Math.min(types.indexOf('Design'),types.indexOf('Acceptance scenarios')))
+  let voting=false
+  for(const e of c.events){
+   if(e.type==='Voting'){assert(!voting);voting=true}
+   if(e.type==='Decision')voting=false
+   if(voting)assert(['Voting','Considering','Ballot'].includes(e.type))
+  }
+ }
  assert.equal(c.files.length,mode==='repair'?2:1)
  assert.equal(c.r.tickets[0].status,'Approved')
  for(const d of decisions){assert.equal(new Set(d.ballots.map(b=>b.actor)).size,21);assert(d.question.endsWith('?'));assert.equal(d.yes,d.ballots.filter(b=>b.yes).length>10)}
  if(mode==='followup')assert(c.messages.find(x=>x.startsWith('Return only')&&x.includes('previous content')&&x.includes('Previous defect')))
- if(mode==='repair')assert(c.messages.find(x=>x.startsWith('Return only')&&x.includes('Fixture defect')))
+ if(mode==='repair')assert(c.messages.find(x=>x.startsWith('Return only')&&x.includes('Handoff rejected')))
 })
 
 

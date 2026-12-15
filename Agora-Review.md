@@ -15,7 +15,7 @@ This review covers the local terminal launcher, model registry, assignment resol
 | Workflow protocol | Isolated in-process HTTP fixture with 21 voters | The final test suite checks four clean decisions and six with a rejected first candidate. A separate earlier UI exercise used a combined design question before design and test acceptance were split. |
 | Ballot validity | Invalid answer and format retry | One retry. No vote or artifact after continued invalid output. |
 | Blocking and concurrency | Stop an in-flight local project, request duplicate start and attempt to finish while running | Duplicate start and early finish were rejected. Stop recorded the interruption. |
-| Revision | Reject an initial candidate, approve correction, inspect a second candidate in the fixture | The second implementation prompt contained the rejection feedback. Both versions were retained. |
+| Revision | Reject an initial candidate, approve correction, inspect a second candidate in the fixture | The second implementation prompt used QA findings and static checks. Private voter feedback stayed in the operator journal. Both versions were retained. |
 | Delivery | Verify the content-disposition of a submitted file | Source returned as an attachment. Delivery also checks the recorded SHA-256. |
 | Browser | Chrome screenshots of the catalog, graph, task board and ticket status | Initial board showed a misleading simulation caption and a duplicate ticket above empty columns. Current project view places model tickets in the workflow columns. |
 | Archive | Finish and archive a test project, read its journal, attempt to start again | History survived. A new run was refused while archived. |
@@ -26,8 +26,8 @@ The downloadable tests use a protocol fixture. Their purpose is to check the app
 ## What remains limited
 
 - The service hosts single-file HTML development. It has no general local coding shell, repository access, patch application or runtime dependency installation. A terminal adapter is an inference transport, not a desktop agent with all its tools.
-- All agents vote. A subset drafts the scope, creates the design, authors the code and reviews it. This is a coordinated workflow, not 21 autonomous processes writing overlapping copies.
-- Detailed project questions cover scope, design, acceptance, handoff and any repair. Individual every-line coding choices are not separate ballots. Each project currently creates one implementation ticket per approved session.
+- All agents vote. A subset drafts the task, creates the design, authors the code and reviews it. This is a coordinated workflow, not 21 autonomous processes writing overlapping copies.
+- Detailed project questions cover task readiness, design, acceptance, handoff and any repair. Individual every-line coding choices are not separate ballots. Each project currently creates one implementation ticket per approved session.
 - The live orchestrator uses structured prompts. The earlier team-planning interview and intake clarifications remain rules-based. Agent prompts use role instructions, the project brief and selected workflow evidence. They do not read every Markdown file or existing repo automatically.
 - Browser behavior is not proved by the static parser. The parser checks simple document markers, selected external resources, syntax and unchanged revisions. It is possible to pass these checks with a broken game. QA is an independent model call but may share the author's blind spots.
 - The registry can represent arbitrary models through a compatible endpoint or trusted adapter. Only servers that meet its chat contract can work directly. An adapter must translate model listing, errors, truncation and non-text responses. No paid provider account or third-party chat transport was configured.
