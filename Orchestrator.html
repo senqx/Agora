@@ -104,3 +104,53 @@
  el('Form').onsubmit=e=>{e.preventDefault();if(input.value.trim()||file.files[0])request({op:'send',text:input.value})}
 })()
 </script>
+
+<script>
+// Two beats per bar. The shoulders stay anchored while each wrist traces a separate arc.
+function conductingPose(t){
+ const poses=[
+ // phase, free hand, free elbow, baton hand, right elbow, baton tip, nod
+ [0,    5,31,19,43,59,16,46,37,60,3,0],
+ [.11,  7,24,17,42,55,36,46,32,62,23,1.8],
+ [.19,  6,21,15,41,51,32,43,39,58,17,.8],
+ [.34,  5,25,16,43,54,20,48,36,51,6,-.3],
+ [.45,  6,32,16,42,57,18,47,36,56,4,0],
+ [.58,  8,36,16,40,60,31,48,41,62,15,1.1],
+ [.7,   5,31,18,43,58,26,49,41,59,10,.3],
+ [.88,  6,24,15,43,56,17,46,39,53,3,-.4],
+ [1,    5,31,19,43,59,16,46,37,60,3,0]]
+ const n=poses.length-1
+ const i=Math.max(0,poses.findIndex(p=>p[0]>=t)-1)
+ const a=poses[i],b=poses[i+1],u=(t-a[0])/(b[0]-a[0])
+ const [,x,y,l,m,h,k,r,s,tx,ty,nod]=a.map((v,j)=>{
+  const before=poses[(i+n-1)%n][j],after=poses[(i+2)%n][j]
+  return +(v+u*((b[j]-before)/2+u*(before-2.5*v+2*b[j]-after/2+u*((after-before)/2+1.5*(v-b[j]))))).toFixed(2)
+ })
+ return ['M'+x+' '+y+'Q'+l+' '+m+' 32 38Q'+r+' '+s+' '+h+' '+k,'M'+(h-5)+' '+(k+4)+'L'+tx+' '+ty,nod]
+}
+function followConductor(root){
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ let frame=0
+ function paint(t){
+  const [arms,baton,nod]=conductingPose(t)
+  for(const svg of root.querySelectorAll('svg.gem')){
+   if(!svg.getClientRects().length&&t)continue
+   svg.querySelector('.beatArms')?.setAttribute('d',arms)
+   svg.querySelector('.beatStick')?.setAttribute('d',baton)
+   svg.querySelector('.beatHead')?.setAttribute('transform','translate(0 '+nod+')')
+  }
+ }
+ function tick(now){paint((now%1600)/1600);frame=requestAnimationFrame(tick)}
+ function sync(){
+  const active=!root.hidden&&!document.hidden&&!reduced.matches&&root.classList.contains('conducting')
+  if(active&&!frame)frame=requestAnimationFrame(tick)
+  if(!active&&frame){cancelAnimationFrame(frame);frame=0;paint(0)}
+ }
+ new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:['class','hidden']})
+ document.addEventListener('visibilitychange',sync)
+ reduced.addEventListener('change',sync)
+ sync()
+}
+followConductor(document.getElementById('pg5'))
+
+</script>
