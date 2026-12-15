@@ -55,11 +55,30 @@
   el('Attach').title=data.model?'Attach a text file up to 8 KB for '+data.model:'Set up Models first'
   for(const m of data.rows){
    line((m.name?'📎 '+m.name+'\n':'')+m.text,m.role==='user'?'mine':'')
+   if(m.checks){
+    const details=document.createElement('details'),title=document.createElement('summary')
+    title.textContent='Agent checks ('+m.checks.length+')';details.append(title)
+    for(const c of m.checks){
+     const row=document.createElement('div')
+     row.textContent=c.id+' · '+c.role+' · '+(c.issue||'OK')+(c.model?' · '+c.model:'')
+     details.append(row)
+    }
+    line('').append(details)
+   }
    const a=m.proposal
    if(a){
-    const box=line((a.op==='start'?'Start development · ':'Request a repair vote · ')+a.project+(a.feedback?'\n'+a.feedback:'')+'\n'+(a.result||'Applying starts model requests and shares project details with the assigned providers.'),'offer')
+    const box=line((a.op==='create'?'Create and start · ':a.op==='start'?'Start development · ':'Request a repair vote · ')+a.project+(a.brief&&!a.feedback?'\n'+a.brief+'\n'+a.criteria:'')+(a.direction?'\nSession request: '+a.direction:'')+(a.feedback?'\n'+a.feedback:'')+'\n'+(a.result||'Applying starts model requests and shares project details with the assigned providers.'),'offer')
     if(!a.result)for(const op of ['apply','reject']){
      const btn=document.createElement('button');btn.textContent=op==='apply'?'Apply':'Reject';btn.onclick=()=>request({op,id:a.id});box.append(btn)
+    }
+   }
+   const target=a?.projectId||m.link
+   if(Number.isSafeInteger(target)){
+    const links=line('')
+    for(const tab of ['Workspace','Tasks']){
+     const link=document.createElement('a')
+     link.href='/team/'+spaceId+'/?project='+target+'#'+tab.toLowerCase()
+     link.textContent=tab;links.append(link,'   ')
     }
    }
   }
@@ -69,7 +88,7 @@
  function grow(){input.style.height='auto';input.style.height=input.scrollHeight+'px'}
  async function request(body){
   if(busy)return
-  busy=true;note.textContent=body?.op==='send'?'Thinking…':''
+  busy=true;note.textContent=body?.op==='send'?'Checking…':body?.op==='apply'?'Sending to team…':''
   for(const k of ['Text','Attach','Remove','Send'])el(k).disabled=true
   try{
    if(body?.op==='send'&&file.files[0]){
@@ -94,7 +113,7 @@
  el('Attach').onclick=()=>file.click();el('Remove').onclick=()=>{clear();note.textContent=''}
  file.onchange=()=>{const f=file.files[0];if(!f)return clear()
   if(f.size>8192){clear();note.textContent='Choose a file up to 8 KB.';return}
-  note.textContent='The file contents will be sent to the orchestrator model.'
+  note.textContent='Files are for chat only. Include project requirements in your message.'
   el('FileName').hidden=false;el('FileName').firstElementChild.textContent=f.name
  }
  input.oninput=grow

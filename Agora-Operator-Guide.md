@@ -278,7 +278,15 @@ Each team has an Agora-chat-N.json file. A general team thread and each selected
 
 Attach one UTF-8 text, Markdown, data or source file up to 8 KB. Only attach material approved for the selected model provider. The current request includes the full file contents. The chat history keeps its name and the conversation, including any excerpts the model repeats. Attaching does not add a file to the team library.
 
-On an active project the model can suggest starting development or, when there is an existing submission, sending a report to a repair vote. Only a recognized suggestion creates Apply and Reject controls. Read the action before applying. Model requests may incur costs. Reject declines without starting a run. A new exchange supersedes the previous pending proposal. Changed project state or assignments can invalidate it. Approval starts the normal flow with its usual votes. Neither model text nor attachments directly execute commands.
+### From chat to a project
+
+Open the team workspace without a project selected. A direct request such as “Build a clock website” opens a Create and start card. “Use the team to develop it” refers to a recent build request in the same thread. Inspect the proposed scope and acceptance criteria. Apply checks current assignments, creates and assigns a new project, then starts the ordinary voting workflow. Reject cancels. The Workspace and Tasks links point to the assigned project. If startup fails after project creation, look in Projects before trying again.
+
+In a selected project, “Start the project” uses its existing brief. A specific build instruction is appended to that session only. A repair request needs an existing submission. The available runtime produces a single browser HTML file. Include requirements directly in the message. Attachments are for conversational model requests and do not automatically become part of project instructions.
+
+“Are the agents available?” checks A00 and each roster member against registered model IDs. It also sends one short chat probe per distinct available provider and model pair. This can incur inference charges. Expand the reply to see individual assignment results. A successful shared probe does not prove independent workers, capacity, model quality or availability for long jobs. Proposal creation and application only check catalog discovery. Ask for status to see current activity.
+
+Common English requests are routed by the service. Other conversation goes to A00. Model text cannot trigger actions. A new exchange supersedes a pending approval. A rejected or already applied proposal cannot run again. Changed project state, roster or model settings require a new proposal.
 
 ### Optional external conversations
 
