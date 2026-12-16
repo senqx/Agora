@@ -36,20 +36,21 @@ async function contract(mode){
    }
    if(cmd.includes('warrant a repair ticket'))assert.match(cmd,/YES means open a repair ticket.*NO means decline/)
    if(cmd.includes('Are there actionable findings'))assert.match(cmd,/YES means request a revision.*NO means decline/)
-   content=mode==='invalid'?'abstaining':mode==='repair'&&cmd.includes('Does version 1')?'NO. A09 recommends replacing selection sort with quicksort.':'YES. Test vote.'
+   content=mode==='invalid'?'abstaining':mode==='repair'&&cmd.includes('Does version 1')?'NO. A09 recommends replacing selection sort with quicksort. | excerpt: protocol':'YES. Test vote.'
    active++;peak=Math.max(peak,active)
    await new Promise(done=>setTimeout(done,25))
    active--
-   if(cmd.includes('Does this task specify')&&(mode==='blocked'||mode==='duplicate'||mode==='scope'&&scopeCalls++<21||mode==='transfer'&&scopeCalls++<63))content='NO. A09 recommends replacing selection sort with quicksort.'
+   if(cmd.includes('Does this task specify')&&(mode==='blocked'||mode==='duplicate'||mode==='scope'&&scopeCalls++<21||mode==='transfer'&&scopeCalls++<63))content='NO. A09 recommends replacing selection sort with quicksort. | excerpt: protocol'
+   if(mode==='unsupported')content=JSON.stringify({vote:'NO',reason:'Missing a test.',excerpt:'invented requirement'})
    if(mode==='uncertain'&&cmd.includes('Role: A1 '))content="NO. I'm not sure."
    if(mode==='comments'&&cmd.includes('Does this task specify')){
-    if(cmd.includes('Role: A1 '))content=cmd.startsWith('Begin')?'NO. Add a test for the empty list.':'NO'
-    if(cmd.includes('Role: A2 '))content='NO. Specify the required order.'
+    if(cmd.includes('Role: A1 '))content=cmd.startsWith('Begin')?'NO. Add a test for the empty list. | excerpt: protocol':'NO'
+    if(cmd.includes('Role: A2 '))content='NO. Specify the required order. | excerpt: protocol'
    }
    if(mode==='structured'){
-    assert.deepEqual(response_format.json_schema.schema.required,['vote','reason'])
+    assert.deepEqual(response_format.json_schema.schema.required,['vote','reason','excerpt'])
     content=JSON.stringify({vote:'YES',reason:'The requested checks match.'})
-    if(cmd.includes('Role: A1 '))content=JSON.stringify({vote:'NO',reason:'Add a boundary test.'})
+    if(cmd.includes('Role: A1 '))content=JSON.stringify({vote:'NO',reason:'Add a boundary test.',excerpt:'protocol'})
     if(cmd.includes('Role: A2 ')&&!cmd.startsWith('Begin'))content='{"vote":"YES","reason":""}'
    }
    if(cmd.startsWith('Begin'))retries++
@@ -329,4 +330,26 @@ test('explicit uncertainty is approval and leaves no rejection comment',async()=
  const decision=events.find(e=>e.type==='Decision')
  assert(decision.ballots.some(b=>b.actor===1&&b.yes&&b.defaulted))
  assert.equal(decision.comments.length,0)
+})
+
+test('unsupported rejections become approvals before the tally and author feedback',async()=>{
+ const {events,error}=await contract('unsupported')
+ assert.ifError(error)
+ const rounds=events.filter(e=>e.type==='Decision')
+ assert(rounds.length>0)
+ for(const d of rounds){
+  assert(d.yes)
+  assert.equal(d.comments.length,0)
+  assert(d.ballots.every(b=>b.yes&&b.defaulted&&b.defaultReason==='unverified_excerpt'))
+ }
+ assert(!events.some(e=>e.type==='Feedback delivered'))
+})
+test('evidence policy distinguishes an unsupported NO from unavailable votes',()=>{
+ const check=text=>require('./Agora-Local.cjs').evaluateBallot(text,'Reset button hidden','Keyboard required')
+ for(const raw of ['NO','NO. Missing control','NO. Wrong | excerpt: hidden','{"vote":"NO","reason":"No reason","excerpt":"Reset"}','{"vote":"NO","reason":"Unsupported","excerpt":3}']){
+  assert(check(raw).yes&&check(raw).defaulted)
+ }
+ assert.equal(check('NO. Show the button | excerpt: Reset button hidden').yes,false)
+ assert.equal(check('{"vote":"NO","reason":"Handle key input","excerpt":"keyboard required"}').yes,false)
+ for(const raw of ['','garbage','{"vote":"NO"'])assert.equal(check(raw),undefined)
 })
