@@ -15,6 +15,8 @@ Run the verification command in [README](README.md) from a clean copy. The suite
 
 The static review covered application scripts, inline page scripts and tests. It searched for suspicious branches and unresolved names. It cannot establish branch coverage or verify every runtime path. The supported deployment here is a trusted local workspace. Internet exposure, unattended multi-user service and execution of arbitrary native code are outside this verification. Repeat clean launches on each target platform and verify the actual provider before a rollout.
 
+Run `node Agora-audit.cjs ID` from the installation holding a project to verify the ballot sequence and submitted file hashes. For each completed decision, `yes` includes both `explicitApprovals` and `defaultApprovals`. Inspect those counts separately before interpreting a majority as confidence.
+
 ## Earlier checkpoint evidence
 ### Scope
 

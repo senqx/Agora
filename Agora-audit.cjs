@@ -75,9 +75,10 @@ for(const session of r.sessions){
   const round=events.filter(e=>e.decision===q.id)
   const dispatched=round.filter(e=>e.type==='Considering')
   const first=round.find(e=>e.type==='Ballot')
+  const defaultApprovals=round.filter(e=>e.type==='Ballot'&&e.yes&&e.defaulted).length
   const complete=new Set(dispatched.map(e=>e.actor)).size===roster.size
   if(session.end&&q.comments)assert(q.delivered,'Feedback delivery missing')
-  return {question:q.question,author:q.maker,comments:q.comments,feedbackDelivered:q.delivered,yes:q.yes,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
+  return {question:q.question,author:q.maker,comments:q.comments,feedbackDelivered:q.delivered,yes:q.yes,explicitApprovals:q.yes-defaultApprovals,defaultApprovals,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
    dispatchMilliseconds:complete?Date.parse(dispatched.at(-1).time)-Date.parse(dispatched[0].time):null,
    allDispatchedBeforeFirstBallot:complete&&dispatched.at(-1).id<first.id}
  })})

@@ -117,6 +117,10 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const report=JSON.parse(fs.readFileSync(path.join(dir,'report.json')))
  assert(report.inputMatches)
  assert.equal(report.audit.completed,5)
+ for(const d of report.audit.sessions[0].decisions){
+  assert.equal(d.explicitApprovals,d.yes)
+  assert.equal(d.defaultApprovals,0)
+ }
  const clarify=await message('I have an idea for the classroom.')
  assert.equal(clarify.action,'clarify')
  assert(!clarify.proposal)
