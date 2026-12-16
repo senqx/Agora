@@ -2,7 +2,7 @@
   "pilot": "One working keyboard loop for the original moon puzzle, with scoring, start, restart, win and loss. Include the offline layout and the light and dark theme switch. Hold the alternate touch input for the second milestone.",
   "update": "Add horizontal and vertical swipes over #sky using touchstart and touchend. Map a single gesture to the existing keyboard movement routine. Preserve all working behavior and all test interfaces.",
   "layout": "Original orbital night-sky puzzle. Responsive centered square #sky is initially empty, displays 4 columns and 4 rows. The integrator inserts 16 div.slot children in row-major order. Occupied slots contain a circular numbered moon. Style empty slots too. Required elements are #points (just a number, initial 0), button#again (restart), button#theme, and inline #notice (initially empty). Use html[data-theme=\"light\"] and html[data-theme=\"dark\"]. Start light. No network fonts, imports, images, overlays or libraries.",
-  "integration": "State uses a flat 16-number array of cells in row-major order. Empty is 0. Arrow keys are the action strings. Each visible .slot must have data-value equal to its numeric value including 0. #points is numeric only. #notice is exactly the terminal message or empty. Attach keydown on document. The theme button toggles the data-theme attribute on document.documentElement. Implement window.loadFixture({cells,score}) to synchronously restore and redraw an exact state for testers without spawning. Use real live controls for all gestures. Render after each change. All helper functions are already installed globally by the assembler. Do not define, alias or import them.",
+  "integration": "State uses a flat 16-number array of cells in row-major order. Empty is 0. Arrow keys are the action strings. Each visible .slot must have data-value equal to its numeric value including 0. #points is numeric only. #notice is exactly the terminal message or empty. Attach keydown on document. The theme button toggles the data-theme attribute on document.documentElement. Implement window.loadFixture({cells,score}) to synchronously restore and redraw an exact state for testers without spawning. Use real live controls for all gestures. Render after each change. Move all four lines of the old board through the approved functions, write their values back at the same positions in a fresh board and accumulate gain. Compare all 16 old and new values before deciding whether to spawn. Spawn in a random vacant position only if changed. Ignore unrelated keys. All helper functions are already installed globally by the assembler. Do not define, alias or import them.",
   "qa": "Use window.loadFixture with a JSON object holding cells (flat array of sixteen numbers) and score. Numeric score text is #points. #sky .slot has a data-value attribute, including 0 for empty. #notice is the terminal message. #again restarts, #theme toggles html data-theme. Swipe target #sky.",
   "tasks": [
     {
@@ -15,7 +15,7 @@
       ],
       "result": "positions",
       "returns": "array of four integer indices",
-      "work": "Given an Arrow key and line number 0 to 3, return the four flat positions in that row or column from the destination edge outward. Row-major 4 by 4. No tile mechanics.",
+      "work": "Return four indices in a 4 by 4 grid, numbered 0 to 15 in row-major order. For ArrowLeft read row line from left to right. For ArrowRight read that same row backwards. For ArrowUp read column line from top to bottom. For ArrowDown read that column backwards. Rows and columns are zero-based. Use four explicit cases.",
       "examples": [
         [
           [
@@ -76,7 +76,7 @@
       ],
       "result": "merged",
       "returns": "object {values: array of four numbers, gain: number}",
-      "work": "Accept four numbers in movement order. Slide toward the first slot. Zeros represent gaps. Each pair of equal neighbors combines once. Return values padded to four positions with zero, and gain equal to the sum of new merged values. No spawning or directional mapping.",
+      "work": "Return {values,gain}. First remove ALL zeros to close gaps. Scan remaining numbers left to right into a new empty array. Consume two inputs for an equal pair, emitting one doubled number and adding that number to gain. Otherwise consume and copy one number. Never merge an output again. Finally pad the output on the right with zeros to length four.",
       "examples": [
         [
           [
@@ -172,6 +172,25 @@
             ],
             "gain": 12
           }
+        ],
+        [
+          [
+            [
+              0,
+              2,
+              2,
+              2
+            ]
+          ],
+          {
+            "values": [
+              4,
+              2,
+              0,
+              0
+            ],
+            "gain": 4
+          }
         ]
       ]
     },
@@ -232,7 +251,7 @@
       ],
       "result": "message",
       "returns": "string: \"You win\", \"Game over\" or empty string",
-      "work": "Examine a row-major flat array of 16 numbers. Win on reaching 2048. A full board without any equal horizontal or vertical neighbors has no moves. Other states are still playable. Do not modify inputs or render anything.",
+      "work": "Flat row-major 4 by 4 board. If ANY cell anywhere contains 2048, return \"You win\" first. Otherwise if ANY zero exists, return empty string. On a full board, return empty string whenever any horizontal or vertical neighbors match. Check horizontal neighbors inside each row only (column 3 has no right neighbor) and vertical neighbors inside each column only (row 3 has no lower neighbor). Otherwise return \"Game over\".",
       "examples": [
         [
           [
@@ -325,6 +344,75 @@
             ]
           ],
           "You win"
+        ],
+        [
+          [
+            [
+              2,
+              4,
+              2,
+              4,
+              4,
+              2,
+              4,
+              2,
+              2,
+              4,
+              2,
+              4,
+              4,
+              2,
+              4,
+              0
+            ]
+          ],
+          ""
+        ],
+        [
+          [
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2048,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "You win"
+        ],
+        [
+          [
+            [
+              2,
+              4,
+              2,
+              4,
+              4,
+              2,
+              4,
+              2,
+              2,
+              4,
+              2,
+              4,
+              4,
+              2,
+              4,
+              4
+            ]
+          ],
+          ""
         ]
       ]
     }

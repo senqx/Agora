@@ -238,6 +238,16 @@ function contracts(plan,eligible){
  return plan
 }
 const bodyFormat=format('function_body',record({body:field(2200)}))
+// Constrain the whole answer to the exact declaration, then apply the same
+// body checks as for a structured reply. Never run generated code here.
+function functionReply(task,raw){
+ const text=raw.trim().replace(/^\x60{3}(?:javascript|js)?\s*/i,'').replace(/\s*\x60{3}$/,'')
+ const match=text.match(/^function\s+(\w+)\s*\(([^()]*)\)\s*\{([\s\S]*)\}\s*;?$/)
+ if(!match||match[1]!==task.fn||match[2].replace(/\s/g,'')!==task.args.join(','))
+  throw Error('Return exactly function '+task.signature+' with its body in braces.')
+ return componentSource(task,JSON.stringify({body:match[3]}))
+}
+module.exports.functionReply=functionReply
 function componentSource(task,raw){
  const {body}=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''))
  if(!valid(body,2200)||/<\/?(?:script|html|body|style)\b|\x60{3}|\b(?:function|class|this|document|window|globalThis|localStorage|eval|Function|import|fetch|require)\b/i.test(body)||!/\breturn\b/.test(body))throw Error('Return only a short pure function body with a return statement. No wrapper, document, or additional functions.')
@@ -245,7 +255,7 @@ function componentSource(task,raw){
   // Named nested functions often hide a second assignment. Array callbacks are allowed.
   if(/\b(?:const|let|var)\s+\w+\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>/.test(body))
    throw Error('Do not implement a second named function. Return only '+task.result+'.')
-  const effect=new RegExp('\\b(?:'+task.args.join('|')+')(?:\\s*(?:\\[[^\\n;]+?\\]|\\.\\w+))*\\s*(?:\\+\\+|--|(?:[+*/%-])?=(?!=|>)|\\.(?:push|pop|splice|shift|unshift|reverse|sort|fill|copyWithin|preventDefault|stopPropagation)\\s*\\()')
+  const effect=new RegExp('\\b(?:'+task.args.join('|')+')(?:\\s*(?:\\[[^\\[\\]\\n;]+\\]|\\.\\w+))*\\s*(?:\\+\\+|--|(?:[+*/%-])?=(?!=|>)|\\.(?:push|pop|splice|shift|unshift|reverse|sort|fill|copyWithin|preventDefault|stopPropagation)\\s*\\()')
   if(effect.test(body))throw Error('Inputs are read-only. Derive '+task.result+' using local values.')
   for(const name of task.siblings||[]){
    if(new RegExp('\\b'+name+'\\s*\\(').test(body))throw Error('The caller coordinates '+name+'. Return just '+task.result+'.')

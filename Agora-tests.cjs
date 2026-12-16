@@ -87,6 +87,7 @@ async function contract(mode,project){
    if(staged){
     if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Increment a number',tasks:[{owner:4,title:'Increment',work:'Add one',after:[],fn:'increment',args:['n'],result:'nextNumber',returns:'number'}]})
     if(cmd.startsWith('Write the body inside function increment'))content=JSON.stringify({body:'return n+1'})
+    if(cmd.startsWith('Implement exactly one pure function increment'))content='function increment(n) {return n+1}'
     if(input[0].content.includes('Create ONLY the static HTML'))content='<html><body><button>Go</button><output>Widget 1</output></body></html>'
     if(input[0].content.includes('Write ONLY classic JavaScript'))content='const answer=increment(1)'
     if(cmd.includes('Split the brief into two'))content=JSON.stringify({pilot:'One click to increment.',initial:'0',action:'Click increment',expected:'1',update:'Add reset.'})
@@ -260,6 +261,10 @@ test('Data-only interface contracts separate layout, behavior and integration wi
  const spec=require('./Orbit-benchmark/interfaces.json')
  const actors=Array.from({length:5},(_,i)=>({id:i+2}))
  const contractData=plan.interfaces(spec,actors)
+ const fn=contractData.tasks[0]
+ const wrap=code=>'function '+fn.signature+' {'+code+'}'
+ assert.match(plan.functionReply(fn,wrap('let x=key[0], a=[]; a[0]=x; return a')),/^function /)
+ for(const bad of [wrap('return 0')+'; sideEffect()',wrap('return 0')+wrap('return 1'),wrap('key[0]=0; return key'),wrap('return 0').replace(fn.fn,'other')])assert.throws(()=>plan.functionReply(fn,bad))
  assert.equal(contractData.tasks.length,new Set(contractData.tasks.map(t=>t.owner)).size)
  assert.throws(()=>plan.interfaces({...spec,tasks:[{...spec.tasks[0],examples:[[['x'],2]]}]},actors),/examples/)
  assert.throws(()=>plan.interfaces(spec,[{id:9}]),/owner/)

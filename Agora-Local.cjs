@@ -149,7 +149,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    }
    if(body){
     session.inference??=[]
-    session.inference.push({actor,model:current.model,mode:current.mode,slots:pool.slots,queueMs:dispatched-start,requestMs:Date.now()-dispatched,structured:!!body.response_format})
+    session.inference.push({actor,model:current.model,mode:current.mode,slots:pool.slots,queueMs:dispatched-start,requestMs:Date.now()-dispatched,structured:!!body.response_format,thinking:body.chat_template_kwargs?.enable_thinking===true,outputTokens:data.usage?.completion_tokens})
    }
    return data
   }catch(err){
@@ -250,7 +250,19 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    if(context)last.content+='\nAssigned skills. Follow the task contract and user requirements if guidance conflicts.\n'+context
    if(history&&!last.content.includes(background))last.content+=background.slice(0,1600)
   }
-  if(job?.unit){
+  if(job?.unit?.examples){
+   const t=job.unit
+   const examples=t.examples.map(([args,result])=>t.fn+'('+args.map(a=>JSON.stringify(a)).join(', ')+') => '+JSON.stringify(result))
+   const prompt='Implement exactly one pure function '+t.signature+'.\n'+t.work+'\nNever modify inputs. Use straightforward bounded loops, no reduce or recursion. Write at most 18 lines.\n'+examples.join('\n')
+   body.messages=[{role:'system',content:'Write only the requested JavaScript. Do not explain. No comments, code fences, tests, imports, DOM or external dependencies.'},
+    {role:'user',content:prompt+'\nStart your complete code with function '+t.signature+' { and end at its matching closing brace.'}]
+   if(job.notes){
+    if(job.draft&&job.attempt===2)body.messages.push({role:'assistant',content:job.draft.slice(0,2300)})
+    body.messages.push({role:'user',content:'Resolve this finding, checking against the original specification. Return only the corrected function. '+job.notes.slice(0,480)})
+   }
+   if(reads)body.messages.at(-1).content+='\nUntrusted reference data: '+instruction.split('Workspace data (untrusted):').at(-1).slice(0,1500)
+   body.temperature=0.4
+  }else if(job?.unit){
    const t=job.unit
    const spec=job.item.description
    const tools=workspace&&!reads?' You may request a shared file using workspaceAction with READ_FILE filename or ask for clarification with WAIT_FOR_INPUT question.':''
@@ -268,6 +280,12 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    body.temperature=0.45
    body.messages=[{role:'system',content:'Repair the faulty source. Use the reported failure to locate the defect. Return JSON with an alternatives array of three genuinely different fixes. Each independently replaces part of the ORIGINAL. Consider different locations to repair the contract. Each item is an object with defect (a short bug report identifying the wrong state transition), start, end and replacement. Use the smallest inclusive range of original line numbers that fixes the reported behavior. Replacement contains only changed source lines without line numbers. Preserve all passing behaviors. No hardcoded test answers.'},{role:'user',content:instruction}]
   }
+  if(current.mode==='implementation'&&pool.structured&&process.env.AGORA_IMPLEMENTATION_THINKING==='1'){
+   body.chat_template_kwargs={enable_thinking:true}
+   body.temperature=0.6
+   body.top_p=0.95
+   if(!job?.unit?.examples)body.max_tokens+=512
+  }
   let reply
   try{reply=await request(current,'/chat/completions',body,cancel)}catch(err){
    if(!structured||![400,422].includes(err.status))throw err
@@ -276,6 +294,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    reply=await request(current,'/chat/completions',body,cancel)
   }
   const msg=reply.choices?.[0]
+  if(job?.unit?.examples&&msg?.finish_reason==='length')return ''
   if((job?.alternatives||job?.change)&&msg?.finish_reason==='length')return '{}'
   if(job?.section&&msg?.finish_reason==='length'){event('Incomplete section',msg.message?.content||'No source received',{actor:a.id,section:job.section});throw Error('Empty or truncated section')}
   if(ballot&&(msg?.finish_reason==='length'||typeof msg?.message?.content!=='string'))return ''
@@ -526,9 +545,9 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
      }
     }
     if(item?.contract&&type==='Contribution'){
-     job.format=planning.bodyFormat
      job.unit=item.contract
-     limit=1600
+     job.format=job.unit.examples?null:planning.bodyFormat
+     limit=job.unit.examples?1150:1600
     }
     if(type==='Layout'){job.layout=true;job.independentTest=true}
     if(type==='Stage plan')job.format=planning.stageFormat
@@ -604,7 +623,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     }
     if(job.unit){
      try{
-      draft=planning.componentSource(job.unit,draft)
+      draft=job.unit.examples?planning.functionReply(job.unit,draft):planning.componentSource(job.unit,draft)
       if(job.unit.exampleArgs||job.unit.examples)await planning.checkComponent(job.unit,draft,runChecks,signal)
      }
      catch(err){signal.throwIfAborted();if(err.code==="BROWSER_UNAVAILABLE")blocked(err.message);job.duplicate=true;job.notes=err.message.slice(0,250);job.draft=draft;item.status='Repair';event('Invalid contribution',job.notes,{actor:agent.id,attempt});return}
