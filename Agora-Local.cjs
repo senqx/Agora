@@ -423,7 +423,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   err.code='REVIEW_BLOCKED'
   throw err
  }
- let repairBase,merged
+ let repairBase,merged,testSource,frozen
  async function reviewed(...items){
   const jobs=items.map(([agent,type,instruction,question,context='',limit=360,item,observations])=>({observations,agent,type,instruction,question,context,limit,item,attempt:0,draft:'',seen:new Set()}))
   // Carry advice across an explicit restart only for the same rejected task and goal.
@@ -490,7 +490,11 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
      job.format=session.auditGrid?shared.plan(eligible):shared.generalPlan(eligible)
      instruction='As Planner, return a concise JSON plan with independent engineering assignments covering UI and behavior for the requested game or application. The team handles tests, design and final integration separately. Use numeric owners from '+eligible.map(a=>a.id).join(', ')+'. Write a specific plan and one observable outcome. Each task must contain owner, title, work and after (empty array). Describe observable outcomes. Only if the schema requests interface fields, choose short names for them, no CSS punctuation. container is the parent ID, itemClass names repeated elements, value is the primary numeric output ID, reset, theme and status are control and feedback IDs. Specify exactly when state changes occur. Do not invent timers. Use a different qualified owner for each independent responsibility. Use up to six distinct engineers where the scope warrants it. Specify shared interfaces before parallel work. Owners and responsibilities: '+eligible.map(a=>a.id+' '+a.brief.slice(0,160)).join(', ')+'.'
      if(!session.auditGrid)instruction+=' A single deliverable can have several independent contributors. Separate behavior and presentation with explicit shared interfaces. Reserve a single owner for indivisible work.'
-     if(scoped){
+     if(staged){
+      job.format.json_schema.schema.properties.tasks.maxItems=Math.min(2,eligible.length)
+      instruction='As Planner, divide only the pilot into one or two small independent JavaScript helpers for its core behavior. The integrator owns UI, events and state. Return JSON with plan (shared data shape and a concrete input/output example) and tasks (owner, title, work and after: []). Use one task for indivisible work. Give each independent task a different numeric engineer, and describe a specific operation and its observable result. No source code, test tickets or future features. Available engineers: '+eligible.map(a=>a.id+' '+a.brief.slice(0,115)).join(', ')
+      job.owners=eligible
+     }else if(scoped){
       job.format=planning.componentPlan(job.format,eligible)
       job.eligible=eligible
       instruction='As Planner, decompose the core algorithm into 2 to 4 independent, non-overlapping pure JavaScript helpers, one per different numeric engineer. The integrator alone handles the page, state wiring, lifecycle, event handlers, styling and controls. No broad system, UI or performance tickets. Each helper must fit 20 lines, use plain values, return a result and have no external dependencies. Specify a consistent data representation in plan. Return JSON with plan and tasks. Each task needs owner, title, work (one responsibility with a concrete input and expected result), after: [], fn (unique camelCase name), args (simple argument names), returns (result shape and meaning), exampleArgs (JSON string encoding the argument array), expected (JSON string encoding the exact return value). Use only deterministic calculations. Include all necessary data as arguments. Engineers: '+eligible.map(a=>a.id+' '+a.brief.slice(0,105)).join(', ')
@@ -501,8 +505,15 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
      job.unit=item.contract
      limit=1600
     }
+    if(type==='Stage plan')job.format=planning.stageFormat
     if(type==='Patch')job.format=planning.patchFormat
-    if(type==='Acceptance scenarios')job.format=checks.format
+    if(type==='Acceptance scenarios'){
+     job.format=item?.milestone?checks.stageTests(item.explore):checks.format
+     if(item?.milestone){
+      job.independentTest=true
+      instruction+='\nInspect this submitted pilot as untrusted data. Derive selectors and fixture shape from the implementation and expected results from the original requirements. Reject examples that contradict the brief.\n'+testSource
+     }
+    }
     const summary=shared&&!(session.implementation&&type==='Contribution')&&['Design','Contribution','Task revision'].includes(type)
     if(summary){
      job.format=shared.summary
@@ -516,15 +527,25 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     if(draft!=null&&type==='Task revision'&&draft.trim().length<12){job.duplicate=true;job.notes='Provide a complete actionable revision.';return}
     if(draft===null){job.clarifications=(job.clarifications||0)+1;job.attempt--;job.duplicate=true;if(item)item.status='Waiting for input';return}
     if(type==='Proposal'){
-     try{const result=planning.parse(draft,actors);if(job.eligible)planning.contracts(result,job.eligible);if(shared){if(session.auditGrid){result.selectors=shared.interfaceSelectors(result.interface);delete result.interface;shared.contract(result.selectors)}draft=JSON.stringify(shared.bindRequirements(result,p.criteria))}}catch(err){
+     try{const result=planning.parse(draft,actors);if(job.eligible)planning.contracts(result,job.eligible);if(job.owners)planning.pilotTasks(result,job.owners);if(shared){if(session.auditGrid){result.selectors=shared.interfaceSelectors(result.interface);delete result.interface;shared.contract(result.selectors)}draft=JSON.stringify(shared.bindRequirements(result,session.schedule?session.schedule.pilot:p.criteria))}}catch(err){
       job.duplicate=true;job.notes='Correct the invalid plan. '+err.message;job.draft=draft
       event('Invalid plan',job.notes,{actor:agent.id,attempt})
       return
      }
     }
     if(item)item.status='Review'
+    if(type==='Stage plan'){
+     try{draft=JSON.stringify(planning.stages(draft))}catch(err){
+      job.duplicate=true;job.notes=err.message;job.draft=draft
+      event('Invalid plan',job.notes,{actor:agent.id,attempt})
+      return
+     }
+    }
     if(type==='Acceptance scenarios'){
-     try{draft=JSON.stringify(checks.compile(draft,job.observations))}catch(err){
+     try{
+      const added=checks.compile(draft,job.observations)
+      draft=item?.milestone?checks.extend(frozen,added,item.explore):JSON.stringify(added)
+     }catch(err){
       job.duplicate=true;if(item)item.status='Repair';job.notes='Correct the invalid executable suite. '+err.message;job.draft=draft
       event('Invalid tests',job.notes,{actor:agent.id,attempt})
       return
@@ -540,6 +561,14 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
       await planning.checkComponent(job.unit,draft,runChecks,signal)
      }
      catch(err){signal.throwIfAborted();if(err.code==="BROWSER_UNAVAILABLE")blocked(err.message);job.duplicate=true;job.notes=err.message.slice(0,250);job.draft=draft;item.status='Repair';event('Invalid contribution',job.notes,{actor:agent.id,attempt});return}
+    }
+    if(staged&&type==='Contribution'&&session.implementation){
+     draft=draft.trim().replace(/^\x60{3}(?:javascript|js)?\s*/i,'').replace(/\s*\x60{3}$/,'')
+     try{new vm.Script(draft)}
+     catch(err){
+      job.duplicate=true;job.notes='Return just a valid standalone JavaScript helper. '+err.message;job.draft=draft;item.status='Repair'
+      event('Invalid contribution',job.notes,{actor:agent.id,attempt});return
+     }
     }
     if(session.implementation&&type==='Contribution'&&!codeSubmission(draft)){
      job.duplicate=true;job.notes='Missing source. Submit usable code with a comment describing the proposed change and why.';job.draft=draft
@@ -631,6 +660,24 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   shared?'Is this division of work suitable for starting the project?':'Does this task specify a sound plan, assignments and acceptance checks for the requested deliverable?',prior?'Reported issue: '+prior.feedback:'',Math.min(4000,800+actors.length*100)])
   return proposal
  }
+ const staged=!!(session.staged&&shared&&!prior&&!session.resume&&!session.auditGrid)
+ let schedule,fullGoal
+ if(staged){
+  const prompt='Split the brief into two successive playable or usable versions. Return concise JSON. In pilot describe the core functionality in a sentence, no version labels. Give one example with initial (a valid deterministic state), action (one user input) and expected (the exact visible result). In update name the remaining requested features. Defer secondary controls, polish and alternate inputs to the update. Do not add features. Never postpone the core behavior.'
+  const process='A'+author.id+' integrates each version. A'+qa.id+' tests the running pilot before work on the update. The team reruns every frozen check, adds coverage and explores another user path before final review.'
+  if(dedicated){
+   const [proposal]=await reviewed([planner,'Stage plan',prompt,'Is this staged plan a useful minimal pilot followed by the remaining requirements?',process,650])
+   schedule=planning.stages(proposal.draft)
+  }else{
+   schedule=await planning.schedule(manager,goal,prompt,ask)
+   event('Stage plan',JSON.stringify(schedule),{actor:0})
+  }
+  session.schedule=schedule
+  fullGoal=goal
+  goal=fullGoal+'\nStage 1 only. The user requirements above are authoritative. Deliver the smallest working core: '+schedule.pilot+'\nCheck this proposed example against the brief before using it: '+schedule.initial+' → '+schedule.action+' → '+schedule.expected+'\nDefer the remaining work to stage 2: '+schedule.update
+  event('Stage started','1 of 2 · Pilot · '+schedule.pilot,{actor:0,milestone:1})
+ }
+ const pilotGoalLength=goal.length
  const task=await chooseTask()
  const parsed=prior?.suite?task:planning.parse(task.draft,actors)
  const tasks=parsed.tasks
@@ -656,7 +703,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const t=add(part.title,agent.id,part.work,part.after.map(n=>parts[n-1].id))
   parts.push(t)
   if(scoped&&part.signature)t.contract=part
-  jobs.push([agent,'Contribution','Complete the assigned portion for integration. Provide concrete, usable output, such as a code fragment, without a full HTML page. '+(session.implementation?'Start with a source comment explaining the change and its purpose. Include compact source code, under 650 tokens. Integration will complete the other details. ':'')+part.work+'\n'+plan,
+  jobs.push([agent,'Contribution','Complete the assigned portion for integration. Provide concrete, usable output, such as a code fragment, without a full HTML page. '+(staged&&session.implementation?'Return only standalone JavaScript defining the assigned pure function. No DOM, example invocations or markdown. Keep it under 500 tokens. ':session.implementation?'Start with a source comment explaining the change and its purpose. Include compact source code, under 650 tokens. Integration will complete the other details. ':'')+part.work+'\n'+plan,
    'Does this contribution complete '+t.title+' as specified?',plan+'\n'+t.description,900,t])
  }
  if(sandbox){last=sandbox.html;feedback='Unapproved prototype. Verify against approved assignments. '+(sandbox.notes||'')}
@@ -664,10 +711,10 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
  if(restored){session.integrationFrom=restored.source;jobs.push(...restored.items);suite=jobs.find(j=>j[1]==='Acceptance scenarios')[6].output;checks.parse(suite)}
  if(!prior&&!restored){
   const t=add('Interface design',designer.id,plan)
-  jobs.push([designer,'Design','Describe a compatible original interface, layout, theme switch, light and dark modes and requested controls. Max 110 words. No code.',
+  jobs.push([designer,'Design',staged?'Describe a minimal interface for just the pilot, including stable controls and outputs. Max 70 words. No code.':'Describe a compatible original interface, layout, theme switch, light and dark modes and requested controls. Max 110 words. No code.',
    'Is the proposed interface compatible with the requested features and controls?',plan,360,t])
  }
- ticket=add(p.name+(prior?' · Correction':' · Browser implementation'),author.id,plan,jobs.map(j=>j[6].id))
+ ticket=add(p.name+(staged?' · Pilot':prior?' · Correction':' · Browser implementation'),author.id,plan,jobs.map(j=>j[6].id))
  if(!restored&&jobs.length)await reviewed(...jobs)
  for(const job of jobs){
   const t=job[6]
@@ -680,7 +727,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   event('Diagnosis',diagnosis,{actor:qa.id,to:author.id})
   last=prior.src;feedback=prior.feedback+'\n'+diagnosis
  }
- let suiteHash,count,previousComponents
+ let suiteHash,count,previousComponents,attempt,milestone
  if(session.auditGrid&&restored){
   const prev=r.sessions.at(-2)
   previousComponents=Object.fromEntries(r.events.filter(e=>e.session<=prev.id&&r.sessions[e.session-1]?.integrationFrom===restored.source&&e.type==='Contribution'&&e.module).map(e=>[e.section,e.text]))
@@ -725,7 +772,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    ?'Keep '+label+' as the repair base. v'+version+' '+(!comparison?'failed preflight: '+problems.slice(0,130):comparison.regressed.length?'broke '+comparison.regressed.join(', '):'fixed no additional checks')+'.'
    :'Keep v'+base.version+' for correction.'
   if(keep||comparison)event('Repair comparison',comment,{actor:0,version,baseSession:base.session,baseVersion:base.version,baseDigest:base.digest,...comparison})
-  if(version===3)blocked('Correction budget exhausted. '+(retained?'Retained '+label+' for investigation.':'No runnable pilot.')+' Operator review required.')
+  if(attempt===3)blocked('Correction budget exhausted. '+(retained?'Retained '+label+' for investigation.':'No runnable pilot.')+' Operator review required.')
   const findings=keep?comment+'\nFindings on '+label+':\n'+base.problems+'\nAvoid the rejected change. Failure on v'+version+': '+problems.slice(0,380):problems
   const question=session.auditGrid?'Should the author repair the reviewed defects and resubmit for testing?':'Are there actionable findings that justify asking A'+author.id+' to coordinate a revision of this version?'
   const decision=await vote(question,findings,author,true,null,changeSet('Revise '+label+' to address the reported issues.',findings))
@@ -751,15 +798,23 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
  }
  let triedAlternatives=false
  const attempted=new Set(last?[checks.hash(last)]:[])
- for(let version=1;version<=3;version++){
+ let version=0
+ const stageCount=staged?2:1
+ for(milestone=1;milestone<=stageCount;milestone++){
+  const pilot=milestone<stageCount
+  const stageData=staged?{milestone}:{}
+  for(attempt=1;attempt<=3;attempt++){
+  version++
   event('Dependencies','Waiting for the submitted build from A'+author.id,{agents:[author.id]})
-  ticket.status=version===1&&!prior?'Working':'Repair'
+  ticket.status=attempt===1&&!prior?'Working':'Repair'
   event(ticket.status,merged?'Integrating corrections for version '+version:'A'+author.id+' is writing version '+version,{actor:author.id})
   const generated=shared&&session.auditGrid&&!prior?await shared.correctedAssembly({signal,runChecks,ask,author,designer,actors,selectors,goal:originalRequest||goal,suite:suite||"[]",emit:event,feedback,previous:previousComponents}):null
   if(generated)previousComponents=generated.parts
   let html=merged??generated?.html
   if(html==null){
-   const answer=shared&&!prior&&!session.implementation
+   const answer=staged
+    ?await ask(author,buildInstruction(),pilot?4200:6100,false,undefined,false,0,{type:'Implementation',independentTest:true})
+    :shared&&!prior&&!session.implementation
     ?await shared.assemble({ask,author,designer,plan,suite:suite||'Use the approved requirements.',design:jobs.find(j=>j[1]==='Design')?.[6].output||'',parts:jobs.filter(j=>j[1]==='Contribution').map(j=>j[6].output).join('\n'),last,feedback,emit:event})
     :await ask(author,'Return only a complete standalone HTML file. Start with <!doctype html>, then <html>, and end with </html>. Use working event handlers, no placeholders, and small testable functions. '+(suite?'Preserve the tested controls and correct the reported behavior. Check all proposed fixes against the actual source. Fix the cause, never hardcode test outputs.':'Build a runnable pilot with stable IDs for controls and numeric outputs. QA will inspect the actual page.')+' Use the approved helpers and implement the missing wiring. Verify each direction and boundary against the brief. Keep the document compact, under 3500 tokens. Inline all styles and classic JavaScript. No remote resources. Include a theme toggle.\n'+spec+(last?'\nPrevious version:\n'+last+'\nRepair these findings:\n'+feedback:'')+'\nKeep all operator requirements: '+goal,6500,false,undefined,false,0,session.implementation?{type:'Implementation',independentTest:true}:null)
    html=submittedDocument(answer)
@@ -778,7 +833,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    try{new vm.Script(script[1])}catch(e){issues.push('JavaScript syntax: '+e.message)}
   }
   ticket.status='Review'
-  const submitted=event('Submitted',name+' · '+digest+' · '+(issues.join(' · ')||'Static checks passed. Browser behavior remains unverified.'),{actor:author.id,to:qa.id,digest,version,repeated,baseDigest:retained?.digest})
+  const submitted=event('Submitted',name+' · '+digest+' · '+(issues.join(' · ')||'Static checks passed. Browser behavior remains unverified.'),{actor:author.id,to:qa.id,digest,version,repeated,baseDigest:retained?.digest,...stageData})
   let observations
   if(!issues.length){
    event('Pilot inspection','Checking startup of version '+version+' in the browser sandbox.',{actor:0,version,digest})
@@ -791,6 +846,31 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    event('Pilot failed',problems,{actor:0,version,digest})
    await revise(submitted,html,problems)
    continue
+  }
+  if(!suite&&staged){
+   testSource=html
+   ticket.status='Awaiting tests'
+   const assignment=pilot?'Smoke tests':'Update tests'
+   frozen=await newChecks(qa,assignment,false)
+   if(!pilot){
+    const explorer=actors.find(a=>a!==qa&&a!==author&&/test|qa|bug/i.test(a.role))||designer
+    event('Exploration','A'+explorer.id+' is choosing an additional user path for browser execution.',{actor:explorer.id,version})
+    frozen=await newChecks(explorer,'Agent exploratory test',true)
+   }
+   suite=frozen
+   testSource=null
+   ticket.status='Review'
+  }
+  async function newChecks(tester,title,explore){
+   const scope=explore?'Explore an untested boundary or unusual action sequence through the real interface. Write exactly one new executable case with an interaction.':pilot?'Check initial state and the central action with a deterministic expected result.':'Focus on newly added behaviors. Test a user action with an observable result.'
+   const t=add(title,tester.id,scope)
+   Object.assign(t,{milestone,explore,pilot:{ticket:ticket.id,version,digest,event:submitted.id}})
+   ticket.dependsOn.push(t.id)
+   event('Handoff',name+' loaded. '+title+' can begin.',{ticket:t.id,sourceTicket:ticket.id,actor:author.id,to:tester.id,version,digest})
+   const context='Current requirements: '+goal+'\nRendered elements: '+JSON.stringify(observations)+'\n'+(frozen?'Already covered (do not repeat): '+frozen:'')
+   const prompt=checks.instruction.replace('Write three distinct deterministic cases.',explore?'Write one deterministic case.':'Write two or three deterministic cases.')+' '+scope+' For random state, begin with kind fixture, selector body and value a JSON string passed to window.loadFixture. Then exercise a real action. For swipe use the target selector and value left, right, up or down. Test visible results. Do not just count a fixed ID. Output ONLY new cases.'
+   const [approved]=await reviewed([tester,'Acceptance scenarios',prompt,'Approve the '+title.toLowerCase()+' for this version?',context,1800,t,observations])
+   return approved.draft
   }
   if(!suite){
    const pilot={ticket:ticket.id,version,digest,event:submitted.id}
@@ -808,8 +888,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   if(!suiteHash){
    suiteHash=checks.hash(suite)
    count=checks.parse(suite).length
-   write('acceptance.json',suite)
-   event('Tests approved',count+' approved browser tests · '+suiteHash.slice(0,10),{actor:prior?.testAuthor||qa.id,suiteHash,count})
+   write(pilot?'stage-'+milestone+'.json':'acceptance.json',suite)
+   event('Tests approved',count+' approved browser tests · '+suiteHash.slice(0,10),{actor:prior?.testAuthor||qa.id,suiteHash,count,...stageData,...(staged?{final:!pilot}:{})})
   }
   event('Testing','Running '+count+' approved browser tests on version '+version,{actor:qa.id,version,suiteHash})
   const results=await verifyBuild(suite,html,signal)
@@ -828,7 +908,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const criteria=[...outcomes,...(generated?.benchmark||[])]
   const comparison=retained?checks.compare(retained.criteria,criteria):null
   if(comparison)evidence+='\nCompared with v'+retained.version+': '+comparison.fixed.length+' fixed, '+comparison.regressed.length+' regressed.'
-  const report={...(comparison?{comparison,baseSession:retained.session,baseVersion:retained.version}:{}),passedCount:count-failures.length,benchmark:generated?.benchmark,suiteHash,digest,version,results,...(local?{independentChecks:[...local.values()]}:{})}
+  const report={...stageData,...(comparison?{comparison,baseSession:retained.session,baseVersion:retained.version}:{}),passedCount:count-failures.length,benchmark:generated?.benchmark,suiteHash,digest,version,results,...(local?{independentChecks:[...local.values()]}:{})}
   write('v'+version+'.checks.json',JSON.stringify(report,null,2))
   event('Test results',(count-failures.length)+'/'+count+' passed · v'+version+'\n'+evidence,{actor:qa.id,...report})
   if(failures.length)issues.push('Failed browser checks: '+failures.map(x=>x.name).join(', '))
@@ -838,15 +918,33 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const proposal=retained?changeSet(plan,summary,[{
    path:'workspace/index.html',base:'session-'+retained.session+'/v'+retained.version+'.html',before:retained.html,after:html
   }]):describe(submitted,plan,summary)
-  const v=await vote('Does version '+version+' meet the acceptance criteria for handoff?',(session.auditGrid?plan:spec+'\n'+html)+'\nApproved browser tests and results:\n'+evidence+'\nQA: '+review+'\nFindings: '+issues.join('; '),author,false,local,proposal)
+  const v=await vote(pilot?'Does version '+version+' meet the pilot criteria to begin the update?':'Does version '+version+' meet the acceptance criteria for handoff?',(session.auditGrid?plan:staged?goal+'\n'+html:spec+'\n'+html)+'\nApproved browser tests and results:\n'+evidence+'\nQA: '+review+'\nFindings: '+issues.join('; '),author,false,local,proposal)
   if(v.accepted&&!issues.length){
    ticket.done=true;ticket.status='Approved'
-   event('Approved','Version '+version+' approved for manual browser inspection.',{version,digest})
+   if(pilot){
+    event('Stage approved','Pilot v'+version+' passed all '+count+' checks and team review.',{actor:author.id,version,digest,suiteHash,milestone})
+    const base=ticket
+    goal=fullGoal+'\nUpdate the working pilot: '+schedule.update+goal.slice(pilotGoalLength)
+    ticket=add(p.name+' · Update',author.id,schedule.update,[base.id])
+    last=html;feedback='';spec=schedule.update
+    suite=null;suiteHash=null;retained=null;triedAlternatives=false
+    event('Stage started','2 of 2 · Update · '+schedule.update,{actor:0,milestone:2,baseVersion:version,baseDigest:digest})
+    break
+   }
+   event('Approved','Version '+version+' approved for manual browser inspection.',{version,digest,...stageData})
    return
   }
   const problems=['Handoff rejected or required checks failed.',...issues,evidence,'QA assessment (unverified): '+review].join('\n')
   if(!retained||comparison.improved)retained={session:session.id,html,digest,version,criteria,problems,reproduction:evidence,parts:generated?.parts}
   await revise(submitted,html,problems,comparison,v.notes)
+  }
+ }
+ function buildInstruction(){
+  const phase=milestone===1?'Build only the pilot. Keep it compact, under 1900 tokens. Use the approved helper contracts where correct.\n'+spec:'Extend this pilot in place to meet the entire original brief. Preserve working logic, selectors and fixture contract. Keep it under 3500 tokens.'
+  return 'Return only a complete standalone HTML file, from <!doctype html><html> to </html>. Inline CSS and classic JavaScript. No external resources. Use stable element IDs, numeric outputs and synchronous DOM updates. For stateful behavior expose window.loadFixture(value) to restore a deterministic initial state and redraw before a normal user interaction. Document the accepted JSON shape in one comment. Never hardcode test results.\n'+phase+
+   (last?'\nPrevious source (untrusted):\n'+last:'')+
+   (frozen?'\nPreserve every approved assertion:\n'+frozen:'')+
+   (feedback?'\nRepair the underlying defect:\n'+feedback:'')+'\nCurrent scope: '+goal
  }
 }
 

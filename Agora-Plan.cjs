@@ -31,6 +31,33 @@ async function request(ask,agent,prompt,schema,check,max=1200){
   }
  }
 }
+// Small browser projects get one vertical slice followed by the rest of the brief.
+const stageFormat=format('milestones',record({pilot:field(300),initial:field(160),action:field(100),expected:field(160),update:field(320)}))
+function stages(source){
+ const data=JSON.parse(source.trim().replace(/^`{3}(?:json)?\s*/i,'').replace(/\s*`{3}$/,''))
+ const fields=stageFormat.json_schema.schema.properties
+ for(const [key,rule] of Object.entries(fields)){
+  const value=data?.[key]
+  if(!valid(value,rule.maxLength)||!/\p{L}/u.test(value)&&['pilot','action','update'].includes(key)||/^(?:version\s*:?\s*|v)\d+(?:\.\d+)*[.!]?$/i.test(value.trim()))
+   throw Error('Describe '+key+' in concrete terms. Do not use a version number as a description.')
+ }
+ if(data.pilot.trim()===data.update.trim())throw Error('Defer secondary features to a distinct update.')
+ const {pilot,initial,action,expected,update}=data
+ return {pilot,initial,action,expected,update}
+}
+function pilotTasks(plan,eligible){
+ const owners=new Set()
+ for(const t of plan.tasks){
+  if(!eligible.some(a=>a.id===t.owner)||owners.has(t.owner)||t.after.length||plan.tasks.length>2)
+   throw Error('Pick at most two independent tasks with different available engineers and no prerequisites.')
+  owners.add(t.owner)
+ }
+}
+async function schedule(manager,goal,prompt,ask){
+ return request(ask,manager,goal+'\n'+prompt,stageFormat,data=>stages(JSON.stringify(data)),650)
+}
+Object.assign(module.exports,{stageFormat,stages,schedule,pilotTasks})
+
 async function skills({actors,manager,ask,event,goal,available=[]}){
  const schema=format('project_skills',record({skills:list(record({name:field(60),guide:field(480),agents:list(member(actors),1,actors.length)}),1,6)}))
  const prompt='Suggest project skills before starting work. Return JSON {"skills":[{"name":"short skill title","guide":"specific reusable procedure and how to verify it","agents":[1]}]}. Match each to relevant numeric agents. Suggest only new procedures. Published skills already have assignments. No shell instructions.\n'+goal+'\nRoles:\n'+roster(actors)+'\nPublished skills: '+JSON.stringify(available.map(x=>x.name))

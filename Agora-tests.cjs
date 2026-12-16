@@ -17,7 +17,8 @@ async function contract(mode){
  let patchPeak=0,patching=0
  let drafts=0,active=0,peak=0,version=0,retries=0,scopeCalls=0
  const messages=[]
- const assisted=mode==='helpers'||mode==='alternatives'
+ const staged=mode.startsWith('stage')
+ const assisted=staged||mode==='helpers'||mode==='alternatives'
  const service=http.createServer(async(req,res)=>{
   const send=obj=>res.end(JSON.stringify(obj))
   if(mode==='structured'||mode==='timeout'){
@@ -83,6 +84,18 @@ async function contract(mode){
    }
    if(cmd.includes('Write executable'))content='{"cases":[{"name":"Load","actions":[],"assertion":{"kind":"count","selector":"body","expected":"1"}}]}'
    if(cmd.includes('Return only a complete standalone'))content='<html><body>Widget</body></html>'
+   if(staged){
+    if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Increment a number',tasks:[{owner:4,title:'Increment',work:'Add one',after:[]}]})
+    if(cmd.includes('Complete the assigned portion'))content='function increment(x){return x+1}'
+    if(cmd.includes('Split the brief into two'))content=JSON.stringify({pilot:'One click to increment.',initial:'0',action:'Click increment',expected:'1',update:'Add reset.'})
+    if(cmd.includes('Return only a complete standalone'))content='<html>Widget '+(++version)+'</html>'
+    if(cmd.includes('Write executable')){
+     const scenario=(id,n)=>({name:id,actions:[{kind:'click',selector:'#'+id}],assertion:{kind:'text',selector:'#out',expected:String(n)}})
+     const cases=cmd.includes('Explore an untested')?[scenario('edge',3)]:cmd.includes('Focus on newly')?[scenario('reset',0),scenario('double',2)]:[scenario('add',1),scenario('plus',1)]
+     content=JSON.stringify({cases})
+    }
+    if(cmd.startsWith('Divide only independent'))content='{"tasks":[]}'
+   }
    if(mode==='alternatives'){
     if(cmd.includes('Return only a complete standalone'))content='<html>broken</html>'
     if(cmd.includes('Propose one narrowly scoped'))content='{"output":"Repair the label and verify widget rendering."}'
@@ -98,6 +111,7 @@ async function contract(mode){
  if(assisted||mode==='parallelFix')actors[3].role='Engineer'
  if(mode!=='consult')actors[mode==='clean'?10:2].role='Planner'
  const session={id:1,assignments:[null,...actors].map(a=>({actor:a?.id||0,model:mode==='missing'?'unknown':'fixture',provider:'local',endpoint:'http://127.0.0.1:'+service.address().port+'/v1'}))}
+ if(staged)session.staged=true
  if(assisted){session.distributed=true;session.implementation=session.assignments[1]}
  const events=[],files=[],r={tickets:[],events}
  let resume,answered=false
@@ -107,6 +121,7 @@ async function contract(mode){
  let error
  const runChecks=async(s,h,signal,inspect)=>{
   if(mode==='alternatives')return JSON.parse(s).map(t=>({name:t.name,passed:!!inspect||h.includes('good')}))
+  if(staged)return JSON.parse(s).map(t=>({name:t.name,passed:inspect||!(mode==='stageBroken'&&t.name==='add'||mode==='stageRecovery'&&h.includes('Widget 2')&&t.name==='add')}))
   if(assisted)return JSON.parse(s).map(t=>({name:t.name,passed:true}))
   if(mode==='targeted')return [{name:'Load',passed:!h.includes('broken'),error:'Expected widget'}]
   if(mode==='regressed')return [{name:'Load',passed:inspect?!h.includes('Protocol 2'):h.includes('Protocol 3'),error:'Fixture failure'}]
@@ -117,6 +132,54 @@ async function contract(mode){
  finally{service.closeAllConnections();service.close()}
  return {files,events,r,error,patchPeak,retries,messages,peak,session}
 }
+test('Stage plans need concrete scopes and a complete example before voting',()=>{
+ const {stages,pilotTasks}=require('./Agora-Plan.cjs')
+ const task={owner:1,after:[]}
+ assert.throws(()=>pilotTasks({tasks:[task,task]},[{id:1}]))
+ assert.throws(()=>pilotTasks({tasks:[task]},[{id:2}]))
+ assert.doesNotThrow(()=>pilotTasks({tasks:[task]},[{id:1}]))
+ const fields={pilot:'Increment the count',initial:'0',action:'Click increment',expected:'1',update:'Add reset'}
+ for(const key of Object.keys(fields))assert.throws(()=>stages(JSON.stringify({...fields,[key]:''})))
+ assert.throws(()=>stages(JSON.stringify({...fields,pilot:'version: 1.0'})))
+ assert.deepEqual(stages(JSON.stringify(fields)),fields)
+})
+test('Staged delivery freezes smoke cases, blocks a regression despite YES votes and retests before handoff',async()=>{
+ const {events,error,files}=await contract('stageRecovery')
+ assert.ifError(error)
+ const all=type=>events.filter(e=>e.type===type)
+ assert.deepEqual(files,['v1.html','v2.html','v3.html'])
+ assert.deepEqual(all('Tests approved').map(e=>e.count),[2,5])
+ assert.deepEqual(all('Test results').map(e=>e.passedCount),[2,4,5])
+ assert.deepEqual(all('Approved').map(e=>e.version),[3])
+ assert(all('Submitted')[0].id<all('Acceptance scenarios')[0].id)
+ assert(all('Stage approved')[0].id<all('Stage started')[1].id)
+ assert(all('Decision').every(e=>e.yes))
+ assert.equal(all('Exploration').length,1)
+ const [base,update,explored]=all('Acceptance scenarios').map(e=>JSON.parse(e.text))
+ assert.deepEqual(update.slice(0,base.length),base)
+ assert.deepEqual(explored.slice(0,update.length),update)
+})
+test('A broken pilot stops after three attempts without assigning updates or releasing',async()=>{
+ const {events,error,files}=await contract('stageBroken')
+ assert.match(error?.message||'',/Correction budget exhausted/)
+ assert.equal(files.length,3)
+ assert.equal(events.filter(e=>e.type==='Tests approved').length,1)
+ assert(!events.some(e=>e.milestone===2||['Stage approved','Approved'].includes(e.type)))
+})
+test('Staged checks require distinct interactive cases, bounded data fixtures and a final assertion',async t=>{
+ const checks=require('./Agora-Checks.cjs')
+ const fixture=['fixture','body','{"value":7}']
+ const c={name:'increment',steps:[fixture,['click','button'],['text','output','8']]}
+ const gesture={name:'gesture',steps:[['swipe','body','right'],['text','output','9']]}
+ const suite=checks.extend(null,[c,gesture])
+ assert.throws(()=>checks.extend(suite,[c],true),/already covered/)
+ assert.throws(()=>checks.extend(null,[{name:'load',steps:[['count','button',1]]}],true),/interaction/)
+ for(const steps of [[fixture],[['fixture','body','false'],['count','body',1]],[['swipe','button','back']]])assert.throws(()=>checks.parse(JSON.stringify([{name:'bad',steps}])))
+ if(!checks.browser())return t.skip('Browser unavailable')
+ const html='<html><body><button>+</button><output>0</output><script>const out=document.querySelector("output");window.loadFixture=o=>out.value=o.value;document.querySelector("button").onclick=()=>out.value++;let x;document.body.addEventListener("touchstart",e=>x=e.touches[0].clientX);document.body.addEventListener("touchend",e=>out.value=e.changedTouches[0].clientX>x?9:0)</script></body></html>'
+ const results=await checks.run(suite,html)
+ assert.deepEqual(results.map(x=>x.passed),[true,true],JSON.stringify(results))
+})
 for(const mode of ['clean','repair','scope','short','truncated','duplicate','blocked','transfer','missing','invalid','followup'])test('Isolated model contract · '+mode,async()=>{
  const c=await contract(mode)
  const decisions=c.events.filter(e=>e.type==='Decision')

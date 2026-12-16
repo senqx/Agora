@@ -2,10 +2,10 @@
 // Project output only. Never put a ballot, model configuration or private message in this tree.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const storage=require('./Agora-Storage.cjs')
-const types={Patch:'patch','Action plan':'action-plan','Plan feedback':'feedback','Plan rationale':'rationale','Plan ready':'roadmap','Skill proposal':'skill','Shared knowledge':'knowledge','Incomplete section':'incomplete',Objective:'objective',Proposal:'plan',Design:'design',Contribution:'component','Test drafted':'test','Acceptance scenarios':'suite','Task revision':'revision',Review:'review',Diagnosis:'diagnosis','Test results':'checks',Submitted:'game','Operator finding':'finding'}
+const types={'Stage plan':'schedule',Patch:'patch','Action plan':'action-plan','Plan feedback':'feedback','Plan rationale':'rationale','Plan ready':'roadmap','Skill proposal':'skill','Shared knowledge':'knowledge','Incomplete section':'incomplete',Objective:'objective',Proposal:'plan',Design:'design',Contribution:'component','Test drafted':'test','Acceptance scenarios':'suite','Task revision':'revision',Review:'review',Diagnosis:'diagnosis','Test results':'checks',Submitted:'game','Operator finding':'finding'}
 const digest=s=>crypto.createHash('sha256').update(s).digest('hex')
 function filename(row){
- const names={objective:'brief.md',plan:'plan.json',design:'design.md',game:'index.html',review:'review.md',diagnosis:'diagnosis.md',suite:'acceptance.json',finding:'issue.md',checks:'test-results.md','action-plan':'action-plan.md',rationale:'decisions.md',roadmap:'roadmap.md'}
+ const names={schedule:'stages.json',objective:'brief.md',plan:'plan.json',design:'design.md',game:'index.html',review:'review.md',diagnosis:'diagnosis.md',suite:'acceptance.json',finding:'issue.md',checks:'test-results.md','action-plan':'action-plan.md',rationale:'decisions.md',roadmap:'roadmap.md'}
  if(names[row.kind])return names[row.kind]
  if(row.kind==='proposal')return 'change-request-'+row.sequence+'.json'
  if(row.section)return row.section.replace(/[^a-z0-9-]/gi,'-').toLowerCase()+'.'+row.ext
@@ -47,7 +47,7 @@ function open(project){
   if(!kind)return
   const owner=e.actor||0
   if(![owner,e.id,e.session].every(Number.isSafeInteger))throw Error('Invalid author or revision')
-  const ext=e.module&&!['body','style'].includes(e.section)?'js':e.section==='style'?'css':e.section==='script'?'js':e.section==='body'?'html':kind==='game'||(kind==='component'&&e.sandbox)?'html':['patch','suite','test','plan'].includes(kind)?'json':'md'
+  const ext=e.module&&!['body','style'].includes(e.section)?'js':e.section==='style'?'css':e.section==='script'?'js':e.section==='body'?'html':kind==='game'||(kind==='component'&&e.sandbox)?'html':['schedule','patch','suite','test','plan'].includes(kind)?'json':'md'
   let name=filename({kind,ext,title:e.fileTitle,section:e.section,ticket:e.ticket,event:e.id,sequence:e.sequence})
   if(files.some(f=>f.name===name&&(f.kind!==kind||kind==='component'&&f.ticket!==e.ticket)))name=kind+'-'+(e.ticket||e.id)+'-'+name
   const src=kind==='game'?fs.readFileSync(storage.artifact(project,e.session,e.version),'utf8'):e.text
@@ -123,8 +123,9 @@ function projectFiles(id,journal){
    if(st.isSymbolicLink()||st.nlink!==1||st.size>2000000)continue
    const session=parts[0]==='artifacts'?Number(parts[1]):undefined
    const version=Number(n.match(/^v(\d+)\./)?.[1])
-   const type=n.endsWith('.checks.json')?'Test results':n==='acceptance.json'?'Tests approved':n==='README.md'?'Ready for inspection':'Submitted'
-   const e=session&&journal.events?.find(e=>e.session===session&&e.type===type&&(!version||version===e.version))
+   const milestone=Number(n.match(/^stage-(\d+)\.json$/)?.[1])
+   const type=n.endsWith('.checks.json')?'Test results':n==='acceptance.json'||milestone?'Tests approved':n==='README.md'?'Ready for inspection':'Submitted'
+   const e=session&&journal.events?.findLast(e=>e.session===session&&e.type===type&&(!version||version===e.version)&&(!milestone||e.milestone===milestone))
    const owner=e?e.actor??0:null
    files.push({name:rel,path:rel,series:session?'artifacts/'+type:rel,owner,role:e?ownerFor(owner):'Outside team history',event:e?.id,session,time:st.mtime.toISOString(),hash:digest(fs.readFileSync(abs))})
   }

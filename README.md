@@ -17,7 +17,7 @@ node agora.cjs serve
 5. Create a team. Describe the goal to the orchestrator, review the roles and connections, initialize agents and check the model assignments. Run the optional team smoke test and review its results before launching.
 6. Use the workspace chat to request a project and review the proposed action. Follow progress in Workspace and Tasks. An approval records a team decision. Verify the delivered product against the original request before relying on it.
 
-See [how corrections are evaluated](Agora-Corrections.md) for the three-build limit, the regression checks and the conditions for handoff.
+Use `node agora.cjs run ID --distributed` for [staged development](Agora-Corrections.md#staged-development). A verified pilot precedes the update. Each stage allows three submissions and requires passing tests and team approval.
 
 ## Operating a workspace
 

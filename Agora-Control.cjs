@@ -1031,7 +1031,9 @@ function projectRuntime(c){
  if(c.registry&&implementation){const provider=config.providers.find(x=>x.name===implementation.provider);requireThat(provider,'Implementation endpoint unavailable');session.implementation={provider:provider.name,endpoint:registry.local(provider.url),model:implementation.model}}
  session.auditGrid=c.auditGrid===true
  session.resume=c.resume===true
+ if(session.resume)requireThat(r.sessions.length&&!r.sessions.at(-1).staged,'Start a new staged session. Legacy integration resume cannot restore a staged run.')
  session.distributed=c.distributed===true||c.distributed===undefined&&c.registry===true&&config.providers.some(x=>x.managed&&x.name===registry.resolve(p.team,null,config).provider)
+ session.staged=session.distributed&&!session.auditGrid&&!session.resume&&c.op!=='repair'
  session.assignments=[null,...actors].map(a=>({actor:a?.id||0,...(c.registry?registry.resolve(p.team,a,config):{model:c.model,endpoint:session.endpoint,provider:'local'})}))
  if(c.direction)session.direction=c.direction
  session.model=session.assignments[0].model;session.endpoint=session.assignments[0].endpoint
@@ -1043,7 +1045,9 @@ function projectRuntime(c){
   const src=fs.readFileSync(storage.artifact(p.id,submission.session,submission.version),'utf8')
   requireThat(require('node:crypto').createHash('sha256').update(src).digest('hex')===submission.digest,'Previous version hash mismatch')
   prior={src,feedback:c.feedback.trim(),session:submission.session,version:submission.version,digest:submission.digest}
-  const approved=r.events.find(e=>e.session===submission.session&&e.type==='Tests approved')
+  const sourceSession=r.sessions.find(s=>s.id===submission.session)
+  requireThat(!sourceSession?.staged||r.events.some(e=>e.session===submission.session&&e.type==='Tests approved'&&e.final),'This staged build has not reached final verification. Restart the staged run to complete it.')
+  const approved=r.events.findLast(e=>e.session===submission.session&&e.type==='Tests approved')
   if(approved){
    prior.suite=fs.readFileSync(storage.suite(p.id,submission.session),'utf8')
    requireThat(require('./Agora-Checks.cjs').hash(prior.suite)===approved.suiteHash,'Test suite mismatch')

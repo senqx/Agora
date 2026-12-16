@@ -182,9 +182,9 @@ async function main([op,a,b,c,d]){
   const submission=r.events.findLast(e=>e.type==='Submitted'&&(!b||e.session===Number(b))&&(!c||e.version===Number(c)))
   if(!submission)throw Error('Select a submitted version.')
   const {session,version,digest}=submission
-  const approved=r.events.find(e=>e.type==='Tests approved'&&e.session===session)
+  const approved=r.events.findLast(e=>e.type==='Tests approved'&&e.session===session&&e.milestone===submission.milestone)
   if(!approved)throw Error('This session has no approved executable tests.')
-  const suite=fs.readFileSync(storage.suite(a,session),'utf8'),html=fs.readFileSync(storage.artifact(a,session,version),'utf8')
+  const suite=fs.readFileSync(storage.suite(a,session,approved.final?undefined:approved.milestone),'utf8'),html=fs.readFileSync(storage.artifact(a,session,version),'utf8')
   if(checks.hash(suite)!==approved.suiteHash||checks.hash(html)!==digest)throw Error('Test suite or artifact mismatch.')
   const results=await checks.run(suite,html)
   console.log(JSON.stringify({session,version,results},null,2))

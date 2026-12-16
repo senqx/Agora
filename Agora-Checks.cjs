@@ -13,6 +13,30 @@ const attribute=record({kind:{const:'attr'},selector:field,attribute:field,expec
 const format={type:'json_schema',json_schema:{name:'browser_suite',strict:true,schema:record({cases:{
  type:'array',minItems:1,maxItems:8,items:record({name:field,actions:{type:'array',items:action,maxItems:12},assertion:{anyOf:[assertion,attribute]}})
 }})}}
+// Authors can only append cases to the frozen regression suite.
+function stageTests(explore){
+ const schema=structuredClone(format)
+ const cases=schema.json_schema.schema.properties.cases
+ cases.minItems=explore?1:2
+ cases.maxItems=explore?1:3
+ const step=cases.items.properties.actions.items.properties
+ step.kind.enum.push('fixture','swipe')
+ step.value.maxLength=400
+ return schema
+}
+function extend(previous,added,explore=false){
+ if(added.length<(explore?1:2)||added.length>(explore?1:3))throw Error(explore?'Write one new exploratory case.':'Write two or three new cases.')
+ const all=previous?parse(previous):[]
+ const seen=new Set(all.map(c=>JSON.stringify(c.steps)))
+ if(!added.some(c=>c.steps.some(([op])=>['key','input','click','swipe'].includes(op))))throw Error('Exercise a real interaction before checking its result.')
+ for(const c of added){
+  const key=JSON.stringify(c.steps)
+  if(seen.has(key))throw Error('This behavior is already covered. Add a distinct case.')
+  seen.add(key)
+  all.push(c)
+ }
+ return JSON.stringify(parse(JSON.stringify(all)))
+}
 function compile(source,observations=[]){
  const suite=decode(source)
  // Apply the same checks to structured cases and to new proposals in legacy step format.
@@ -20,7 +44,7 @@ function compile(source,observations=[]){
  for(const {steps} of suite){
   let acted=false
   for(const [op,selector,value] of steps){
-   if(['click','input','key'].includes(op))acted=true
+   if(['click','input','key','swipe','fixture'].includes(op))acted=true
    if(!acted||op!=='count'||!/^#[\w-]+$/.test(selector.trim()))continue
    const initial=observations.find(o=>o.selector===selector.trim())
    if(initial&&(initial.count===value||initial.visible===false&&value===0))
@@ -36,7 +60,7 @@ function decode(source){
  return parse(JSON.stringify(data.cases.map(({name,actions,assertion:a})=>{
   if(!Array.isArray(actions)||actions.length>12||!a||!['count','text','attr','visible'].includes(a.kind)||typeof a.expected!=='string')throw Error('Each case needs actions and a separate count, text, visible or attr assertion.')
   const steps=actions.map(({kind,selector,value})=>{
-   if(!['click','input','key'].includes(kind))throw Error('Unknown browser action')
+   if(!['click','input','key','fixture','swipe'].includes(kind))throw Error('Unknown browser action')
    return kind==='click'?[kind,selector]:[kind,selector,value]
   })
   if(a.kind==='count'&&!/^\d+$/.test(a.expected))throw Error('Count must be a nonnegative integer.')
@@ -59,7 +83,15 @@ function parse(source){
    check(str(sel)&&sel.trim()&&!/[{}]/.test(sel),'Supply a CSS selector.')
    if(op==='remember')remembered=JSON.stringify([sel,v])
    if(op==='unchanged')check(remembered===JSON.stringify([sel,v]),'Missing baseline')
+   if(op==='fixture'){
+    check(c.steps[0]===row&&sel==='body'&&row.length===3&&typeof v==='string'&&v.length<=400,'A fixture must be the first step, target body and contain compact JSON.')
+    const state=JSON.parse(v)
+    check(state&&typeof state==='object','A fixture must be a JSON array or object.')
+    pending=true
+    continue
+   }
    const valid={
+    swipe:row.length===3&&['left','right','up','down'].includes(v),
     remember:row.length===3&&['count','text'].includes(v),
     unchanged:row.length===3&&['count','text'].includes(v),
     key:row.length===3&&str(v)&&v.length>0,
@@ -71,7 +103,7 @@ function parse(source){
     attr:row.length===4&&str(v)&&str(w)
    }
    check(typeof op==='string'&&valid[op]===true,'Invalid step. Use click, input, key, text, count, visible or attr.')
-   pending=op==='key'||op==='remember'||op==='click'||op==='input'
+   pending=op==='swipe'||op==='key'||op==='remember'||op==='click'||op==='input'
   }
   check(!pending,'End every test with an assertion.')
  }
@@ -141,7 +173,7 @@ function harness(index,key,steps,inspect){
    for(const [op,selector,v,w] of steps){
     // Flush pending DOM microtasks without racing the headless virtual clock.
     const prev=steps[at-1]
-    if(prev&&['key','input','click'].includes(prev[0])){
+    if(prev&&['key','input','click','fixture','swipe'].includes(prev[0])){
      await Promise.resolve()
      observe(prev[0]+' '+prev[1]+(prev[0]==='key'?' '+prev[2]:''))
     }
@@ -150,6 +182,18 @@ function harness(index,key,steps,inspect){
     const nodes=document.querySelectorAll(selector),el=nodes[0]
     if(op!=='count'&&op!=='visible'&&!el)throw Error('Missing '+selector)
     if(op==='remember'||op==='unchanged'){const current=v==='count'?nodes.length:el.textContent.trim();if(op==='remember')baseline=current;else if(baseline!==current)throw Error(selector+' changed from '+baseline+' to '+current);continue}
+    if(op==='fixture'){window.loadFixture(JSON.parse(v));continue}
+    if(op==='swipe'){
+     const box=el.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2
+     for(const type of ['touchstart','touchmove','touchend']){
+      const offset=type==='touchstart'?0:80
+      const clientX=x+(v==='left'?-offset:v==='right'?offset:0)
+      const clientY=y+(v==='up'?-offset:v==='down'?offset:0)
+      const point=new Touch({identifier:1,target:el,clientX,clientY,pageX:clientX,pageY:clientY})
+      el.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,changedTouches:[point],touches:type==='touchend'?[]:[point]}))
+     }
+     continue
+    }
     if(op==='key'){el.dispatchEvent(new KeyboardEvent('keydown',{key:v,code:v,bubbles:true,cancelable:true}));continue}
     if(op==='click'){el.click();continue}
     if(op==='input'){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));continue}
@@ -223,4 +267,4 @@ function compare(previous,current){
  })
  return {fixed,regressed,improved:fixed.length>0&&regressed.length===0}
 }
-module.exports={failedCases,outcomes,compare,parse,compile,format,run,instruction,hash,browser}
+module.exports={stageTests,extend,failedCases,outcomes,compare,parse,compile,format,run,instruction,hash,browser}
