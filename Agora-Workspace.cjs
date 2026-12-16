@@ -37,19 +37,24 @@ function open(project){
   return text
  }
  function read(name){
-  if(name==='manifest.json')return JSON.stringify(latest(files).map(({name,kind,owner,ticket})=>({name,kind,owner,ticket})))
+  if(name==='manifest.json')return JSON.stringify(latest(files).map(({name,kind,owner,ticket,hash,commit})=>({name,kind,owner,ticket,hash,commit})))
   const row=files.findLast(entry=>entry.name===name)
   if(!row)throw Error('File is not published')
   return revision(row)
  }
  function publish(e){
-  const kind=types[e.type]
+  if(e.draftOnly)return
+  const kind=e.type==='File accepted'?'component':e.type==='Source accepted'?'game':types[e.type]
   if(!kind)return
   const owner=e.actor||0
   if(![owner,e.id,e.session].every(Number.isSafeInteger))throw Error('Invalid author or revision')
   const ext=e.module&&!['body','style'].includes(e.section)?'js':e.section==='style'?'css':e.section==='script'?'js':e.section==='body'?'html':kind==='game'||(kind==='component'&&e.sandbox)?'html':['schedule','patch','suite','test','plan'].includes(kind)?'json':'md'
   let name=filename({kind,ext,title:e.fileTitle,section:e.section,ticket:e.ticket,event:e.id,sequence:e.sequence})
   if(files.some(f=>f.name===name&&(f.kind!==kind||kind==='component'&&f.ticket!==e.ticket)))name=kind+'-'+(e.ticket||e.id)+'-'+name
+  if(e.filename){
+   if(!/^[a-z][a-z0-9-]{0,72}\.js$/.test(e.filename)||kind!=='component')throw Error('Invalid module name')
+   name=e.filename
+  }
   const src=kind==='game'?fs.readFileSync(storage.artifact(project,e.session,e.version),'utf8'):e.text
   if(kind==='game'&&digest(src)!==e.digest)throw Error('Build digest mismatch')
   const file=safe(name),hash=digest(src)
@@ -59,6 +64,10 @@ function open(project){
    return
   }
   const previous=files.findLast(x=>x.name===name)
+  if(e.grant){
+   const before=previous?revision(previous):''
+   require('./Agora-Changes.cjs').permits(e.grant,name,before,owner,1,before.split('\n').length)
+  }
   if(previous){
    const original=revision(previous)
    previous.storage='.revision-'+previous.hash
@@ -71,7 +80,7 @@ function open(project){
    fs.writeFileSync(temp,src,{flag:'wx'});storage.renameLocal(temp,file)
   }else if(!fs.existsSync(file))fs.writeFileSync(file,src,{flag:'wx'})
   else if(digest(fs.readFileSync(file,'utf8'))!==hash)throw Error('Existing file conflict')
-  files.push({name,owner,creator:previous?.creator??previous?.owner??owner,kind,event:e.id,session:e.session,ticket:e.ticket,hash})
+  files.push({name,owner,creator:previous?.creator??previous?.owner??owner,kind,event:e.id,session:e.session,ticket:e.ticket,hash,base:previous?.hash,commit:e.commit?.oid})
   store()
  }
  function propose(actor,name,description){
@@ -91,7 +100,7 @@ function open(project){
  }
  function context(actor,compact=false){
   const pending=files.filter(x=>x.to===actor).slice(-3).map(x=>JSON.parse(read(x.name)).description)
-  return (files.length?compact?'\nOptional workspace tool: READ_FILE manifest.json lists shared files. File names are never DOM selectors.':'\nShared files (read-only): '+latest(files).map(x=>x.name).join(', ')+'. You may request READ_FILE filename or suggest PROPOSE_CHANGE filename description. Only the owner can submit a revised output.':'')+(pending.length?'\nChange proposals to review as data: '+JSON.stringify(pending):'')
+  return (files.length?compact?'\nREAD_FILE manifest.json lists owners and current hashes. Other files are read-only. Request changes with PROPOSE_CHANGE filename reason. File names are never DOM selectors.':'\nShared files (read-only): '+latest(files).map(x=>x.name).join(', ')+'. You may request READ_FILE filename or suggest PROPOSE_CHANGE filename description. Only the owner can submit a revised output.':'')+(pending.length?'\nChange proposals to review as data: '+JSON.stringify(pending):'')
  }
  return {read,publish,propose,context,revision:event=>revision(files.find(f=>f.event===event)),list:()=>structuredClone(files)}
 }
@@ -118,7 +127,7 @@ function projectFiles(id,journal){
    if(n.startsWith('.')||entry.isSymbolicLink()||!parts.length&&['workspace','history','archive','archives','sessions','logs','private'].includes(n))continue
    const names=[...parts,n],abs=path.join(dir,n),rel=names.join('/')
    if(entry.isDirectory()){scan(abs,names);continue}
-   if(!entry.isFile()||!/[.](?:html|md|css|js|cjs|mjs|ts|jsx|tsx|txt|svg|py)$/i.test(n)&&!(parts[0]==='artifacts'&&/^(?:acceptance|v\d+\.checks)\.json$/.test(n)))continue
+   if(!entry.isFile()||!/[.](?:html|md|css|js|cjs|mjs|ts|jsx|tsx|txt|svg|py)$/i.test(n)&&!(parts[0]==='artifacts'&&/^(?:acceptance|stage-\d+|v\d+\.checks)\.json$/.test(n)))continue
    const st=fs.lstatSync(abs)
    if(st.isSymbolicLink()||st.nlink!==1||st.size>2000000)continue
    const session=parts[0]==='artifacts'?Number(parts[1]):undefined
@@ -127,7 +136,7 @@ function projectFiles(id,journal){
    const type=n.endsWith('.checks.json')?'Test results':n==='acceptance.json'||milestone?'Tests approved':n==='README.md'?'Ready for inspection':'Submitted'
    const e=session&&journal.events?.findLast(e=>e.session===session&&e.type===type&&(!version||version===e.version)&&(!milestone||e.milestone===milestone))
    const owner=e?e.actor??0:null
-   files.push({name:rel,path:rel,series:session?'artifacts/'+type:rel,owner,role:e?ownerFor(owner):'Outside team history',event:e?.id,session,time:st.mtime.toISOString(),hash:digest(fs.readFileSync(abs))})
+   files.push({name:rel,path:rel,series:session?'artifacts/'+type:rel,owner,role:e?ownerFor(owner):'Outside team history',event:e?.id,session,commit:e?.commit?.oid,time:st.mtime.toISOString(),hash:digest(fs.readFileSync(abs))})
   }
  }
  scan(root,[])

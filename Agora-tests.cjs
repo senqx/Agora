@@ -12,7 +12,7 @@ test('Model selection uses exact agent, role, team and global precedence',()=>{
  assert.throws(()=>local('http://127.0.0.1:8000/v1?model=test'))
  assert.throws(()=>resolve(1,null,{providers:[],bindings:[]}))
 })
-async function contract(mode){
+async function contract(mode,project){
  let overflow=0
  let patchPeak=0,patching=0
  let drafts=0,active=0,peak=0,version=0,retries=0,scopeCalls=0
@@ -67,7 +67,7 @@ async function contract(mode){
   if(cmd.startsWith('Write executable'))content='{"cases":[{"name":"Load","actions":[],"assertion":{"kind":"count","selector":"body","expected":"1"}}]}'
   if(cmd.startsWith('Return only'))content='<html><body>Protocol '+(++version)+'</body></html>'
   if(mode==='parallelFix'){
-   if(cmd.startsWith('Return only'))content='<html>\nold heading\nold footer\n</html>'
+   if(cmd.startsWith('Return only'))content='<html><body>\nold heading\nold footer\n</body></html>'
    if(cmd.startsWith('Divide only independent'))content=JSON.stringify({tasks:[{owner:4,start:3,end:3,title:'Footer',work:'Replace footer'},{owner:1,start:2,end:2,title:'Heading',work:'Replace heading'}]})
    if(cmd.startsWith('Return JSON {"replacement"')){
     patchPeak=Math.max(patchPeak,++patching)
@@ -85,16 +85,16 @@ async function contract(mode){
    if(cmd.includes('Write executable'))content='{"cases":[{"name":"Load","actions":[],"assertion":{"kind":"count","selector":"body","expected":"1"}}]}'
    if(cmd.includes('Return only a complete standalone'))content='<html><body>Widget</body></html>'
    if(staged){
-    if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Increment a number',tasks:[{owner:4,title:'Increment',work:'Add one',after:[]}]})
-    if(cmd.includes('Complete the assigned portion'))content='function increment(x){return x+1}'
+    if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Increment a number',tasks:[{owner:4,title:'Increment',work:'Add one',after:[],fn:'increment',args:['n'],returns:'number'}]})
+    if(cmd.startsWith('Write the body inside function increment'))content=JSON.stringify({body:'return n+1'})
     if(cmd.includes('Split the brief into two'))content=JSON.stringify({pilot:'One click to increment.',initial:'0',action:'Click increment',expected:'1',update:'Add reset.'})
     if(cmd.includes('Return only a complete standalone')){
-     content='<html>Widget '+(++version)+'</html>'
-     if(mode==='stageDuplicate'||mode==='stageStartup'&&version===1)content='<html>bad startup</html>'
+     content='<html>\n'+(mode==='stageDuplicate'||mode==='stageStartup'?'bad startup':'Widget 1')+'\n<script>increment(0)</script></html>'
+     version++
     }
     if(input[0].content.includes('three genuinely different')){
      const proposals=mode==='stageStartup'?['bad fix','good fix','bad fix']:['bad fix','bad attempt','bad patch']
-     content=JSON.stringify({alternatives:proposals.map(word=>({defect:'Fault on startup',start:1,end:1,replacement:'<html>'+word+'</html>'}))})
+     content=JSON.stringify({alternatives:proposals.map(word=>({defect:'Fault on startup',start:2,end:2,replacement:word}))})
     }
     if(cmd.includes('Write executable')){
      const scenario=(id,n)=>({name:id,actions:[{kind:'click',selector:'#'+id}],assertion:{kind:'text',selector:'#out',expected:String(n)}})
@@ -104,11 +104,17 @@ async function contract(mode){
     if(cmd.startsWith('Divide only independent'))content='{"tasks":[]}'
    }
    if(mode==='alternatives'){
-    if(cmd.includes('Return only a complete standalone'))content='<html>broken</html>'
+    if(cmd.includes('Return only a complete standalone'))throw Error('Full document regeneration forbidden')
     if(cmd.includes('Propose one narrowly scoped'))content='{"output":"Repair the label and verify widget rendering."}'
-    if(input[0].content.includes('three genuinely different'))content=JSON.stringify({alternatives:['bad','good','bad'].map(word=>({defect:'Wrong text',start:1,end:1,replacement:'<html>'+word+'</html>'}))})
+    if(input[0].content.includes('three genuinely different'))content=JSON.stringify({alternatives:['bad','good','bad'].map(word=>({defect:'Wrong text',start:2,end:2,replacement:word}))})
    }
    if(input[0].content.includes('independent reviewer'))content='{"vote":"YES","reason":"Matches spec.","excerpt":""}'
+  }
+  if(cmd.startsWith('Apply just this change:')){
+   const original=cmd.split('Original source:\n').at(-1)
+   const before=original.match(/Protocol \d|Widget \d|bad startup|good fix|previous content|broken/)?.[0]
+   const after=mode==='stageDuplicate'?before:mode==='alternatives'?'broken again':staged?'Widget '+(++version):'Protocol '+(++version)
+   content=JSON.stringify({edits:[{before,after}]})
   }
   const short=cmd.startsWith('As Planner')&&((mode==='short'&&drafts++===0)||mode==='truncated')
   send({choices:[{message:{content:short?'TRUNCATED_SENTINEL':content},finish_reason:short?'length':'stop'}]})
@@ -122,7 +128,7 @@ async function contract(mode){
  if(assisted){session.distributed=true;session.implementation=session.assignments[1]}
  const events=[],files=[],r={tickets:[],events}
  let resume,answered=false
- const emit=(type,text,data)=>{const e={id:events.length+1,type,text,...data};events.push(e)
+ const emit=(type,text,data)=>{const e={id:events.length+1,session:1,type,text,...data};events.push(e)
   if(type==='Decision'&&resume&&!answered){answered=true;resume('Blue')}
   return e}
  let error
@@ -135,14 +141,95 @@ async function contract(mode){
   if(mode==='regressed')return [{name:'Load',passed:inspect?!h.includes('Protocol 2'):h.includes('Protocol 3'),error:'Fixture failure'}]
   return [{name:'Load',passed:inspect?mode!=='brokenPilot':mode==='parallelFix'?h.includes('new heading\nnew footer'):mode!=='failedTests'}]
  }
- try{await workflow({askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks,prior:mode==='targeted'||mode==='alternatives'?{src:'<html>broken</html>',session:0,version:2,digest:require('./Agora-Checks.cjs').hash('<html>broken</html>'),feedback:'Check widget',suite:JSON.stringify([{name:'Load',steps:[['count','body',1]]}])}:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
+ try{await (project?.develop||workflow)({workspace:project?.workspace,askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks,prior:mode==='targeted'||mode==='alternatives'?{src:'<html>\nbroken\n</html>',session:0,version:2,digest:require('./Agora-Checks.cjs').hash('<html>broken</html>'),feedback:'Check widget',suite:JSON.stringify([{name:'Load',steps:[['count','body',1]]}])}:mode==='followup'?{src:'<html><body>previous content</body></html>',feedback:'Previous defect'}:null,actors,r,p:{id:project?.id,brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(project)project.write(name,src);if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
  catch(e){error=e}
  finally{service.closeAllConnections();service.close()}
  return {files,events,r,error,patchPeak,retries,messages,peak,session}
 }
+test('A reservation pins file, base, actor and disjoint ranges',()=>{
+ const edits=require('./Agora-Changes.cjs')
+ const source='<html>\nfirst label\nnext label\n</html>'
+ const file='index.html',left={start:2,end:2,owner:1},right={start:3,end:3,owner:2}
+ assert.throws(()=>edits.reserve(file,source,[left,{...right,start:2}]),/Overlapping/)
+ const [grant]=edits.reserve(file,source,[left,right])
+ const replace=(before,after)=>JSON.stringify({edits:[{before,after}]})
+ assert.equal(edits.apply(source,grant,1,replace('first','previous')).html,source.replace('first','previous'))
+ assert.throws(()=>edits.apply(source+' ',grant,1,replace('first','x')),/Stale/)
+ assert.throws(()=>edits.apply(source,grant,2,replace('first','x')),/owner/)
+ assert.throws(()=>edits.apply(source,grant,1,replace('next','z')),/outside/)
+ assert.throws(()=>edits.apply(source,grant,1,replace('label','other')),/exactly once/)
+ assert.throws(()=>edits.apply(source,grant,1,replace('first','<html></html>')),/wrapper/)
+ assert.throws(()=>edits.apply(source,grant,1,JSON.stringify({edits:[{before:'first',after:'a'},{before:'first label',after:'b'}]})),/Overlapping/)
+ assert.throws(()=>edits.permits(grant,'other.js',source,1,2,2),/File/)
+})
+test('Pilot helper contracts reject duplicate scopes, classes and copied module definitions',()=>{
+ const plan=require('./Agora-Plan.cjs'),changes=require('./Agora-Changes.cjs')
+ const task={title:'Increase',owner:2,work:'Increment a number',after:[],args:['x'],fn:'increment',returns:'number'}
+ for(const clash of [{fn:'increment'},{work:'Increment a number'},{title:'Increase'}]){
+  assert.throws(()=>plan.pilotTasks({tasks:[{...task},{...task,title:'Another',work:'Another task',owner:3,fn:'other',...clash}]},[{id:2},{id:3}]),/Overlapping/)
+ }
+ plan.pilotTasks({tasks:[task]},[{id:2}])
+ assert.throws(()=>plan.componentSource(task,JSON.stringify({body:'class CompleteApp {} return x'})))
+ const modules=[{...task,source:plan.componentSource(task,JSON.stringify({body:'return x+1'}))}]
+ const html=changes.embed('<html><script>increment(1)</script></html>',modules)
+ changes.validateModules(html,modules)
+ assert.throws(()=>changes.validateModules(html.replace('x+1','x+2'),modules),/Reserved/)
+ assert.throws(()=>changes.validateModules(html.replace('increment(1)','function increment(x){}'),modules),/redeclaring/)
+})
+test('Local Git keeps candidates off main and refuses a stale writer',t=>{
+ const path=require('node:path'),cp=require('node:child_process')
+ const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ for(const file of ['Agora-Changes.cjs','Agora-Storage.cjs','Agora-Checks.cjs','Agora-Workspace.cjs'])fs.copyFileSync(path.join(__dirname,file),path.join(root,file))
+ const changes=require(path.join(root,'Agora-Changes.cjs'))
+ const open=()=>changes.repository(1,1)
+ const repo=open()
+ if(!repo)return t.skip('Git unavailable')
+ const stale=open()
+ const git=(...args)=>cp.execFileSync('git',['--git-dir='+path.join(root,'projects/1/history/changes.git'),...args],{windowsHide:true,encoding:'utf8'}).trim()
+ const a=repo.commit(2,{'delta.js':'return 42'},'Helper')
+ assert.equal(git('show','work-1:delta.js'),'return 42')
+ assert.equal(git('for-each-ref','refs/heads/main'),'')
+ assert.throws(()=>stale.commit(1,{'index.html':'other'},'stale'))
+ const b=repo.commit(1,{'index.html':'approved'},'Pilot',true)
+ assert.equal(b.parent,a.oid)
+ repo.commit(1,{'index.html':'unapproved'},'Update')
+ assert.equal(git('show','main:index.html'),'approved')
+ assert.equal(git('show','work-1:index.html'),'unapproved')
+ assert.equal(git('log','-1','--pretty=%an'),'A01')
+ assert.throws(()=>repo.commit(1,{'../private':'invalid'},'No'))
+ const tree=require(path.join(root,'Agora-Workspace.cjs')).open(1)
+ const [grant]=changes.reserve('delta.js','',[{owner:2}])
+ const e={type:'File accepted',actor:2,session:1,id:1,module:true,filename:'delta.js',grant,text:'return 42',commit:a}
+ tree.publish({...e,type:'Contribution',draftOnly:true})
+ assert.equal(tree.list().length,0)
+ tree.publish(e)
+ assert.equal(tree.read('delta.js'),'return 42')
+ assert.equal(tree.list()[0].commit,a.oid)
+ assert.throws(()=>tree.publish({...e,id:2,text:'stale'}),/Stale/)
+})
+test('Versioned workflow promotes only accepted source, keeps candidate diffs and module ownership',async t=>{
+ const path=require('node:path')
+ const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ for(const file of ['Changes','Local','Checks','Plan','Workspace','Storage','BrowserReview']){
+  const name='Agora-'+file+'.cjs'
+  fs.copyFileSync(path.join(__dirname,name),path.join(root,name))
+ }
+ const develop=require(path.join(root,'Agora-Local.cjs')),workspace=require(path.join(root,'Agora-Workspace.cjs')).open(1)
+ const artifacts=path.join(root,'projects/1/artifacts/1')
+ fs.mkdirSync(artifacts,{recursive:true})
+ const {events,error}=await contract('stageRecovery',{id:1,workspace,develop,write:(name,src)=>fs.writeFileSync(path.join(artifacts,name),src)})
+ assert.ifError(error)
+ const all=workspace.list()
+ assert.deepEqual(all.filter(x=>x.kind==='game').map(x=>events.find(e=>e.id===x.event).version),[1,3])
+ assert.equal(all.find(x=>x.name==='increment.js').owner,4)
+ assert.match(workspace.read('index.html'),/Widget 3/)
+ assert(!events.some(e=>e.type==='Voting'&&e.question.startsWith('Does version')&&!e.proposal.files.length))
+})
 test('Stage plans need concrete scopes and a complete example before voting',()=>{
  const {stages,pilotTasks}=require('./Agora-Plan.cjs')
- const task={owner:1,after:[]}
+ const task={owner:1,after:[],fn:'increment',args:['n'],returns:'count',title:'Increment',work:'Increment a number'}
  assert.throws(()=>pilotTasks({tasks:[task,task]},[{id:1}]))
  assert.throws(()=>pilotTasks({tasks:[task]},[{id:2}]))
  assert.doesNotThrow(()=>pilotTasks({tasks:[task]},[{id:1}]))
@@ -163,6 +250,7 @@ test('Staged delivery freezes smoke cases, blocks a regression despite YES votes
  assert(all('Stage approved')[0].id<all('Stage started')[1].id)
  assert(all('Decision').every(e=>e.yes))
  assert.equal(all('Exploration').length,1)
+ assert(all('Submitted').slice(1).every((e,i)=>e.patch.base===all('Submitted')[i].digest&&e.patch.hunks.length===1))
  const [base,update,explored]=all('Acceptance scenarios').map(e=>JSON.parse(e.text))
  assert.deepEqual(update.slice(0,base.length),base)
  assert.deepEqual(explored.slice(0,update.length),update)
@@ -179,9 +267,11 @@ test('An intermittent startup failure triggers local candidate checks before QA 
 })
 test('Duplicate preflight failures retain the original browser error and do not dispatch QA',async()=>{
  const {events,error}=await contract('stageDuplicate')
- assert.match(error?.message||'',/Correction budget exhausted/)
+ assert.match(error?.message||'',/targeted change/)
  assert.equal(events.filter(e=>e.type==='Candidate checks').length,1)
- assert(events.filter(e=>e.type==='Pilot failed').every(e=>e.text.includes('Fault at document line 1')))
+ assert.equal(events.filter(e=>e.type==='Invalid patch').length,3)
+ assert.equal(events.filter(e=>e.type==='Submitted').length,1)
+ assert(events.find(e=>e.type==='Pilot failed').text.includes('Fault at document line 1'))
  assert(!events.some(e=>e.type==='Acceptance scenarios'))
 })
 test('A broken pilot stops after three attempts without assigning updates or releasing',async()=>{
@@ -235,7 +325,7 @@ for(const mode of ['clean','repair','scope','short','truncated','duplicate','blo
   const edits=c.messages.filter(m=>m.includes('quicksort'))
   assert.equal(edits.length,1)
   assert.equal(edits[0].split('quicksort').length,2)
-  assert(edits[0].startsWith(mode==='scope'?'As Planner':'Return only'))
+  assert(edits[0].startsWith(mode==='scope'?'As Planner':'Apply just this change:'))
  }
  assert.equal(c.session.planner,mode==='clean'?11:3)
  assert.equal(c.events.filter(e=>e.type==='Objective').length,1)
@@ -290,8 +380,8 @@ for(const mode of ['clean','repair','scope','short','truncated','duplicate','blo
  assert.equal(c.files.length,mode==='repair'?2:1)
  assert.equal(c.r.tickets[0].status,'Approved')
  for(const d of decisions){assert.equal(new Set(d.ballots.map(b=>b.actor)).size,21);assert(d.question.endsWith('?'));assert.equal(d.yes,d.ballots.filter(b=>b.yes).length>10)}
- if(mode==='followup')assert(c.messages.find(x=>x.startsWith('Return only')&&x.includes('previous content')&&x.includes('Previous defect')))
- if(mode==='repair')assert(c.messages.find(x=>x.startsWith('Return only')&&x.includes('Handoff rejected')))
+ if(mode==='followup')assert(c.messages.find(x=>x.startsWith('Apply just this change:')&&x.includes('previous content')&&x.includes('Previous defect')))
+ if(mode==='repair')assert(c.messages.find(x=>x.startsWith('Apply just this change:')&&x.includes('Handoff rejected')))
 })
 
 
@@ -545,8 +635,8 @@ test('parallel edits cannot overlap, change owners, or target stale text',()=>{
  const actors=[{id:1},{id:2}]
  const a={title:'Heading',work:'Change',start:1,end:1,owner:1,before:'one',output:JSON.stringify({replacement:'alpha\nbeta'})}
  const b={...a,start:2,end:2,owner:2,before:'two',output:JSON.stringify({replacement:'gamma'})}
- const apply=t=>mergeRepairs('one\ntwo',actors,[t,a])
- assert.equal(apply(b),'alpha\nbeta\ngamma')
+ const apply=t=>mergeRepairs('one\ntwo\nuntouched',actors,[t,a])
+ assert.equal(apply(b),'alpha\nbeta\ngamma\nuntouched')
  for(const bad of [{start:1},{owner:1},{owner:3},{before:'other'},{end:3},{output:'{}'}])assert.throws(()=>apply({...b,...bad}))
 })
 
@@ -583,8 +673,8 @@ test('startup failure never displaces a runnable repair base or reaches handoff'
  assert.equal(c.events.filter(e=>e.type==='Tests approved').length,1)
  assert.deepEqual(c.events.filter(e=>e.type==='Test results').map(e=>e.version),[1,3])
  assert.equal(c.events.find(e=>e.type==='Approved').version,3)
- const repair=c.messages.findLast(m=>m.startsWith('Return only a complete standalone'))
- assert.match(repair,/Previous version:\s*<html><body>Protocol 1/)
+ const repair=c.messages.findLast(m=>m.startsWith('Apply just this change:'))
+ assert.match(repair,/Original source:\s*<html><body>Protocol 1/)
  assert.doesNotMatch(repair,/Protocol 2/)
 })
 
@@ -612,13 +702,14 @@ test('explicit repairs resolve the retained version across sessions and reject a
  assert.equal(repairSource([good,worse,choice,latest]),latest)
 })
 
-test('a no-op can use a tested alternative and still requires a complete handoff vote',async()=>{
+test('a patch that fixes no checks can use a tested alternative and still needs a handoff vote',async()=>{
  const c=await contract('alternatives')
  assert.ifError(c.error)
  const tries=c.events.filter(e=>e.type==='Candidate checks')
  assert.equal(tries.length,1)
  assert.equal(tries[0].selected,2)
- const test=c.events.find(e=>e.type==='Test results')
+ const test=c.events.findLast(e=>e.type==='Test results')
+ assert.equal(c.events.find(e=>e.type==='Test results').passedCount,0)
  assert.equal(test.version,2)
  assert.equal(test.comparison.fixed.length,1)
  const decision=c.events.find(e=>e.type==='Decision'&&e.question.startsWith('Does version 2'))

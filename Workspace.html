@@ -2603,7 +2603,7 @@ function browserPanel(){
   branch(tree,'');tree.scrollTop=left
   if(file&&!q){
    const bar=add(view,'div','');bar.className='pfFile'
-   add(bar,'strong','Last changed by '+author(file));if(file.creator!=null)add(bar,'span','Created by '+author({owner:file.creator,role:file.creatorRole}));add(bar,'span',when(file))
+   add(bar,'strong','Last changed by '+author(file));if(file.creator!=null)add(bar,'span','Created by '+author({owner:file.creator,role:file.creatorRole}));add(bar,'span',when(file));if(file.commit)add(bar,'span','Commit '+file.commit.slice(0,9))
    const versions=files.filter(f=>f.series===file.series).reverse()
    if(versions.length>1){
     const select=add(bar,'select','');select.setAttribute('aria-label','Revision history')

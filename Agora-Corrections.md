@@ -63,6 +63,14 @@ If a failure points to a bad test, keep the failing evidence. The current run mu
 
 An AI-driven exploratory session should be labeled **agent exploratory testing**. Reserve **manual testing** for a person. Both can discover mistakes that the automated examples miss. Neither substitutes for rerunning the full approved suite.
 
+## Ownership and project history
+
+Distributed pilot work assigns each helper to a separate engineer when engineers are available. A helper has a single name, signature, return contract, output file and owner. The integrator owns the document and wiring. Agora inserts the approved function bodies into the standalone document. Other agents can read the files and use `PROPOSE_CHANGE filename reason` to contact the owner. QA cases still require a running page. Scope validation can catch identical duties, duplicate names, classes and wrapper code. It cannot prove that two different algorithms never overlap semantically.
+
+For an existing document an agent submits exact before and after snippets against the selected source digest. Each before string must match once. At most eight disjoint edits can cover up to half the original source and 6,000 characters in total. The orchestrator can also reserve disjoint line ranges for multiple engineers. Each range is bound to the file, owner and base digest. A mismatched owner, stale source, ambiguous edit or overlap fails before merging. Workers produce proposals, and Agora applies all approved ranges against one unchanged source, from the end toward the start. A failed patch request gets a bounded retry. The normal document workflow has no full-file fallback for corrections. The specialized audit harness uses its own assembler.
+
+When Git is installed, staged projects and explicit repairs get a local bare repository at `projects/ID/history/changes.git`. Use `git --git-dir=projects/ID/history/changes.git log --oneline --all --graph` from the Agora installation. Use `git --git-dir=projects/ID/history/changes.git show COMMIT` for a change. The work branch for a session records reviewed helpers and candidate submissions. Only approved builds advance `main`, including the approved pilot. The orchestrator records Git objects locally with agent identifiers and no remote. An unexpected branch advance blocks the write. The journal and SHA-256 revision checks remain available without Git. Bare repositories do not expose an editable checkout. Models have no command access.
+
 ## Background
 
 [SWE-bench](https://www.swebench.com/SWE-bench/api/harness/) separates repairs from regression checks. [Agentless](https://arxiv.org/abs/2407.01489) separates localization, repair and validation. [Smith and colleagues](https://www.cs.cmu.edu/~clegoues/docs/smith15fse.pdf) evaluate patches with independent tests to detect overfitting. These motivate the design. They do not establish Agora's accuracy.

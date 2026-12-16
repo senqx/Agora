@@ -29,7 +29,7 @@ async function models(p){
  if(!Array.isArray(list))throw Error('Missing models list')
  return list.map(x=>x.id)
 }
-const runtime=['Brand.html','Workspace.html','TeamHub.html','TeamLab.html','Sizing.html','agora.cjs','Agora-Assignments.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-Checks.cjs','Agora-Plan.cjs','Agora-Plugins.cjs','Agora-Public.cjs','Agora-Smoke.cjs','Agora-Evidence.cjs','Agora-Investigation.cjs','Agora-BrowserReview.cjs','Agora-Workspace.cjs','Smoke.html','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
+const runtime=['Brand.html','Workspace.html','TeamHub.html','TeamLab.html','Sizing.html','agora.cjs','Agora-Assignments.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-Checks.cjs','Agora-Plan.cjs','Agora-Changes.cjs','Agora-Plugins.cjs','Agora-Public.cjs','Agora-Smoke.cjs','Agora-Evidence.cjs','Agora-Investigation.cjs','Agora-BrowserReview.cjs','Agora-Workspace.cjs','Smoke.html','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
 module.exports={runtime,resolve,load,auth,local,models,save}
 async function main([op,a,b,c,d]){
  if(Number(process.versions.node.split('.')[0])<24)throw Error('Agora requires Node.js 24 or newer.')
