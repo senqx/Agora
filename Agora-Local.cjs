@@ -851,9 +851,22 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
  let suiteHash,count,previousComponents,attempt,milestone,patchInfo
  function checkModules(html){
   changes.validateModules(html,modules)
+  if((html.match(/<script\b/gi)||[]).length!==(html.match(/<\/script>/gi)||[]).length)
+   throw Error('Unbalanced script tags. Preserve both page boundaries.')
   for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)){
    try{new vm.Script(script[1])}catch(e){throw Error('JavaScript syntax: '+e.message)}
   }
+ }
+ async function draftScore(html,gates,index){
+  let error
+  try{checkModules(html)}catch(e){error=e.message}
+  const results=error?[]:await verifyBuild(JSON.stringify(gates),html,signal)
+  if(!error&&results.length!==gates.length)blocked('Incomplete draft checks.')
+  const score=error?-1:results.filter(x=>x.passed===true).length
+  const reason=error||results.filter(x=>!x.passed).map(x=>x.name+' '+x.error).join(' · ')
+  event('Candidate checks','Draft '+index+' · '+(error||score+'/'+gates.length+' public checks passed')+
+   (!error&&reason?' · '+reason.slice(0,220):''),{actor:author.id,ticket:ticket.id,milestone,digest:checks.hash(html),draftOnly:true,results})
+  return {html,reason,score}
  }
  async function targeted(source){
   const [grant]=changes.reserve('index.html',source,[{owner:author.id}])
@@ -872,15 +885,25 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    const raw=extending
     ?await ask(author,'Add this feature only: '+purpose+'\nRead-only approved page:\n'+editable+'\nOnly supply code to add. '+reason,1100,false,undefined,false,0,{type:'Patch',extension:true,independentTest:true})
     :await ask(author,prompt+reason,2000,false,undefined,false,0,{type:'Patch',change:true,independentTest:true,format:changes.editFormat})
+   let edit
    try{
-    const edit=extending?changes.addScript(source,grant,author.id,raw):changes.apply(source,grant,author.id,raw)
+    edit=extending?changes.addScript(source,grant,author.id,raw):changes.apply(source,grant,author.id,raw)
     checkModules(edit.html)
-    patchInfo={file:grant.file,base:grant.base,owners:[author.id],hunks:edit.edits.map(e=>({start:e.start,end:e.end,owner:e.owner}))}
-    return edit.html
    }catch(err){
     reason='\nLast edit refused. '+err.message.slice(0,200)+(extending?' Return only the new statements.':' Copy a unique shorter snippet directly from the supplied original. Do not rewrite the document.')
     event('Invalid patch',reason.trim(),{actor:author.id,attempt,baseDigest:grant.base})
+    continue
    }
+   if(extending&&interfaces.gates?.update?.length){
+    const gates=[...(interfaces.gates.pilot||[]),...interfaces.gates.update]
+    const trial=await draftScore(edit.html,gates,attempt)
+    if(trial.reason&&attempt<3){
+     reason='Last addition failed. Check your event handling against the existing code. '+trial.reason.slice(0,450)
+     continue
+    }
+   }
+   patchInfo={file:grant.file,base:grant.base,owners:[author.id],hunks:edit.edits.map(e=>({start:e.start,end:e.end,owner:e.owner}))}
+   return edit.html
   }
   blocked('Could not safely apply a targeted change. Original revision preserved.')
  }
@@ -1026,9 +1049,21 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   if(html==null&&interfaces){
    const api=planning.entryPoints(modules).map(m=>m.signature+' returns '+m.returns).join('\n')
    const prompt='Current task: '+interfaces.pilot+'\nCheck your work against: '+(interfaces.gates?.pilot||[]).map(t=>t.name).join(', ')+'\nLayout and controls already present: '+interfaces.layout+'\nImplementation: '+interfaces.integration+'\nApproved global functions to CALL, not redefine:\n'+api+'\nDo the wiring and rendering only. No extra features. Use the helpers and preserve the supplied interface. The following actual HTML is read-only:\n'+layout.replace(/<style[\s\S]*?<\/style>/gi,'')
-   let code=await ask(author,prompt,2800,false,undefined,false,0,{type:'Implementation',independentTest:true,wiring:true})
-   code=code.trim().replace(/^\x60{3}(?:javascript|js)?\s*/i,'').replace(/\s*\x60{3}$/,'').replace(/^<script>/i,'').replace(/<\/script>$/i,'')
-   html=changes.embed(layout.replace(/<\/body>/i,()=>'<script>\n'+code+'\n</script>\n</body>'),modules)
+   // This search is confined to a new, uncommitted script. Published files
+   // and all subsequent corrections use the revision-bound patch path.
+   const gates=interfaces.gates?.pilot||[]
+   let best,notes=''
+   for(let i=1;i<=(gates.length?3:1);i++){
+    const reply=await ask(author,prompt+notes,2800,false,undefined,false,0,{type:'Implementation',independentTest:true,wiring:true})
+    const code=reply.trim().replace(/^\x60{3}(?:javascript|js)?\s*/i,'').replace(/\s*\x60{3}$/,'').replace(/^<script>/i,'').replace(/<\/script>$/i,'')
+    const candidate=changes.embed(layout.replace(/<\/body>/i,()=>'<script>\n'+code+'\n</script>\n</body>'),modules)
+    if(!gates.length){html=candidate;break}
+    const trial=await draftScore(candidate,gates,i)
+    if(!best||trial.score>best.score)best=trial
+    if(best.score===gates.length)break
+    notes='\nPrevious draft failed these checks. Reconsider the implementation while keeping every approved interface: '+trial.reason.slice(0,520)
+   }
+   if(best)html=best.html
   }
   if(html==null){
    const answer=staged
@@ -1157,7 +1192,11 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   }]):versioned?changeSet(ticket.description,summary,[{
    path:'workspace/index.html',base:last?'base-'+checks.hash(last).slice(0,12):null,before:last,after:html
   }]):describe(submitted,plan,summary)
-  const v=await vote(pilot?'Does version '+version+' meet the pilot criteria to begin the update?':'Does version '+version+' meet the acceptance criteria for handoff?',(session.auditGrid?plan:staged?goal+'\n'+html:spec+'\n'+html)+'\nApproved browser tests and results:\n'+evidence+'\nQA: '+review+'\nFindings: '+issues.join('; '),author,false,local,proposal)
+  const findings=criteria.filter(x=>x.passed!==true)
+  const reviewMaterial=interfaces&&findings.length
+   ?'Required browser checks on the exact submitted build. Any failed check prevents approval. If citing a failure, copy its exact case name into excerpt.\n'+evidence
+   :(session.auditGrid?plan:staged?goal+'\n'+html:spec+'\n'+html)+'\nApproved browser tests and results:\n'+evidence+'\nQA: '+review+'\nFindings: '+issues.join('; ')
+  const v=await vote(pilot?'Does version '+version+' meet the pilot criteria to begin the update?':'Does version '+version+' meet the acceptance criteria for handoff?',reviewMaterial,author,false,local,proposal)
   if(v.accepted&&!issues.length){
    if(versioned){
     checkGrant(pageGrant)

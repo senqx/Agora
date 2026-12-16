@@ -194,6 +194,7 @@ test('Pilot helper contracts reject duplicate scopes, classes and copied module 
  assert.throws(()=>changes.addScript(base,grant,2,'</script>'))
  assert.throws(()=>changes.addScript(update.html,grant,2,'increment(4)'),/Stale/)
  assert.throws(()=>changes.validateModules(html.replace('x+1','x+2'),modules),/Reserved/)
+ assert.throws(()=>changes.validateModules(html.replace('<script>increment(1)','increment(1)'),modules),/Call the supplied/)
  assert.throws(()=>changes.validateModules(html.replace('increment(1)','function increment(x){}'),modules),/redeclaring/)
 })
 test('Local Git keeps candidates off main and refuses a stale writer',t=>{
@@ -264,6 +265,7 @@ test('Data-only interface contracts separate layout, behavior and integration wi
  assert(c.events.some(e=>e.type==='File accepted'&&e.filename==='increment.js'))
  assert(c.events.some(e=>e.type==='Layout'&&e.actor!==1))
  assert.deepEqual(c.events.filter(e=>e.type==='Test results').map(e=>e.benchmark.map(b=>b.name)),[['Load'],['Load','Reset']])
+ assert.deepEqual(c.events.filter(e=>e.type==='Candidate checks').map(e=>e.results.length),[1,2])
  assert(c.events.some(e=>e.type==='Approved'&&e.version===2))
  assert(!c.messages.some(m=>m.includes('Return only a complete standalone')))
  const plan=require('./Agora-Plan.cjs')
