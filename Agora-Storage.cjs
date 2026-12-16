@@ -59,6 +59,19 @@ function publish(view){
   files['agents/'+agent+'/skills.json']=JSON.stringify(docs.flatMap((d,i)=>assigned(d,a,view.groups)?[{name:d.name,path:'../../shared/'+names[i]}]:[]),null,2)
  }
  const before=fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):{files:[]}
+ // Store profile snapshots alongside skills. Preserve operator-created and edited files.
+ const profiles={}
+ for(const a of [{id:0,brief:view.managerBrief||'Coordinate work and keep all ballots private. Do not vote.'},...view.people]){
+  if(!a.brief?.trim())continue
+  const agent='A'+String(a.id).padStart(2,'0'),key='agents/'+agent+'/init.md'
+  dir('library',team,'agents',agent)
+  const dest=safe('library',team,'agents',agent,'init.md')
+  const hash=s=>require('node:crypto').createHash('sha256').update(s).digest('hex')
+  const body=a.brief.trim()+'\n'
+  if(fs.existsSync(dest)&&hash(fs.readFileSync(dest,'utf8'))!==before.profiles?.[key])continue
+  files[key]=body
+  profiles[key]=hash(body)
+ }
  function write(file,body){
   if(fs.existsSync(file)&&fs.readFileSync(file,'utf8')===body)return
   const tmp=file+'.'+require('node:crypto').randomUUID()+'.tmp'
@@ -68,7 +81,7 @@ function publish(view){
  for(const key of before.files)if(!Object.hasOwn(files,key)&&/^(shared\/[\w-]+\.md|agents\/A\d+\/skills\.json)$/.test(key)){
   const old=safe('library',team,...key.split('/'));if(fs.existsSync(old))fs.unlinkSync(old)
  }
- write(index,JSON.stringify({revision:view.revision,files:Object.keys(files),documents:docs.map((d,i)=>({name:d.name,path:'shared/'+names[i],author:d.versions.at(-1).author}))},null,2))
+ write(index,JSON.stringify({revision:view.revision,files:Object.keys(files),profiles,documents:docs.map((d,i)=>({name:d.name,path:'shared/'+names[i],author:d.versions.at(-1).author}))},null,2))
 }
 module.exports={migrate,catalog,project,journal,artifact,dir,publish,assigned}
 

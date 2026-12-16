@@ -126,11 +126,38 @@ Stop an idle model with `node agora.cjs public stop qwen08`. Stop preserves bind
 
 **Agora accuracy** is the percentage of labeled cases where the final team decision is correct. Every case has equal weight. A complete decision requires all ballots and a strict majority. An incomplete decision stays in the denominator and earns zero credit. Report incomplete cases separately from wrong answers. When pooling runs, divide the sum of correct decisions by the sum of case counts. Repeated questions do not become independent observations.
 
-The first ballot stays private. Each NO triggers a private follow-up. For proposals without a registered executable check the voter must name the requirement and the specific failure. Agora retries an unusable explanation once. An explicit statement of uncertainty counts as approval. A missing response or unreadable ballot leaves the decision incomplete. Open Reviewed examples and expand Rejection feedback to inspect objections, including those from minority voters. This is a format and content screen. A model can still make a false claim. Check it against the proposal. Earlier test records may have no reasons.
+In individual mode the first ballot stays private. Each NO triggers a private follow-up. For proposals without a registered executable check the voter must name the requirement and the specific failure. Agora retries an unusable explanation once. An explicit statement of uncertainty counts as approval. A missing response or unreadable ballot leaves the decision incomplete. Open Reviewed examples and expand Rejection feedback to inspect objections, including those from minority voters. This is a format and content screen. A model can still make a false claim. Check it against the proposal. Earlier test records may have no reasons.
 
 The smoke CLI returns agoraAccuracy and results. Each voter has parallel arrays indexed by case. The initial array stores the first private choice, answers stores counted ballots, defaulted marks approvals due to uncertainty or unsupported objections, and reasons contains requirement, failure and attempt for each recorded rejection. Missing values are null. No other voter receives these data. Live projects ask for a supported objection and default explicit uncertainty to YES. They use their own ballot with an inline reason and send objections to the decision maker after voting closes.
 
-### Executable rejection evidence
+### Individual initialization
+
+Run `node agora.cjs team-new team.distributed.json --draft` with the service running. This example uses a nonvoting A00 and 21 voting seats. Each seat has its own scope under `profiles/A00/init.md` through `profiles/A21/init.md`. To customize the team, copy the definition and its profiles directory together and edit the files in that copy. A00's brief guides orchestration. Voter briefs describe different responsibilities such as input handling, threshold behavior and test coverage.
+
+The orchestratorInit field and each agent's initFile are relative to the team definition directory. Use UTF-8 files named init.md with 1–2500 characters. Agora imports a snapshot before creating the team. An initFile takes precedence over an inline brief. The original files are not watched. An existing team's responsibilities are still editable in Agora. Team creation uses the current provider bindings. Assign models through the normal team workflow or bind individual seats with the CLI.
+
+When the team library is published, Agora writes derived profiles alongside skills in `library/team-ID/agents/Axx/init.md`. These are inspection copies. Changing a library copy does not change model instructions. Agora checks the previous snapshot hash before updating its copy and preserves locally modified files. Use distinct, relevant tasks to differentiate agents. Different profiles cannot guarantee independent mistakes.
+
+### Distributed investigation and private voting
+
+Smoke suites where every proposal matches a registered executable check use distributed investigation by default. An unregistered or mixed suite uses the individual workflow below. To select a mode explicitly, run one of these commands with the ID of an initialized team. The distributed option fails if even one check is missing.
+
+```sh
+node agora.cjs smoke 1 run cases.json --distributed
+node agora.cjs smoke 1 run cases.json --individual
+node agora.cjs smoke 1
+```
+
+1. Agora uses a deterministic permutation of each case's typed domain. Every seat gets one scheduled input. Assignments repeat only once the domain is exhausted. The allocator sees the proposal and permitted inputs, with no expected label.
+2. Each model receives its own brief, team goal and proposal. It proposes a test input and gives a preliminary judgment. Invalid or duplicate inputs contribute no new coverage. The runner executes only the registered reference and candidate. A preliminary judgment never counts toward the final vote.
+3. For each proposal the service waits for all investigators. It deduplicates failing inputs, removes authorship and discards peer opinions. A voter cannot see another voter's choice, reason, identity as a discoverer or running total.
+4. The runner re-executes every shared failing input for every seat. A fresh, private model call receives one reproduced failure, or its own scheduled execution when no failure was found. It receives no chat history, peer prompt or prior ballot. Shared evidence does not force a vote. An unsupported NO or explicit uncertainty counts as approval. A missing final response or failed verification leaves the decision incomplete. A00 does not vote.
+5. Agora closes the vote with the normal strict majority after all required responses. The local operator can inspect reports. The shared evidence section shows typed inputs and observed outputs. Agents have no access to this report through their prompts. Protect local reports and provider logs if separate people administer the models.
+
+The smoke report includes per-case coverage, anonymous shared failures, preliminary and raw final choices, counted answers and default approvals. The progress total is two steps per voter per proposal. Inspect the error count and missing values before interpreting a result. The registered reference is a trusted dependency. A passing smoke suite measures the selected cases under that dependency. It cannot establish general reliability. Live project ticket votes continue using the project runner and its separate browser checks.
+
+
+### Individual executable rejection evidence
 
 The smoke runner matches the exact proposal text after trimming outer whitespace to a registered check. The bundled JavaScript review cases are in Agora-Evidence.cjs. Under Reviewed examples, look for Executable check. Other proposals use the written reason workflow. Live project reviews retain their project-specific tests and inline objections.
 

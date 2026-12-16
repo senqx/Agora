@@ -1,0 +1,140 @@
+{
+  "name": "Mosaic Lab",
+  "purpose": "Build and test small original browser games with a clear interface and observable rules.",
+  "colors": {
+    "Engineer": "#438bea",
+    "Tester": "#9866d9",
+    "Designer": "#dd629c",
+    "Reviewer": "#249580",
+    "Planner": "#b97730"
+  },
+  "agents": [
+    {
+      "role": "Engineer",
+      "initFile": "profiles/A01/init.md"
+    },
+    {
+      "role": "Engineer",
+      "initFile": "profiles/A02/init.md"
+    },
+    {
+      "role": "Engineer",
+      "initFile": "profiles/A03/init.md"
+    },
+    {
+      "role": "Engineer",
+      "initFile": "profiles/A04/init.md"
+    },
+    {
+      "role": "Engineer",
+      "initFile": "profiles/A05/init.md"
+    },
+    {
+      "role": "Engineer",
+      "initFile": "profiles/A06/init.md"
+    },
+    {
+      "role": "Engineer",
+      "initFile": "profiles/A07/init.md"
+    },
+    {
+      "role": "Tester",
+      "initFile": "profiles/A08/init.md"
+    },
+    {
+      "role": "Tester",
+      "initFile": "profiles/A09/init.md"
+    },
+    {
+      "role": "Tester",
+      "initFile": "profiles/A10/init.md"
+    },
+    {
+      "role": "Tester",
+      "initFile": "profiles/A11/init.md"
+    },
+    {
+      "role": "Tester",
+      "initFile": "profiles/A12/init.md"
+    },
+    {
+      "role": "Designer",
+      "initFile": "profiles/A13/init.md"
+    },
+    {
+      "role": "Designer",
+      "initFile": "profiles/A14/init.md"
+    },
+    {
+      "role": "Designer",
+      "initFile": "profiles/A15/init.md"
+    },
+    {
+      "role": "Reviewer",
+      "initFile": "profiles/A16/init.md"
+    },
+    {
+      "role": "Reviewer",
+      "initFile": "profiles/A17/init.md"
+    },
+    {
+      "role": "Reviewer",
+      "initFile": "profiles/A18/init.md"
+    },
+    {
+      "role": "Reviewer",
+      "initFile": "profiles/A19/init.md"
+    },
+    {
+      "role": "Reviewer",
+      "initFile": "profiles/A20/init.md"
+    },
+    {
+      "role": "Planner",
+      "initFile": "profiles/A21/init.md"
+    }
+  ],
+  "groups": [
+    {
+      "name": "Build",
+      "members": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "name": "Test",
+      "members": [
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    {
+      "name": "Design",
+      "members": [
+        13,
+        14,
+        15
+      ]
+    },
+    {
+      "name": "Review",
+      "members": [
+        16,
+        17,
+        18,
+        19,
+        20
+      ]
+    }
+  ],
+  "orchestratorInit": "profiles/A00/init.md"
+}

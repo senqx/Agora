@@ -124,7 +124,9 @@ function create({inspect,atomic,complete,dir=__dirname}){
   check(c.op==='run','Unknown smoke test action.')
   const cases=validate(c.cases)
   const fixtures=cases.map(row=>evidence.resolve(row.text))
-  const report={policy:'accept-unproven',executable:fixtures.map(Boolean),stamp:s.stamp,status:'running',started:new Date().toISOString(),cases,done:0,total:agents.length*cases.length}
+  const distributed=c.distributed??fixtures.every(Boolean)
+  check(!distributed||fixtures.every(Boolean),'Distributed review needs registered checks for every case.')
+  const report={policy:distributed?'shared-evidence':'accept-unproven',executable:fixtures.map(Boolean),stamp:s.stamp,status:'running',started:new Date().toISOString(),cases,done:0,total:agents.length*cases.length*(distributed?2:1)}
   const results=agents.map(({id,role,model,provider})=>({id,role,model,provider,answers:cases.map(()=>null),initial:cases.map(()=>null),defaulted:cases.map(()=>false),evidence:cases.map(()=>null),reasons:cases.map(()=>null)}))
   const queue=cases.flatMap((row,i)=>agents.map((a,k)=>({a,k,i,row})))
   atomic(file(id),report);active.set(id,report)
@@ -159,7 +161,8 @@ function create({inspect,atomic,complete,dir=__dirname}){
    }
   }
   const slots=Math.min(16,Math.max(1,Number(process.env.AGORA_MODEL_SLOTS)||2))
-  Promise.all(Array.from({length:slots},worker)).then(()=>{
+  const run=distributed?require('./Agora-Investigation.cjs').investigate({agents,cases,fixtures,report,results,slots,complete,goal:s.goal}):Promise.all(Array.from({length:slots},worker))
+  run.then(()=>{
    Object.assign(report,assess(cases,results))
    report.status=report.status==='stopping'?'cancelled':'complete'
    report.finished=new Date().toISOString()

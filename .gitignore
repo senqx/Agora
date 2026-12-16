@@ -21,4 +21,5 @@ node_modules/
 /projects/
 /library/
 !/team.example.json
+!/team.distributed.json
 /.agora-models/

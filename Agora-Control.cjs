@@ -586,7 +586,7 @@ function shared(t){
 function shelf(t){
  const engine=engines.get(t.id),mesh=engine?.channels()||t.mesh||newMesh()
  const people=teamPeople(t),roles=engine?engine.roleNames():t.roles.map(r=>r.name)
- return {id:t.id,name:t.name,status:t.status,people,roles,groups:mesh.groups,meshVersion:mesh.version,policy:engine?engine.policyRevision():t.version,...(t.library||{revision:0,docs:[]})}
+ return {id:t.id,name:t.name,status:t.status,managerBrief:t.managerBrief,people,roles,groups:mesh.groups,meshVersion:mesh.version,policy:engine?engine.policyRevision():t.version,...(t.library||{revision:0,docs:[]})}
 }
 for(const t of teams)if(t.status!=='deleted')storage.publish(shelf(t))
 function libraryCommand(t,c){
@@ -707,6 +707,7 @@ function teamCommand(c){
  }else if(c.action==='brief'){
   requireThat(goodText(c.purpose,1200)&&goodText(c.model,60)&&['chat','inbox'].includes(c.channel),'Describe the goal, choose a channel and enter a model label.');
   if(t.purpose!==c.purpose.trim()||t.model!==c.model.trim())t.members.forEach(a=>a.ready=false);
+  if(c.managerBrief!==undefined){requireThat(goodText(c.managerBrief,2500),'Invalid orchestrator profile.');t.managerBrief=c.managerBrief.trim()}
   t.purpose=c.purpose.trim();t.model=c.model.trim();t.channel=c.channel
  }else{
   requireThat(t.channel,'Initialize the orchestrator first.');

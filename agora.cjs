@@ -87,6 +87,10 @@ async function main([op,a,b,c,d]){
   if(!b)return out(state)
   const request={op:b,stamp:state.stamp}
   if(b==='assign'){request.provider=c;request.model=d}
+  if(b==='run'&&d){
+    if(!['--distributed','--individual'].includes(d))throw Error('Use --distributed or --individual.')
+    request.distributed=d==='--distributed'
+   }
   if(b==='run')request.cases=JSON.parse(fs.readFileSync(c,'utf8').replace(/^\uFEFF/,''))
   return out(await service(route,request))
  }
@@ -98,10 +102,23 @@ async function main([op,a,b,c,d]){
  }
  if(op==='team-new'){
   const spec=JSON.parse(fs.readFileSync(a,'utf8').replace(/^\uFEFF/,''))
-  if(!Array.isArray(spec.agents)||!spec.agents.length||spec.agents.length%2!==1||spec.agents.length>101||!spec.agents.every(x=>x.role&&x.brief))throw Error('Supply an odd roster with roles and briefs.')
+  if(!Array.isArray(spec.agents))throw Error('Supply an agent list.')
+  const init=file=>{
+    if(typeof file!=='string'||path.basename(file)!=='init.md')throw Error('Expected an init.md file.')
+    const base=fs.realpathSync(path.dirname(a))
+    const absolute=fs.realpathSync(path.resolve(base,file))
+    const rel=path.relative(base,absolute)
+    if(path.isAbsolute(rel)||rel.split(path.sep)[0]==='..'||path.basename(absolute)!=='init.md'||!fs.statSync(absolute).isFile()||fs.statSync(absolute).size>10004)throw Error('Keep profiles inside the team definition directory.')
+    const body=fs.readFileSync(absolute,'utf8').replace(/^\uFEFF/,'').trim()
+    if(!body||body.length>2500)throw Error('Use 1 to 2500 characters per init.md.')
+    return body
+   }
+  if(spec.orchestratorInit)spec.managerBrief=init(spec.orchestratorInit)
+  for(const member of spec.agents)if(member?.initFile)member.brief=init(member.initFile)
+  if(!spec.agents.length||spec.agents.length%2!==1||spec.agents.length>101||!spec.agents.every(x=>x.role&&x.brief))throw Error('Supply an odd roster with roles and briefs.')
   let t=await service('/setup',{action:'create',name:spec.name})
   const change=async(action,args={})=>t=await service('/setup',{action,id:t.id,version:t.version,...args})
-  await change('brief',{model:spec.model||'Local model',purpose:spec.purpose,channel:'chat'})
+  await change('brief',{model:spec.model||'Local model',purpose:spec.purpose,managerBrief:spec.managerBrief,channel:'chat'})
   await change('manual')
   const roles=[...new Set(spec.agents.map(x=>x.role))]
   for(const name of roles)await change('role',{index:-1,name,color:spec.colors?.[name]||'#4485ed'})
@@ -181,7 +198,7 @@ async function main([op,a,b,c,d]){
  if(op==='status'){
   const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.status,activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
  }
- console.log('public [start|stop ID] | team-new FILE.json [--draft] | smoke TEAM [suggest|run CASES.json|assign PROVIDER MODEL|stop] | launch TEAM [--reviewed] | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
+ console.log('public [start|stop ID] | team-new FILE.json [--draft] | smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop] | launch TEAM [--reviewed] | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
  console.log('node agora.cjs serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT | repair PROJECT "BUG REPORT" | status PROJECT | watch PROJECT | plugins TEAM [ID off|notify|chat] | check PROJECT [SESSION [VERSION]] | stop PROJECT')
 }
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message);process.exitCode=1})

@@ -4,6 +4,8 @@ Run a live 21-voter project on your own inference server. One extra identity, A0
 
 For a first local run, start the service with `node agora.cjs serve` and open Models. See [local model installation and team smoke testing](Agora-Operator-Guide.md#local-models-and-the-team-smoke-test) for the built-in catalog, optional review before launch and CLI workflow.
 
+For distinct agent scopes, see the [distributed team example](team.distributed.json) and the [initialization and evidence workflow](Agora-Operator-Guide.md#individual-initialization).
+
 ## 1. Install and verify
 
 Use a writable local folder and Node.js 24 on PATH. PowerShell, macOS Terminal and Linux shells use the same Node commands. No npm dependencies, hosted account, Git or administrator rights are required to use the ZIP. The model server, drivers, browser and weights are separate.
