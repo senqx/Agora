@@ -556,3 +556,25 @@ Every local development session publishes shared work under `projects/<project>/
 - Run `node agora.cjs run PROJECT_ID --distributed` for structured planning, tester-authored scenarios and independent browser executions. Chat starts with a managed orchestrator use this mode by default. An exploratory prototype may be prepared on a retry following a blocked session. It grants no approval. Tests must pass and the team must approve the build before the handoff.
 - The orchestrator posts the relative artifact folder and opening instructions in project chat after approval. Find README.md and the versioned HTML together in `projects/<project>/artifacts/<session>/`. Use `node agora.cjs check PROJECT_ID SESSION VERSION` to rerun the accepted suite. A stopped session does not produce an approved handoff.
 - Stop in Models unloads an Agora-managed server and disables automatic restart. The model files and assignments remain. Finish active sessions first. External services are managed by their owners.
+
+## Project views and agent handoffs
+
+A project card shows the assigned team or **Open · No team assigned**. The Team Hub diagram uses the live roster and role palette. The center is the orchestrator. Group leads fan out to members. The diagram summarizes internal group links and labels a fully connected team. It does not draw every possible intra-group edge. The Workspace remains the detailed view. The setup assistant recommends a roster and leaves groups empty until configured.
+
+In Workspace select **Project files** next to **Team library**. Expand folders and select an entry to preview it as plain text. The revision chooser follows related work by ticket, section, author and output type. The browser uses the project manifest, not a Git repository. Files outside recorded team history are marked accordingly. The operator can see additional local project source files. Agents can request only published revisions, not arbitrary files from this tree. The view excludes journals, archives, linked entries and hidden paths. Only supported text files up to 2 MB are shown outside the manifest.
+
+Waiting with no named dependency appears as **Waiting**. A named dependency appears as **Waiting for A3, A4**. Requests needing an operator show **Needs you**. A project notification appears briefly near the chat control. An unread dot stays until you open it. The browser remembers the last viewed notice per project.
+
+### Recovery
+
+Use `node agora.cjs run PROJECT_ID --distributed --resume` to request reuse of a compatible, previously approved scope. A fresh model call receives a small checkpoint with the last outcome and task IDs. Full history stays in the journal. A model hitting its generation cap still needs smaller assignments.
+
+The current recovery implementation verifies the preceding eligible session, objective, provider roster, routing, owner assignments, prior ballot majorities and approved drafts. Integration recovery currently requires the six-selector interface contract. It applies to interrupted component-based work. If the checkpoint is incompatible, planning starts again. Reused decisions are referenced by ID and new decisions receive fresh votes.
+
+### Experimental grid benchmark
+
+Use `node agora.cjs run PROJECT_ID --distributed --resume --audit-grid` only for the Orbit Merge benchmark. This mode is explicitly selected and is unsuitable for general software projects. It assumes a 4 by 4 collection, two initial entries, numeric scoring, four-direction input and a 2048 target. The acceptance probes use fixed examples and cannot prove correctness for every board.
+
+The model supplies labels, visual tokens, initial values, key mappings, direction choices and JavaScript functions. Agora supplies interface schemas, CSS layout, the input adapter, line traversal, module composition and independent probes. It can reopen an earlier approved delivery for audit. A rejected candidate cannot override the approved test suite. Invariant checks compare measurements before and after an action. An independent browser run probes mapping, line operations, spawning, terminal behavior, initialization and input response. Replacements receive failing examples instead of the prior author's draft. The retry budget is bounded. Incomplete sections are diagnostic evidence, not releases.
+
+The template and additional checks make this a guided benchmark. Never infer model accuracy from vote agreement. A passing team-authored suite and a majority can both be wrong. Inspect the latest session before opening an older approved download.

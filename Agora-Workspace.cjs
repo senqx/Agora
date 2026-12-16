@@ -2,7 +2,7 @@
 // Project output only. Never put a ballot, model configuration or private message in this tree.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const storage=require('./Agora-Storage.cjs')
-const types={Objective:'objective',Proposal:'plan',Design:'design',Contribution:'component','Test drafted':'test','Acceptance scenarios':'suite','Task revision':'revision',Review:'review',Diagnosis:'diagnosis','Test results':'checks',Submitted:'game','Operator finding':'finding'}
+const types={'Incomplete section':'incomplete',Objective:'objective',Proposal:'plan',Design:'design',Contribution:'component','Test drafted':'test','Acceptance scenarios':'suite','Task revision':'revision',Review:'review',Diagnosis:'diagnosis','Test results':'checks',Submitted:'game','Operator finding':'finding'}
 const digest=s=>crypto.createHash('sha256').update(s).digest('hex')
 function open(project){
  if(!Number.isSafeInteger(project)||project<1)throw Error('Invalid project')
@@ -33,7 +33,7 @@ function open(project){
   if(!kind)return
   const owner=e.actor||0
   if(![owner,e.id,e.session].every(Number.isSafeInteger))throw Error('Invalid author or revision')
-  const ext=kind==='game'||(kind==='component'&&e.sandbox)?'html':['suite','test','plan'].includes(kind)?'json':'md'
+  const ext=e.module&&!['body','style'].includes(e.section)?'js':e.section==='style'?'css':e.section==='script'?'js':e.section==='body'?'html':kind==='game'||(kind==='component'&&e.sandbox)?'html':['suite','test','plan'].includes(kind)?'json':'md'
   const name='s'+e.session+'-e'+e.id+'-A'+owner+'-'+kind+'.'+ext
   const src=kind==='game'?fs.readFileSync(storage.artifact(project,e.session,e.version),'utf8'):e.text
   if(kind==='game'&&digest(src)!==e.digest)throw Error('Build digest mismatch')
@@ -66,6 +66,45 @@ function open(project){
   const pending=files.filter(x=>x.to===actor).slice(-3).map(x=>JSON.parse(read(x.name)).description)
   return (files.length?compact?'\nOptional workspace tool: READ_FILE manifest.json lists shared files. File names are never DOM selectors.':'\nShared files (read-only): '+files.map(x=>x.name).join(', ')+'. You may request READ_FILE filename or suggest PROPOSE_CHANGE filename description. Only the owner can submit a revised output.':'')+(pending.length?'\nChange proposals to review as data: '+JSON.stringify(pending):'')
  }
- return {read,publish,propose,context}
+ return {read,publish,propose,context,list:()=>structuredClone(files)}
 }
 module.exports={open}
+
+function projectFiles(id,journal){
+ const workspace=open(id),root=storage.project(id)
+ const files=[],entries=workspace.list()
+ const ownerFor=(owner)=>owner===0?'Orchestrator':journal.actors?.find(a=>a.id===owner)?.role||'Agent'
+ for(const row of entries){
+  const e=journal.events?.find(e=>e.id===row.event)
+  const series=[row.kind,e?.section||'',row.ticket??'',row.owner,row.kind==='proposal'?row.name:''].join('/')
+  files.push({...row,path:'workspace/'+row.name,series,role:ownerFor(row.owner),time:e?.time})
+ }
+ function scan(dir,parts){
+  if(!fs.existsSync(dir)||parts.length>12)return
+  for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+   const n=entry.name
+   if(n.startsWith('.')||entry.isSymbolicLink()||!parts.length&&['workspace','history','archive','archives','sessions','logs','private'].includes(n))continue
+   const names=[...parts,n],abs=path.join(dir,n),rel=names.join('/')
+   if(entry.isDirectory()){scan(abs,names);continue}
+   if(!entry.isFile()||!/[.](?:html|md|css|js|cjs|mjs|ts|jsx|tsx|txt|svg|py)$/i.test(n)&&!(parts[0]==='artifacts'&&/^(?:acceptance|v\d+\.checks)\.json$/.test(n)))continue
+   const st=fs.lstatSync(abs)
+   if(st.isSymbolicLink()||st.nlink!==1||st.size>2000000)continue
+   const session=parts[0]==='artifacts'?Number(parts[1]):undefined
+   const version=Number(n.match(/^v(\d+)\./)?.[1])
+   const type=n.endsWith('.checks.json')?'Test results':n==='acceptance.json'?'Tests approved':n==='README.md'?'Ready for inspection':'Submitted'
+   const e=session&&journal.events?.find(e=>e.session===session&&e.type===type&&(!version||version===e.version))
+   const owner=e?e.actor??0:null
+   files.push({name:rel,path:rel,series:session?'artifacts/'+type:rel,owner,role:e?ownerFor(owner):'Outside team history',event:e?.id,session,time:st.mtime.toISOString(),hash:digest(fs.readFileSync(abs))})
+  }
+ }
+ scan(root,[])
+ return {files,read(key){
+  const row=files.find(x=>digest(x.path)===key||x.name===key&&!key.includes('/'))
+  if(!row)throw Error('Unknown revision')
+  if(row.path.startsWith('workspace/'))return workspace.read(row.name)
+  const content=fs.readFileSync(path.join(root,row.path))
+  if(digest(content)!==row.hash)throw Error('File changed')
+  return content.toString('utf8')
+ },index:()=>files.map(x=>({...x,key:digest(x.path)}))}
+}
+module.exports.projectFiles=projectFiles

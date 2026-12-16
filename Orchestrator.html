@@ -5,8 +5,8 @@
 #oDock button{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;border:0;padding:0;border-radius:50%;background:transparent;color:var(--mut);font-size:20px}
 #oDock button:hover{background:var(--base);color:var(--ink)}
 #oDock #oLaunch{width:54px;height:54px;border:1px solid #e4a54380;background:var(--card);box-shadow:0 4px 18px #16213226;transition:transform .16s}
-#oAlert{position:absolute;right:62px;bottom:10px;white-space:nowrap;box-shadow:0 3px 12px #0001}
-#oDock #oAlert{height:34px;width:auto;padding:0 12px;border-radius:12px;border:1px solid var(--edge);background:var(--card);color:var(--ink);font:600 13px system-ui}
+#oAlert{position:absolute;right:64px;bottom:0;box-shadow:0 6px 22px #0002;text-align:left;max-width:min(260px,calc(100vw - 108px));white-space:pre-line;overflow-wrap:anywhere}#oDock #oAlert:before{content:"Orchestrator";font-size:11px;color:var(--mut);justify-self:start;margin-bottom:3px}#oLaunch.unread:after{content:"";position:absolute;right:1px;top:1px;width:10px;height:10px;background:#e8a439;border-radius:100%;border:2px solid var(--card)}#oLaunch{position:relative}
+#oDock #oAlert{height:auto;width:max-content;padding:10px 14px;border-radius:12px;border:1px solid var(--edge);background:var(--card);color:var(--ink);font:600 13px system-ui}
 #oDock #oLaunch:hover{transform:translateY(-2px)}
 #oChat{display:flex;flex-direction:column;width:346px;max-width:100%;height:min(456px,68dvh);min-height:0;overflow:hidden;border:1px solid var(--edge);border-radius:20px;background:var(--card);box-shadow:0 12px 44px #10172324;font:14px/1.45 system-ui}
 #oHead,#oForm,#oFileName{display:flex;align-items:center;gap:8px;padding:12px 14px}
@@ -52,18 +52,20 @@
  const el=id=>document.getElementById('o'+id),dock=el('Dock'),feed=el('Feed'),input=el('Text'),note=el('Note'),file=el('File')
  document.getElementById('stageShell').append(dock)
  const url='/orchestrator/'+spaceId+'/'+selectedProject
- let busy=false,notice=null,seen=''
+ let busy=false,notice=null,seen='',timer
+ const readKey='agora:notice:'+spaceId+':'
  function displayNotice(){
   document.getElementById('oUpdate')?.remove()
   const alert=el('Alert')
-  alert.hidden=true
+  alert.hidden=true;clearTimeout(timer);el('Launch').classList.remove('unread')
   if(!notice)return
   if(el('Chat').hidden){
-   alert.textContent=notice.label
+   try{seen=localStorage.getItem(readKey+notice.project)||seen}catch{}
    alert.hidden=seen===notice.key
+   if(!alert.hidden){alert.textContent=notice.label;el('Launch').classList.add('unread');timer=setTimeout(()=>alert.hidden=true,8500)}
    return
   }
-  seen=notice.key
+  seen=notice.key;try{localStorage.setItem(readKey+notice.project,seen)}catch{}
   const d=line(notice.text,'offer')
   d.id='oUpdate'
   if(notice.question){
@@ -83,12 +85,12 @@
   const last=r.events?.at(-1),q=r.running&&r.questions?.[0]
   const approved=!r.running&&last?.type==='Ready for inspection'&&r.events.findLast(e=>e.type==='Approved'&&e.session===last.session)
   const stopped=!r.running&&['Stopped','Blocked','Interrupted'].includes(last?.type)
-  const key=[id,q?.id||last?.id].join('-')
+  const key=[id,last?.session,q?.id||last?.id,q?'question':last?.type].join('-')
   if(!q&&!approved&&!stopped){notice=null;displayNotice();return}
   if(notice?.key===key)return
   const prefix=(name||'Project '+id)+' · '
-  notice={key,question:q?.id,download:!!approved,
-   label:q?'Input needed':approved?'Ready for review':'Needs attention',
+  notice={key,project:id,question:q?.id,download:!!approved,
+   label:prefix+(q?'Input needed':approved?'Ready for review':last.type==='Blocked'?'Review blocked':last.type),
    text:prefix+(q?q.text:approved?'The team approved version '+approved.version+'. It’s ready for your inspection.':'Work stopped. '+last.text),
    href:approved?'/artifact/'+id+'/'+approved.session+'/'+approved.version:'/team/'+spaceId+'/?project='+id+'#tasks'}
   displayNotice()

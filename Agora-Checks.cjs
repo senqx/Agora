@@ -12,13 +12,15 @@ function parse(source){
  const str=x=>typeof x==='string'&&x.length<=180
  for(const c of suite){
   check(c&&str(c.name)&&c.name.trim()&&Array.isArray(c.steps)&&c.steps.length&&c.steps.length<=40,'Each case needs a name and 1 to 40 steps.')
-  let pending=true
+  let pending=true,remembered
   for(const row of c.steps){
    check(Array.isArray(row),'Use arrays for test steps.')
    const [op,sel,v,w]=row
    check(str(sel)&&sel.trim()&&!/[{}]/.test(sel),'Supply a CSS selector.')
-   check(op==='click'&&row.length===2||['input','text'].includes(op)&&row.length===3&&str(v)||op==='count'&&row.length===3&&Number.isInteger(v)&&v>=0||op==='attr'&&row.length===4&&str(v)&&str(w),'Invalid step. Use click, input, text, count, or attr.')
-   pending=op==='click'||op==='input'
+   if(op==='remember')remembered=JSON.stringify([sel,v])
+   if(op==='unchanged')check(remembered===JSON.stringify([sel,v]),'Missing baseline')
+   check(['remember','unchanged'].includes(op)&&row.length===3&&['count','text'].includes(v)||op==='click'&&row.length===2||['input','text'].includes(op)&&row.length===3&&str(v)||op==='count'&&row.length===3&&Number.isInteger(v)&&v>=0||op==='attr'&&row.length===4&&str(v)&&str(w),'Invalid step. Use click, input, text, count, or attr.')
+   pending=op==='remember'||op==='click'||op==='input'
   }
   check(!pending,'End every test with an assertion.')
  }
@@ -33,12 +35,13 @@ function harness(index,key,steps){
  const send=parent.postMessage.bind(parent),listen=addEventListener.bind(window)
  document.currentScript.remove()
  listen('load',async()=>{
-  let at=0
+  let at=0,baseline
   try{
    for(const [op,selector,v,w] of steps){
     at++
     const nodes=document.querySelectorAll(selector),el=nodes[0]
     if(op!=='count'&&!el)throw Error('Missing '+selector)
+    if(op==='remember'||op==='unchanged'){const current=v==='count'?nodes.length:el.textContent.trim();if(op==='remember')baseline=current;else if(baseline!==current)throw Error(selector+' changed from '+baseline+' to '+current);continue}
     if(op==='click'){el.click();continue}
     if(op==='input'){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));continue}
     const got=op==='count'?nodes.length:op==='text'?el.textContent.trim():el.getAttribute(v)
