@@ -63,7 +63,7 @@ async function main([op,a,b,c,d]){
  }
  if(op==='bind'){
   if(!cfg.providers.some(p=>p.name===a)||!b||b.length>140)throw Error('Register a provider and specify its model ID.')
-  const team=c||'*',target=d||'*';if((team!=='*'&&!/^[1-9]\d*$/.test(team))||target.length>80||team==='*'&&target!=='*')throw Error('Choose a team ID for role or individual bindings.')
+  const team=c||'*',target=d||'*';if((team!=='*'&&!/^(0|[1-9]\d*)$/.test(team))||target.length>80||team==='*'&&target!=='*')throw Error('Choose a team ID for role or individual bindings.')
   cfg.bindings=cfg.bindings.filter(x=>x.team!==team||x.target!==target).concat({team,target,provider:a,model:b})
   save(cfg);return console.log('Saved',team,target,a,b)
  }
@@ -143,6 +143,7 @@ async function main([op,a,b,c,d]){
   if(!p)throw Error('Unknown project')
   return out(await service('/projects',{action:op==='delete-project'?'delete':op,id:p.id,revision:p.revision,confirm:b}))
  }
+ if(op==='chain')return out(await service('/chain/'+Number(a)))
  if(op==='history')return out(await service('/history/'+Number(a)+(b?'/'+b:'')))
  if(op==='answer')return out(await service('/local',{op:'input',project:+a,request:+b,text:c}))
  if(op==='chat'||op==='apply'||op==='reject'){
@@ -198,7 +199,7 @@ async function main([op,a,b,c,d]){
  if(op==='status'){
   const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.status,activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
  }
- console.log('public [start|stop ID] | team-new FILE.json [--draft] | smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop] | launch TEAM [--reviewed] | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
+ console.log('public [start|stop ID] | team-new FILE.json [--draft] | smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop] | launch TEAM [--reviewed] | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | chain PROJECT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
  console.log('node agora.cjs serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT [--distributed [--resume] [--audit-grid]] | repair PROJECT "BUG REPORT" | status PROJECT | watch PROJECT | plugins TEAM [ID off|notify|chat] | check PROJECT [SESSION [VERSION]] | stop PROJECT')
 }
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message);process.exitCode=1})

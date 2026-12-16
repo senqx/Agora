@@ -47,7 +47,7 @@ function assigned(doc,a,groups){
 }
 // Derived local Markdown and assignment manifests. Only remove files listed in our previous manifest.
 function publish(view){
- const team='team-'+number(view.id),files={}
+ const team='team-'+(view.id===0?'0':number(view.id)),files={}
  dir('library',team,'shared')
  const index=safe('library',team,'manifest.json')
  const docs=(view.docs||[]).filter(d=>!d.archived&&d.versions.length)
@@ -96,7 +96,10 @@ function snapshot(p,r,kind){
   const byAgent=r.events.filter(e=>e.actor===a.id)
   return {id:a.id,role:a.role,estimatedAccuracy:require('./Agora-Activity.cjs').voteScore(r.events,a.id),ballots:byAgent.filter(e=>e.type==='Ballot').length,submissions:byAgent.filter(e=>e.type==='Submitted').length,reviews:byAgent.filter(e=>e.type==='Review').length,approvedTasks:r.tickets.filter(t=>t.owner===a.id&&t.done).length}
  })
- const payload=JSON.stringify({schema:1,created:new Date().toISOString(),project:p,journal:r,performance})
+ const created=new Date().toISOString()
+ const chain=structuredClone(ledger(p,r))
+ if(kind!=='session')appendBlock(chain,{type:kind==='finish'?'Finished':'Archived',time:created,revision:p.revision,project:p.id})
+ const payload=JSON.stringify({schema:2,created,project:p,journal:r,performance,chain})
  fs.writeFileSync(tmp,zlib.gzipSync(payload),{flag:'wx',flush:true})
  try{fs.copyFileSync(tmp,dest,fs.constants.COPYFILE_EXCL)}finally{fs.unlinkSync(tmp)}
 }
@@ -105,8 +108,66 @@ function history(id,key){
  const keys=fs.existsSync(folder)?fs.readdirSync(folder).filter(name=>/^(session|finish|archive)-\d+\.json\.gz$/.test(name)).map(name=>name.slice(0,-8)):[]
  if(!key)return keys
  if(!keys.includes(key))throw Error('Unknown checkpoint')
- return JSON.parse(zlib.gunzipSync(fs.readFileSync(safe('projects',number(id),'history',key+'.json.gz'))))
+ const data=JSON.parse(zlib.gunzipSync(fs.readFileSync(safe('projects',number(id),'history',key+'.json.gz'))))
+ if(data.schema===1){data.chain=ledger(data.project,data.journal);data.reconstructed=true}
+ if(data.schema===2){
+  verify(data.chain)
+  const journalHead=ledger(data.project,data.journal).head
+  if(data.chain.blocks[data.journal?data.journal.chain.blocks.length-1:0].hash!==journalHead)throw Error('Archive and journal disagree')
+ }
+ return data
 }
 Object.assign(module.exports,{snapshot,history})
 
 module.exports.suite=(id,session)=>safe('projects',number(id),'artifacts',number(session),'acceptance.json')
+
+
+// Operator history only. Model prompts never consume the ledger or archive.
+const sha=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex')
+function appendBlock(chain,details){
+ const block={index:chain.blocks.length,previous:chain.head,details}
+ const hash=sha(block)
+ chain.blocks.push({...block,hash});chain.head=hash
+}
+function verify(chain,expected){
+ if(chain?.schema!==1||!Array.isArray(chain.blocks)||!chain.blocks.length)throw Error('Invalid activity chain')
+ let previous=null
+ for(const [index,b] of chain.blocks.entries()){
+  if(b.index!==index||b.previous!==previous||sha({index,previous,details:b.details})!==b.hash)throw Error('Invalid activity block '+index)
+  previous=b.hash
+ }
+ if(chain.head!==previous||expected&&expected!==previous)throw Error('Activity head mismatch')
+ return previous
+}
+function milestone(e){
+ const titles={Voting:'Proposed',Decision:e.yes?'Accepted':'Rejected',Assigned:'Assigned','Task completed':'Task completed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Implementation submitted',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection','Waiting for input':'Input requested','Input received':'Input received','Operator finding':'Issue reported'}
+ const type=titles[e.type]
+ if(!type)return null
+ const text=e.type==='Submitted'?'Version '+e.version+' submitted for review':e.type==='Test results'&&Array.isArray(e.results)?e.results.filter(x=>x.passed).length+' of '+e.results.length+' checks passed':e.type==='Tests approved'?e.text.split(' · ')[0]:e.question||e.text||type
+ const detail={type,event:e.id,time:e.time,session:e.session,agent:e.maker??e.actor??0,ticket:e.ticket,assignedTo:e.to,version:e.version,summary:text.slice(0,400)}
+ if(e.type==='Voting'&&e.proposal?.summary){
+  const summary=e.proposal.summary.trim()
+  if(!/[{}<>]|^\x60\x60\x60/.test(summary))detail.purpose=summary.split('\n')[0].slice(0,220)
+ }
+ if(e.type==='Decision'){detail.proposalEvent=e.decision;detail.outcome=e.text}
+ return detail
+}
+function ledger(p,r,validate=true){
+ const events=r?.events||[],saved=r?.chain
+ if(saved&&validate)verify(saved)
+ const chain=!validate&&saved?saved:{schema:1,algorithm:'SHA-256',head:null,blocks:[]}
+ if(!chain.blocks.length){
+  const old=saved?.blocks[0].details
+  if(old&&old.project!==p.id)throw Error('Wrong project')
+  appendBlock(chain,old||{type:'Instructions',agent:0,project:p.id,team:p.team,name:p.name,brief:p.brief,criteria:p.criteria,time:p.history?.[0]?.time||events[0]?.time||null})
+ }
+ const start=chain.blocks.at(-1).details.event||0
+ for(let i=start;i<events.length;i++){
+  const detail=milestone(events[i])
+  if(detail)appendBlock(chain,detail)
+ }
+ if(saved&&validate&&saved.head!==chain.head)throw Error('Activity and journal disagree')
+ if(r)r.chain=chain
+ return chain
+}
+Object.assign(module.exports,{ledger,verify,milestone})

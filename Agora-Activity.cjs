@@ -48,9 +48,11 @@ function inputQueue(signal,emit,r){
  r.questions=[]
  function ask(actor,text){
   signal.throwIfAborted()
-  const question={actor,text,id:r.events.length+1}
+  const parts=text.split(/\s*\|\s*/).map(x=>x.trim())
+  const options=parts.length>1&&parts[0]?Array.from(new Set(parts.slice(1).filter(x=>x&&!/^other$/i.test(x)))):[]
+  const question={actor,text:options.length?parts[0]:text,options,id:r.events.length+1}
   r.questions.push(question)
-  emit('Waiting for input',text,{actor,request:question.id})
+  emit('Waiting for input',question.text,{actor,request:question.id,options})
   return new Promise((resolve,reject)=>{
    const abort=()=>{pending.delete(question.id);r.questions=r.questions.filter(x=>x.id!==question.id);reject(signal.reason)}
    signal.addEventListener('abort',abort,{once:true})

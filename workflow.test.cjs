@@ -31,7 +31,7 @@ test('workspace shares revisions, protects ballots and routes proposals without 
  tree.publish({id:10,session:1,actor:4,type:'Ballot',text:'private'})
  const file='s1-e7-A2-design.md'
  assert.equal(tree.read(file),e.text)
- assert.deepEqual(JSON.parse(tree.read('manifest.json')),[file])
+ assert.deepEqual(JSON.parse(tree.read('manifest.json')).map(x=>x.name),[file])
  assert.throws(()=>tree.read('../journal.json'))
  assert.throws(()=>tree.read('s1-e10-A4-ballot.md'))
  assert.throws(()=>tree.publish({...e,text:'Changed'}))
@@ -129,4 +129,61 @@ test('grid checks never grant a handoff on a partial pass',async()=>{
 test('section extraction prevents nested page scripts in the markup section',()=>{
  assert.equal(browser.extractSection('<html><body><main>Title</main><script>ignored()</script></body></html>','body'),'<main>Title</main>')
  assert.equal(browser.extractSection('<html><head><style>body{}</style></head></html>','body'),'')
+})
+test('implementation routing keeps every private ballot and review on the original model',()=>{
+ const route=require('./Agora-Local.cjs').selectRuntime
+ const session={implementation:{model:'coder'},assignments:[{actor:1,model:'small'}]}
+ for(const type of ['Implementation','Contribution','Acceptance scenarios']){
+  assert.equal(route(session,1,false,type).model,'coder')
+  assert.equal(route(session,1,true,type).model,'small')
+ }
+ for(const type of ['Proposal','Design','Review',undefined])assert.equal(route(session,1,false,type).model,'small')
+ delete session.implementation
+ assert.equal(route(session,1,false,'Implementation').model,'small')
+})
+
+test('proposals compare real revisions and distinguish planning from source',()=>{
+ const {changeSet,codeSubmission}=require('./Agora-Local.cjs')
+ assert.equal(codeSubmission('This implements everything in the plan.'),false)
+ assert.equal(codeSubmission('function useful(){return true}'),true)
+ const [f]=changeSet('Correct output','Check changed line',[{path:'new',base:'old',before:'one\ntwo\nthree',after:'one\nsecond\nthree'}]).files
+ assert.equal(f.status,'Modified')
+ assert.match(f.diff,/-two\n\+second/)
+ assert.equal(f.added,1)
+ assert.equal(f.removed,1)
+ assert.throws(()=>changeSet('','missing'))
+ assert.deepEqual(changeSet('Open ticket','Plan').files,[])
+})
+
+test('history binds instructions, proposals and ordered activity to a verifiable head',()=>{
+ const {ledger,verify}=require('./Agora-Storage.cjs')
+ const p={id:4,name:'Sample',brief:'Build',team:2}
+ const r={events:[{id:1,type:'Voting',proposal:{summary:'Design'}}]}
+ const chain=ledger(p,r)
+ const head=chain.head
+ assert.equal(chain.blocks[0].details.brief,p.brief)
+ assert.equal(verify(JSON.parse(JSON.stringify(chain))),head)
+ r.events.push({id:2,type:'Ballot',reason:'private'},{id:3,type:'Decision',yes:true})
+ ledger(p,r,false)
+ assert.equal(chain.blocks[2].previous,head)
+ assert.equal(chain.blocks.length,3)
+ assert.ok(!JSON.stringify(chain).includes('private'))
+ assert.throws(()=>verify(chain,head))
+ const changed=structuredClone(r)
+ changed.events[0].proposal.summary='Other'
+ assert.throws(()=>ledger(p,changed))
+ chain.blocks.splice(1,1)
+ assert.throws(()=>verify(chain))
+})
+
+test('mid-project clarification accepts variable suggestions and custom answers',async()=>{
+ const r={events:[]}
+ const q=require('./Agora-Activity.cjs').inputQueue(new AbortController().signal,()=>{},r)
+ for(const options of [[],['A','B'],['A','B','C'],['A','B','C','D']]){
+  const pending=q.ask(3,['Which layout?',...options].join(' | '))
+  assert.deepEqual(r.questions[0].options,options)
+  q.answer(r.questions[0].id,'My preference')
+  assert.equal(await pending,'My preference')
+  assert.equal(r.questions.length,0)
+ }
 })

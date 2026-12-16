@@ -21,7 +21,7 @@ function open(project){
   fs.renameSync(temp,index)
  }
  function read(name){
-  if(name==='manifest.json')return JSON.stringify(files.map(x=>x.name))
+  if(name==='manifest.json')return JSON.stringify(files.map(({name,kind,owner,ticket})=>({name,kind,owner,ticket})))
   const row=files.find(entry=>entry.name===name)
   if(!row)throw Error('File is not published')
   const text=fs.readFileSync(safe(name),'utf8')
