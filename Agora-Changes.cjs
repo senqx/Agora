@@ -54,6 +54,14 @@ function apply(source,grant,actor,raw,file='index.html'){
  check(result!==source,'Unchanged patch')
  return {html:result,edits:spans.map(({start,end,before,after})=>({start,end,before,after,owner:actor}))}
 }
+function addScript(source,grant,actor,answer){
+ const code=answer.trim().replace(/^\x60{3}(?:javascript|js)?\s*/i,'').replace(/\s*\x60{3}$/,'')
+ check(code&&!/<\/?(?:script|html|body)\b/i.test(code),'Only JavaScript statements may be appended.')
+ const before=source.match(/<\/body>/i)?.[0]
+ check(before,'Missing script insertion point.')
+ const after='<script>\n'+code+'\n</script>\n'+before
+ return apply(source,grant,actor,JSON.stringify({edits:[{before,after}]}))
+}
 function bounded(source,changes){
  const lines=source.split('\n')
  let total=0
@@ -139,4 +147,4 @@ function repository(project,session){
  }
  return {commit}
 }
-module.exports={reserve,permits,editFormat,apply,bounded,block,region,embed,validateModules,repository}
+module.exports={reserve,permits,editFormat,apply,addScript,bounded,block,region,embed,validateModules,repository}

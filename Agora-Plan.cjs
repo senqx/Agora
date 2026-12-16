@@ -94,7 +94,16 @@ function interfaces(raw,actors){
   t.after=raw.tasks[i].after||[]
   t.imports=t.after.map(n=>tasks[n-1].fn)
  }
- return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks}
+ const gates={}
+ for(const phase of ['pilot','update']){
+  const tests=raw.gates?.[phase]
+  if(tests!==undefined){
+   if(JSON.stringify(tests).length>6000)throw Error('Shorten the browser contract.')
+   gates[phase]=require('./Agora-Checks.cjs').parse(JSON.stringify(tests))
+  }
+ }
+ if((gates.pilot?.length||0)+(gates.update?.length||0)>8)throw Error('Use at most eight public browser checks across both stages.')
+ return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks,gates,appendScript:raw.appendScript===true}
 }
 module.exports.interfaces=interfaces
 async function schedule(manager,goal,prompt,ask){

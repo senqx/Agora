@@ -1,9 +1,10 @@
 {
   "pilot": "Build the keyboard-only version of Orbit Merge, a sliding moon puzzle. Use the three installed functions for movement, vacancies and win/loss. Provide start, score, restart and light/dark mode. No touch code yet.",
-  "update": "Add horizontal and vertical swipes over #sky using touchstart and touchend. Map a single gesture to the existing keyboard movement routine. Preserve all working behavior and all test interfaces.",
-  "layout": "Title Orbit Merge. Original orbital night-sky puzzle. Responsive centered square #sky is a CSS grid with four equal columns and rows. Leave #sky completely empty. Use CSS for future .slot children, each is a circular numbered moon. Style empty .slot[data-value=\"0\"] too. No example tiles in the markup. Required elements are #points (just a number, initial 0), button#again (restart), button#theme, and inline #notice (initially empty). Use html[data-theme=\"light\"] and html[data-theme=\"dark\"]. Start light. No network fonts, imports, images, overlays or libraries.",
-  "integration": "Keep cells (16 numbers, row-major, empty 0) and score as shared state. Implement each operation once.\n- spawn picks ONE random index returned by openSlots(cells) and places a 2 there.\n- restart resets cells to 16 zeros, score to 0, calls spawn twice, then renders. Bind button #again and start the game immediately.\n- render replaces all #sky children with 16 div.slot elements. Set each data-value to the number including zero. Display its value as text unless zero. Set #points to numeric score. Set #notice text to outcome(cells) even when empty.\n- move(key) accepts only ArrowLeft, ArrowUp, ArrowRight or ArrowDown. Pass the unmodified key to shiftBoard(cells,key). If changed is false do nothing. Otherwise assign its returned cells, add its gain to score, spawn exactly once, render. Listen for document keydown.\n- window.loadFixture({cells,score}) must overwrite both state variables, then render with no spawn.\n- Start html data-theme light. #theme toggles it between dark and light.\nAll three external functions already exist. Do not implement them.",
-  "qa": "Use window.loadFixture with a JSON object holding cells (flat array of sixteen numbers) and score. Numeric score text is #points. #sky .slot has a data-value attribute, including 0 for empty. #notice is the terminal message. #again restarts, #theme toggles html data-theme. Swipe target #sky. Initial html data-theme is light. Score on a fresh board or after restart is 0. Test deterministic merges by loading a fixture with 16 cells before the action. A fixture restores exactly those cells without a spawn. Use only one action after setup and assert the score or theme.",
+  "appendScript": true,
+  "update": "Add four-way touch controls. Listen on #sky itself for touchstart and touchend. Store touchstart touches[0] coordinates in persistent variables. At touchend compare changedTouches[0] to the starting position, choose the dominant axis, and ignore taps. Reuse the existing movement handler with ArrowLeft, ArrowRight, ArrowUp or ArrowDown exactly once for each swipe. Prevent touch scrolling on the board.",
+  "layout": "Title Orbit Merge. Original orbital night-sky puzzle. Responsive centered square #sky is a CSS grid with four equal columns and rows. Leave #sky completely empty. Use CSS for future .slot children, each is a circular numbered moon with bold centered text and high contrast. Style empty .slot[data-value=\"0\"] too. No example tiles in the markup. Required elements are #points (just a number, initial 0), button#again (restart), button#theme, and inline #notice (initially empty). Use html[data-theme=\"light\"] and html[data-theme=\"dark\"]. Start light. No network fonts, imports, images, overlays or libraries.",
+  "integration": "Keep cells (16 numbers, row-major, empty 0) and score as shared state. Implement each operation once.\n- spawn picks ONE random index returned by openSlots(cells) and places a 2 there.\n- restart resets cells to 16 zeros, score to 0, calls spawn twice, then renders. Bind button #again and start the game immediately.\n- render replaces all #sky children with 16 div.slot elements. Set each data-value to the number including zero. Set slot.textContent to its actual number for every occupied moon. Set empty slots to blank text. Empty markup with just attributes makes the game invisible. Use createElement and appendChild. Set #points to numeric score. Set #notice text to outcome(cells) even when empty.\n- move(key) accepts only ArrowLeft, ArrowUp, ArrowRight or ArrowDown. Pass the unmodified key to shiftBoard(cells,key). If changed is false do nothing. Otherwise assign its returned cells, add its gain to score, spawn exactly once, render. Listen for document keydown.\n- window.loadFixture({cells,score}) must overwrite both state variables, then render with no spawn.\n- Start html data-theme light. #theme toggles it between dark and light.\nBoth the numeric data-value attribute AND the number as visible text are mandatory. All three external functions already exist. Do not implement them.",
+  "qa": "Use selector body for key and fixture. A fixture passes a JSON string with cells (flat array of sixteen numbers, 0 means empty) and score to window.loadFixture, which restores that exact state without spawning. Fresh load and #again start with score 0 and two moons. #points is numeric score. #sky .slot data-value includes 0. #theme toggles html data-theme from light to dark. A swipe targets #sky. For a deterministic merge use a fixture containing a single equal pair and then one real action, asserting #points as the sum of that pair. A key action takes the full name like ArrowLeft, swipe uses left. Do not combine unrelated actions.",
   "tasks": [
     {
       "owner": 2,
@@ -285,5 +286,130 @@
         ]
       ]
     }
-  ]
+  ],
+  "gates": {
+    "pilot": [
+      {
+        "name": "Two numbered moons on launch",
+        "steps": [
+          [
+            "count",
+            "#sky .slot",
+            16
+          ],
+          [
+            "count",
+            "#sky .slot:not(:empty)",
+            2
+          ],
+          [
+            "visible",
+            "#sky .slot:not(:empty)",
+            true
+          ]
+        ]
+      },
+      {
+        "name": "Show the merged number as visible text and add points",
+        "steps": [
+          [
+            "fixture",
+            "body",
+            "{\"cells\":[0,0,0,0,0,0,0,0,16,16,0,0,0,0,0,0],\"score\":4}"
+          ],
+          [
+            "key",
+            "body",
+            "ArrowLeft"
+          ],
+          [
+            "text",
+            "#sky .slot:nth-child(9)",
+            "32"
+          ],
+          [
+            "text",
+            "#points",
+            "36"
+          ]
+        ]
+      },
+      {
+        "name": "Restart resets score and shows two numbered moons",
+        "steps": [
+          [
+            "fixture",
+            "body",
+            "{\"cells\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0],\"score\":128}"
+          ],
+          [
+            "click",
+            "#again"
+          ],
+          [
+            "text",
+            "#points",
+            "0"
+          ],
+          [
+            "count",
+            "#sky .slot:not(:empty)",
+            2
+          ]
+        ]
+      }
+    ],
+    "update": [
+      {
+        "name": "Vertical swipe merges toward the bottom",
+        "steps": [
+          [
+            "fixture",
+            "body",
+            "{\"cells\":[0,0,0,4,0,0,0,0,0,0,0,4,0,0,0,0],\"score\":0}"
+          ],
+          [
+            "swipe",
+            "#sky",
+            "down"
+          ],
+          [
+            "text",
+            "#points",
+            "8"
+          ],
+          [
+            "text",
+            "#sky .slot:nth-child(16)",
+            "8"
+          ]
+        ]
+      },
+      {
+        "name": "Horizontal swipe merges toward the right",
+        "steps": [
+          [
+            "fixture",
+            "body",
+            "{\"cells\":[0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,8],\"score\":0}"
+          ],
+          [
+            "swipe",
+            "#sky",
+            "right"
+          ],
+          [
+            "text",
+            "#points",
+            "16"
+          ],
+          [
+            "text",
+            "#sky .slot:nth-child(16)",
+            "16"
+          ]
+        ]
+      }
+    ]
+  }
 }

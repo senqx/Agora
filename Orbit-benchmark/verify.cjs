@@ -30,6 +30,8 @@ function cases(){
  add('Theme round trip',theme('light'),['click','#theme'],theme('dark'),['click','#theme'],theme('light'))
  for(const [direction,dest] of [['left',4],['right',7],['up',1],['down',13]])
   add('Swipe '+direction,fixture({5:8}),['swipe','#sky',direction],cell(dest,8),occupied(2),score(0))
+ add('Numbered moon is visible',fixture({6:128}),key('Right'),['visible','#sky .slot:nth-child(8)',true],['text','#sky .slot:nth-child(8)','128'])
+ add('Winning number is printed',...win,['text','#sky .slot:nth-child(1)','2048'])
  return tests
 }
 async function verify(id,ver){

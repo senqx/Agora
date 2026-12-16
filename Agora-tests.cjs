@@ -90,6 +90,7 @@ async function contract(mode,project){
     if(cmd.startsWith('Implement exactly one pure function increment'))content='function increment(n) {return n+1}'
     if(input[0].content.includes('Create ONLY the static HTML'))content='<html><body><button>Go</button><output>Widget 1</output></body></html>'
     if(input[0].content.includes('Write ONLY classic JavaScript'))content='const answer=increment(1)'
+    if(input[0].content.includes('Add a single new behavior'))content='document.querySelector("button").onclick=()=>{}'
     if(cmd.includes('Split the brief into two'))content=JSON.stringify({pilot:'One click to increment.',initial:'0',action:'Click increment',expected:'1',update:'Add reset.'})
     if(cmd.includes('Return only a complete standalone')){
      content='<html>\n'+(mode==='stageDuplicate'||mode==='stageStartup'?'bad startup':'Widget 1')+'\n<script>increment(0)</script></html>'
@@ -131,6 +132,7 @@ async function contract(mode,project){
  if(staged)session.staged=true
  if(mode==='stageInterfaces')session.interfaces=require('./Agora-Plan.cjs').interfaces({
   pilot:'Add one',update:'Reset',layout:'Button and output',integration:'Increment the number',qa:'Verify increment',
+  appendScript:true,gates:{pilot:[{name:'Load',steps:[['text','output','0']]}],update:[{name:'Reset',steps:[['click','button'],['text','output','0']]}]},
   tasks:[{owner:4,title:'Increment',fn:'increment',args:['n'],result:'nextNumber',returns:'Number',work:'Add one',examples:[[[1],2],[[2],3]]}]
  },[actors[3]])
  if(assisted){session.distributed=true;session.implementation=session.assignments[1]}
@@ -185,6 +187,12 @@ test('Pilot helper contracts reject duplicate scopes, classes and copied module 
  const modules=[{...task,source:plan.componentSource(task,JSON.stringify({body:'return x+1'}))}]
  const html=changes.embed('<html><script>increment(1)</script></html>',modules)
  changes.validateModules(html,modules)
+ const base='<body>'+html+'</body>',[grant]=changes.reserve('index.html',base,[{owner:2}])
+ const update=changes.addScript(base,grant,2,'increment(3)')
+ assert.equal(update.html.replace('<script>\nincrement(3)\n</script>\n',''),base)
+ assert.throws(()=>changes.addScript(base,grant,3,'increment(3)'),/owner/)
+ assert.throws(()=>changes.addScript(base,grant,2,'</script>'))
+ assert.throws(()=>changes.addScript(update.html,grant,2,'increment(4)'),/Stale/)
  assert.throws(()=>changes.validateModules(html.replace('x+1','x+2'),modules),/Reserved/)
  assert.throws(()=>changes.validateModules(html.replace('increment(1)','function increment(x){}'),modules),/redeclaring/)
 })
@@ -255,6 +263,7 @@ test('Data-only interface contracts separate layout, behavior and integration wi
  assert.ifError(c.error)
  assert(c.events.some(e=>e.type==='File accepted'&&e.filename==='increment.js'))
  assert(c.events.some(e=>e.type==='Layout'&&e.actor!==1))
+ assert.deepEqual(c.events.filter(e=>e.type==='Test results').map(e=>e.benchmark.map(b=>b.name)),[['Load'],['Load','Reset']])
  assert(c.events.some(e=>e.type==='Approved'&&e.version===2))
  assert(!c.messages.some(m=>m.includes('Return only a complete standalone')))
  const plan=require('./Agora-Plan.cjs')
@@ -274,6 +283,7 @@ test('Data-only interface contracts separate layout, behavior and integration wi
  for(const after of [[1,1],[5],[0],['1']])assert.throws(()=>plan.interfaces({...spec,tasks:[...spec.tasks.slice(0,-1),{...spec.tasks.at(-1),after}]},actors),/earlier task/)
  assert.throws(()=>plan.interfaces({...spec,tasks:[{...spec.tasks[0],examples:[[['x'],2]]}]},actors),/examples/)
  assert.throws(()=>plan.interfaces(spec,[{id:9}]),/owner/)
+ assert.throws(()=>plan.interfaces({...spec,gates:{pilot:[{name:'Invalid',steps:[['click','button']]}]}},actors),/assertion/)
 })
 test('Agent browser cases can address document or window key handlers without creating fake DOM elements',async()=>{
  const checks=require('./Agora-Checks.cjs')
@@ -357,6 +367,7 @@ test('Staged checks require distinct interactive cases, bounded data fixtures an
  const gesture={name:'gesture',steps:[['swipe','body','right'],['text','output','9']]}
  const suite=checks.extend(null,[c,gesture])
  assert.throws(()=>checks.extend(suite,[c],true),/already covered/)
+ assert.throws(()=>checks.extend(null,[{name:'no action',steps:[fixture,['text','output','8']]},gesture]),/Fixture is setup/)
  assert.throws(()=>checks.extend(null,[{name:'load',steps:[['count','button',1]]}],true),/interaction/)
  for(const steps of [[fixture],[['fixture','body','false'],['count','body',1]],[['swipe','button','back']]])assert.throws(()=>checks.parse(JSON.stringify([{name:'bad',steps}])))
  if(!checks.browser())return t.skip('Browser unavailable')

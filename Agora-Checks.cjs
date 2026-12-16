@@ -30,6 +30,8 @@ function extend(previous,added,explore=false){
  const seen=new Set(all.map(c=>JSON.stringify(c.steps)))
  if(!added.some(c=>c.steps.some(([op])=>['key','input','click','swipe'].includes(op))))throw Error('Exercise a real interaction before checking its result.')
  for(const c of added){
+  if(c.steps[0][0]==='fixture'&&!c.steps.some(([op])=>['key','input','click','swipe'].includes(op)))
+   throw Error('Fixture is setup only. Add the actual key, click or swipe before asserting the result. For fresh state use no actions.')
   const key=JSON.stringify(c.steps)
   if(seen.has(key))throw Error('This behavior is already covered. Add a distinct case.')
   seen.add(key)
