@@ -29,7 +29,7 @@ function transition(r,e){
   case 'Queued':set(e.actor,'Queued',e.text);break
   case 'Generating':set(e.actor,'Working',e.text);break
   case 'Submitted':wait([e.to],'Source review');set(e.to,'Working','Review');break
-  case 'Task revision':case 'Contribution':case 'Proposal':case 'Design':case 'Acceptance scenarios':case 'Review':case 'Diagnosis':
+  case 'Test drafted':case 'Task revision':case 'Contribution':case 'Proposal':case 'Design':case 'Acceptance scenarios':case 'Review':case 'Diagnosis':
    for(const state of Object.values(states)){
     state.waitingFor=state.waitingFor.filter(id=>id!==e.actor)
     if(state.status==='Waiting for input'&&!state.waitingFor.length)state.reason='Next decision'
@@ -88,13 +88,13 @@ function voteScore(events,id){
 
 // Also embedded in the workspace. Keep this independent of Node and the DOM.
 function chainHead(events,running){
- const labels={'Task completed':'Task completed',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
+ const labels={'Test drafted':'Test drafted','Invalid plan':'Invalid plan','Unchanged draft':'Unchanged draft','Invalid tests':'Invalid tests','Feedback delivered':'Changes proposed','Task revision':'Task revised','Task completed':'Task completed',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
  const checkpoints=[],active=new Map()
  let work='',round=null,received=0
  const add=(e,title)=>{checkpoints.push({id:e.id,title});work='';round=null}
  for(const e of events){
   if(e.type==='Preparing')active.set(e.actor,e.stage)
-  if(['Design','Acceptance scenarios','Contribution','Task revision','Invalid tests','Unchanged draft','Waiting for input'].includes(e.type))active.delete(e.actor)
+  if(['Test drafted','Design','Acceptance scenarios','Contribution','Task revision','Invalid tests','Unchanged draft','Waiting for input'].includes(e.type))active.delete(e.actor)
   if(e.type==='Voting'||e.type==='Dependencies')active.clear()
   if(e.type==='Decision'){add(e,e.yes?'Accepted':'Rejected');continue}
   if(labels[e.type]){add(e,e.type==='Task completed'?e.text:labels[e.type]);if(e.type==='Submitted')work='Checking version '+e.version;else if(e.type==='Test results')work='Reviewing results';continue}

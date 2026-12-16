@@ -7,7 +7,7 @@ async function listen(server){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
  return server.address().port
 }
-test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:90000},async t=>{
+test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:150000},async t=>{
  const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
  const dir=path.join(root,'runs','trial')
  const hits=new Map(),turns=[]
@@ -204,9 +204,16 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const answer=()=>cli('answer',String(project.id),String(waiting.questions[0].id),'Single column')
  await answer()
  await assert.rejects(answer())
- for(let i=0;i<150&&(await readLive()).running;i++)await wait(60)
+ for(let i=0;i<300&&(await readLive()).running;i++)await wait(100)
  const latest=await readLive()
  assert.equal(latest.status,'Ready for inspection')
+ const delivery=path.join(dir,'projects',String(project.id),'artifacts','1')
+ const readme=fs.readFileSync(path.join(delivery,'README.md'),'utf8')
+ assert.match(readme,/Open v[0-9]+\.html in a modern browser/)
+ const chatLog=JSON.parse(fs.readFileSync(path.join(dir,'Agora-chat-2.json'),'utf8'))
+ assert.ok(chatLog[project.id].at(-1).text.includes('projects/'+project.id+'/artifacts/1/'))
+ assert.match(chatLog[project.id].at(-1).text,/README\.md/)
+ assert.equal(chatLog[project.id].at(-1).role,'assistant')
  const carried=calls.filter(c=>c.prompt.includes('notebook conventions'))
  assert.equal(carried.length,2)
  assert(carried.every(c=>c.model==='beta'&&!c.prompt.includes('Binary question:')&&!c.prompt.includes('# Example')))
