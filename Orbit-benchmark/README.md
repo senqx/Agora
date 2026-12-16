@@ -83,3 +83,9 @@ The workspace header links to Team Hub, Projects and Models. Hub settings are be
 Tasks lists open work. Journal tickets appear after assignment in the current session, and disappear on completion. Select a card for its description, creator, assignee and outstanding dependencies. Review pending proposals and closed work in Team activity. The journal remains the authoritative task directory.
 
 Team library displays the latest revision of each shared Markdown file by project. It reads from the project file index without copying content into unrelated runs. Project skills remain project-scoped. Use Agent profiles to inspect the read-only init.md snapshots. Published team skills retain their existing assignment controls.
+
+### Bounded engineering contributions
+
+For a distributed single-page project with a dedicated Planner and implementation model, the general plan now requests two to four independent helper functions where the team size permits. Each has one owner, name, arguments and result contract. Layout, input wiring and lifecycle belong to integration. The specialized grid path is unchanged. The interface is part of the reviewed scope.
+
+Each helper gets 1,600 output tokens with one compact 2,400-token retry per attempt. Bodies are limited to 2,200 characters. The planner supplies one example input and expected JSON result per function. The runtime checks syntax, then executes that example inside the isolated browser before review. A failed example returns to its owner. A malformed or truncated body never enters a vote. Only unresolved work retries within the existing four-attempt limit. The integrator can retry a truncated document once at the same 6,500-token ceiling. A valid body does not establish correctness. Browser checks and voting still gate delivery.

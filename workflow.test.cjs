@@ -249,3 +249,58 @@ test('only a single complete document can be extracted from a model response',()
  assert.equal(submittedDocument(html+html),html+html)
  assert.equal(submittedDocument('<html>'),'<html>')
 })
+
+test('interruption advances the ledger once and retains incomplete votes',()=>{
+ const storage=require('./Agora-Storage.cjs'),p={id:7,name:'Sample',team:0}
+ const r={running:true,paused:true,questions:[{}],actors:[{id:1}],sessions:[{id:1}],events:[{id:1,session:1,type:'Voting',question:'Proceed?',text:'Proceed?'}],tickets:[{session:1,status:'Working'}]}
+ const old=storage.ledger(p,r).head
+ assert.ok(storage.interrupt(p,r))
+ assert.equal(r.tickets[0].status,'Blocked')
+ assert.equal(r.status,'Interrupted')
+ assert.equal(r.paused,false)
+ assert.notEqual(storage.ledger(p,r).head,old)
+ assert.equal(storage.interrupt(p,r),false)
+ assert.deepEqual(r.events.map(e=>e.type),['Voting','Interrupted'])
+})
+
+test('a scoped helper must return the expected value in the isolated browser',async t=>{
+ const checks=require('./Agora-Checks.cjs')
+ if(!checks.browser())return t.skip('Install a browser for the isolated execution checks.')
+ const {checkComponent}=require('./Agora-Plan.cjs')
+ const task={fn:'sizeOf',signature:'sizeOf(values)',exampleArgs:'[[1,2]]',expected:'2'}
+ await checkComponent(task,'function sizeOf(values){return values.length}',checks.run)
+ await assert.rejects(checkComponent(task,'function sizeOf(values){return missing.length}',checks.run),/ReferenceError/)
+ await assert.rejects(checkComponent(task,'function sizeOf(values){return 0}',checks.run),/Returned 0/)
+})
+
+test('team guidance follows assigned identities and overrides duplicate project advice',()=>{
+ const {teamSkills}=require('./Agora-Assignments.cjs'),{guidance}=require('./Agora-Plan.cjs')
+ const doc={name:'Check.md',kind:'skill',targets:{agents:[],groups:[5],roles:[]},versions:[{text:'recheck state'}]}
+ const view={people:[{id:1},{id:2}],groups:[{id:5,members:[2]}],docs:[doc,{...doc,name:'past',archived:true}]}
+ const team=teamSkills(view)
+ assert.equal(guidance(1,team),'')
+ assert.equal(guidance(2,team,[],true),'READ_FILE skill.Check.md')
+ assert.equal(guidance(2,team,[{agents:[2],name:'check',guide:'duplicate'}]),'Check.md — recheck state')
+ assert.equal(guidance(2,team).includes('past'),false)
+})
+
+test('new action checks must inspect more than the presence of a fixed ID',()=>{
+ const {compile}=require('./Agora-Checks.cjs')
+ const suite=selector=>JSON.stringify({cases:[{name:'Visible state',actions:[{kind:'click',selector:'#toggle',value:''}],assertion:{kind:'count',selector,expected:'1'}}]})
+ assert.equal(compile(suite('#score'),[{selector:'#score',count:0}]).length,1)
+ assert.throws(()=>compile(suite('#score'),[{selector:'#score',count:1}]),/single ID/)
+ assert.equal(compile(suite('#panel.active')).length,1)
+})
+
+test('a visible element cannot mask a startup or interaction exception on a revision',async t=>{
+ const checks=require('./Agora-Checks.cjs')
+ if(!checks.browser())return t.skip('Install a supported browser')
+ const steps=[['count','#score',1]]
+ const suite=JSON.stringify([{name:'initial',steps},{name:'interaction',steps:[['click','#score'],...steps]}])
+ const html='<button id="score" onclick="missingMove()">0</button>'
+ const result=await checks.run(suite,html)
+ assert.deepEqual(result.map(r=>r.passed),[true,false])
+ assert.match(result[1].error,/missingMove/)
+ const broken=await checks.run(suite,html+'<script>addEventListener("load",()=>missingSetup())</script>')
+ assert(broken.every(r=>!r.passed&&/missingSetup/.test(r.error)))
+})

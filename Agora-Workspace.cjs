@@ -26,11 +26,7 @@ function open(project){
  }
  const index=safe('manifest.json')
  const files=fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):[]
- const store=()=>{
-  const temp=safe(crypto.randomUUID()+'.tmp')
-  fs.writeFileSync(temp,JSON.stringify(files,null,2),{flag:'wx'})
-  fs.renameSync(temp,index)
- }
+ const store=()=>storage.atomic(index,files)
  function revision(row){
   if(!files.includes(row))throw Error('Unknown revision')
   const file=safe(row.storage||row.name)
@@ -69,8 +65,10 @@ function open(project){
    const saved=safe(previous.storage)
    if(!fs.existsSync(saved))fs.writeFileSync(saved,original,{flag:'wx'})
    if(revision(previous)!==original)throw Error('Revision mismatch')
+   // Make the old revision durable before replacing its working file.
+   store()
    const temp=safe(crypto.randomUUID()+'.tmp')
-   fs.writeFileSync(temp,src,{flag:'wx'});fs.renameSync(temp,file)
+   fs.writeFileSync(temp,src,{flag:'wx'});storage.renameLocal(temp,file)
   }else if(!fs.existsSync(file))fs.writeFileSync(file,src,{flag:'wx'})
   else if(digest(fs.readFileSync(file,'utf8'))!==hash)throw Error('Existing file conflict')
   files.push({name,owner,creator:previous?.creator??previous?.owner??owner,kind,event:e.id,session:e.session,ticket:e.ticket,hash})

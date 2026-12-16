@@ -1,4 +1,4 @@
-const fs=require('fs'),url='http://127.0.0.1:4317'
+const fs=require('fs'),url='http://127.0.0.1:'+Number(process.env.AGORA_PORT||4317)
 async function api(path,body){const r=await fetch(url+path,body?{method:'POST',headers:{origin:url,'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const x=await r.json();if(!r.ok)throw Error(x.error);return x}
 const path=require('path'), {execFileSync}=require('child_process')
 const root=path.dirname(__dirname);process.chdir(root)
@@ -6,6 +6,8 @@ const registry=require('../agora.cjs')
 const cli=(...args)=>execFileSync(process.execPath,['agora.cjs',...args],{encoding:'utf8',windowsHide:true})
 const spec=require('./team.json')
 async function main(){
+ const lock=JSON.parse(fs.readFileSync('.agora-runtime.lock','utf8'))
+ if(!lock.instance||lock.instance!==(await api('/runtime')).instance)throw Error('Start Agora from this installation and check AGORA_PORT before resetting fixtures.')
  const [teams,projects]=await Promise.all([api('/teams'),api('/projects')])
  if(teams.some(t=>t.running||t.name!==spec.name)||projects.some(p=>p.running||p.name!=='Orbit Lab'))throw Error('Only idle Orbit benchmark fixtures can be reset.')
  const ids=new Set(teams.map(t=>t.id))

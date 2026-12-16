@@ -181,3 +181,37 @@ module.exports.profiles=view=>{
  }
  return result
 }
+
+// The journal and its chain must advance together, including on restart.
+function interrupt(p,r,time=new Date().toISOString()){
+ if(!r.running)return false
+ ledger(p,r)
+ const session=r.sessions.at(-1)
+ r.running=false
+ r.paused=false
+ r.questions=[]
+ r.status='Interrupted'
+ if(session)session.end=time
+ for(const task of r.tickets)if(task.session===session?.id&&!task.done)task.status='Blocked'
+ const event={id:r.events.length+1,session:session?.id,time,type:'Interrupted',text:'The service restarted. No vote was inferred.'}
+ require('./Agora-Activity.cjs').transition(r,event)
+ r.events.push(event)
+ ledger(p,r,false)
+ return true
+}
+function renameLocal(from,to){
+ for(let i=0;;i++){
+  try{return fs.renameSync(from,to)}catch(e){
+   if(i>=5||!['EPERM','EBUSY','EACCES'].includes(e.code))throw e
+   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10*2**i)
+  }
+ }
+}
+function atomic(file,data){
+ const temp=file+'.'+require('node:crypto').randomUUID()+'.tmp'
+ try{
+  fs.writeFileSync(temp,JSON.stringify(data),{flag:'wx',flush:true,mode:0o600})
+  renameLocal(temp,file)
+ }finally{fs.rmSync(temp,{force:true})}
+}
+Object.assign(module.exports,{interrupt,atomic,renameLocal})

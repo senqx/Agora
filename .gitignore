@@ -23,3 +23,5 @@ node_modules/
 !/team.example.json
 !/team.distributed.json
 /.agora-models/
+
+/.agora-runtime.lock

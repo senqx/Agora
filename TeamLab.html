@@ -1,0 +1,615 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Agora · Team lab</title>
+<style>
+:root{color-scheme:light;--bg:#f3f5f8;--card:#fff;--line:#dde2ec;--ink:#182138;--dim:#56647d;--hi:#3158dc;--good:#097658;--bad:#ba4422;--wash:#e7edff}
+:root.dark{color-scheme:dark;--bg:#10141e;--card:#1a202f;--line:#30394d;--ink:#edf1fc;--dim:#abb7ce;--hi:#90acff;--good:#5ad6ad;--bad:#ff967a;--wash:#293655}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);margin:auto;max-width:1340px;padding:20px 3% 55px;font:14px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header,nav,.row,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.row{justify-content:space-between}header{padding-bottom:14px;border-bottom:1px solid var(--line)}header b{font-size:18px;letter-spacing:2px}header b:before{content:'◈';color:var(--hi);font-size:25px;vertical-align:middle;margin-right:9px}
+a{color:var(--hi)}button,select,input{font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-width:100%}input[type=number]{width:86px}input[type=color]{width:48px;padding:2px;height:36px}button{cursor:pointer;font-weight:600}button:hover,select:hover{border-color:var(--hi)}button:disabled{opacity:.45;cursor:default}.primary{background:#365cd9;color:white;border-color:#365cd9}nav button{border:none;background:transparent;color:var(--dim)}nav .sel{background:var(--wash);color:var(--hi)}
+h1,h2,h3,p{margin:0}h1{font-size:29px;letter-spacing:-1px}h2{font-size:17px}h3{font-size:14px}small,p,.muted,label,summary{color:var(--dim)}p{margin:7px 0}small{font-size:12px}summary{cursor:pointer;font-weight:600}label{display:grid;gap:3px;font-size:12px;font-weight:550}label input,label select{font-size:14px;font-weight:400}.tools{align-items:end}
+section,.stat,details.panel{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:18px;margin:14px 0}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.stat{margin:0;display:grid;gap:4px}.stat b{font-size:27px;letter-spacing:-.8px}.stat:first-child{background:#243e87;color:white}.stat:first-child small{color:#dde7ff}
+.good{color:var(--good)}.bad{color:var(--bad)}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--c)}.tag{white-space:nowrap;font-size:12px}
+#board{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px;margin:16px 0}.person{font-size:12px;text-align:left;display:grid;gap:5px;border-top:3px solid var(--c);background:var(--bg);padding:10px;min-width:0}.person span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.person small{font-weight:450}.person b{font-size:14px}.person.active{background:var(--wash)}.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px}
+.scroll{overflow:auto;max-height:545px}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--dim);font-size:12px;position:sticky;top:0;background:var(--card);z-index:1}td input,td select{padding:6px}td select{max-width:165px}td input[type=number]{width:73px}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.split section{margin:0}.bars{height:106px;display:flex;align-items:end;gap:2px;margin:12px 0 4px;border-bottom:1px solid var(--line)}.bars i{flex:1;border-radius:3px 3px 0 0}.notice{background:var(--wash);padding:11px;border-radius:9px;margin:10px 0}.wrap{overflow-wrap:anywhere}details p{max-width:90ch}#message{color:var(--bad)}.space{margin:20px 0 15px}.line{padding:10px 0;border-bottom:1px solid var(--line)}#status{font-weight:550}#log{max-height:400px;overflow:auto}#log summary{padding:9px 0}#log details{border-bottom:1px solid var(--line)}
+@media(max-width:1000px){#board{grid-template-columns:repeat(4,1fr)}.stats{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}header{justify-content:start}nav{order:3;width:100%}}
+@media(max-width:580px){body{padding:12px}#board{grid-template-columns:repeat(2,minmax(0,1fr))}nav{gap:2px}nav button{font-size:13px;padding:7px}.stat,section{padding:12px}.stat b{font-size:22px}.tools{gap:6px}h1{font-size:24px}}
+.gate{padding:12px 15px;margin:12px 0;border-radius:10px;background:var(--card);border-left:4px solid currentColor}.gate.pass,.pass summary{color:var(--good)}.gate.hold,.hold summary{color:var(--bad)}.gate table{color:var(--ink)}input[type=color]{width:80px;cursor:pointer}.gate summary{font-weight:500}
+.ticketGrid{display:grid;grid-template-columns:minmax(250px,2fr) minmax(0,3fr);gap:16px}
+.ticketGrid section{margin:0 0 14px}.ticketGrid h2{margin:6px 0}
+.ticket{display:grid;gap:6px;text-align:left;width:100%;margin:9px 0;padding:12px}
+.queue{max-height:620px;overflow:auto}.ticket.current{border-color:var(--hi);background:var(--wash)}
+.priority{font-size:12px}.p0{color:var(--bad)}.p1{color:var(--hi)}.p3{color:var(--dim)}
+.note{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+textarea{font:inherit;font-size:14px;resize:vertical;border-radius:8px;background:var(--bg);border:1px solid var(--line);padding:10px;color:var(--ink)}
+#newTicket{display:grid;gap:12px;margin-top:12px}#newTicket button{justify-self:start}
+@media(max-width:780px){.ticketGrid{grid-template-columns:1fr}.queue{max-height:240px}}
+
+.mass{display:flex;width:155px;height:14px;border-radius:5px;overflow:hidden;background:var(--line)}
+.mass i:first-child{background:var(--good)}.mass i:nth-child(2){background:var(--bad)}.mass i:last-child{background:#96a0b3}
+.chosen{background:var(--wash)}#agentForm textarea{width:100%}#profiles select{max-width:250px}
+</style>
+<style>
+.agora-mark{display:inline-block;position:relative;width:32px;height:32px;vertical-align:middle;flex:none;margin-right:8px}
+.agora-mark img{position:absolute;width:100%;height:100%;max-width:none;left:0;top:0}
+.agora-mark.moving img{width:158%;height:158%;left:-29%;top:-29%}
+header .brand{display:inline-flex;align-items:center}
+</style><header><b><span class="agora-mark" aria-hidden="true"><img alt="" width="32" height="32"></span>AGORA</b><nav id=tabs></nav><div class=tools><button id=theme></button><a href="Agora.html">Sizing lab ↗</a></div></header><!--AGORA_BRAND-->
+<div class="row space"><div><h1 id=heading></h1><small id=caption></small></div><div class=tools id=controls></div></div>
+<div id=message role=status></div><div class=stats id=stats></div>
+<main id=view></main>
+<footer class=row><small id=save></small><div class=tools><button id=download>Export workspace</button><button id=upload>Import</button><input id=file hidden type=file accept=".json"><button id=reset>Reset example</button></div></footer>
+<script>
+const roles=['Software engineer','Tester','Bug hunter','Security specialist','Designer','Manager'];
+const colors=['#428cf5','#a478ff','#ed8645','#16b49a','#e36093','#c6a139'];
+const tasks=['Implementation','Quality review','Debugging','Security','Design'];
+const profiles=[[86,76,77,68,71],[74,90,78,68,74],[78,83,91,75,67],[70,74,76,94,62],[76,69,63,61,92],[74,78,72,72,80]];
+function make(n=21){
+ let roleset=[0,0,0,0,0,0,0,1,1,1,1,1,2,2,2,2,3,3,4,4,5];
+ return {roles:roles.slice(),colors:colors.slice(),tasks:tasks.slice(),names:['Alpha','Beta','Gamma','Delta'],next:n+1,task:0,global:0,target:95,route:0,detect:80,fp:.5,kinds:[1,0,0,1,1,1],seed:42,rule:0,groups:[10,10,10,10],agents:Array.from({length:n},(_,i)=>{
+ let role=roleset[i%21];return {id:i+1,role,g:i%4,p:profiles[role].slice(),bad:false}
+ })}
+}
+function prep(s){
+ return s.agents.map(a=>{
+ let p=a.p[s.task]/100,q=Math.max(.5,Math.min(.99,p));
+ return {...a,skill:p,actual:a.bad?0:p,w:Math.log(q/(1-q))}
+ })
+}
+function buckets(s,agents){return s.groups.map((r,g)=>agents.filter(a=>a.g===g))}
+function convolve(a,b){
+ let v=Array(a.length+b.length-1).fill(0);
+ a.forEach((x,i)=>b.forEach((y,j)=>v[i+j]+=x*y));return v
+}
+function independent(a){return a.reduce((v,x)=>convolve(v,[1-x.actual,x.actual]),[1])}
+// One common uniform draw, different thresholds. Sorted gaps give the exact count distribution.
+function together(a){
+ let ps=[0,...a.map(x=>x.actual).sort((a,b)=>a-b),1];
+ return ps.slice(1).map((x,i)=>x-ps[i]).reverse()
+}
+function blend(a,b,r){return a.map((x,i)=>x*(1-r)+b[i]*r)}
+function exact(s){
+ let a=prep(s),v=[1];
+ buckets(s,a).forEach((b,g)=>v=convolve(v,blend(independent(b),together(b),s.groups[g]/100)));
+ let hist=blend(v,together(a),s.global/100);
+ const win=x=>Math.min(1,x.slice((a.length+1)/2).reduce((u,y)=>u+y,0));
+ return {hist,acc:win(hist),iid:win(independent(a))}
+}
+function random(seed){
+ return ()=>{seed=(seed+0x6D2B79F5)|0;let x=Math.imul(seed^seed>>>15,1|seed);x^=x+Math.imul(x^x>>>7,61|x);return ((x^x>>>14)>>>0)/4294967296}
+}
+function sampler(s,seed){
+ let rng=random(seed),a=prep(s),u=s.groups.map(()=>0),ballots=a.map(()=>false);
+ return ()=>{
+   let shared=rng()<s.global/100,common=rng();
+   for(let i=0;i<u.length;i++){let joint=rng()<s.groups[i]/100,draw=rng();u[i]=shared?common:joint?draw:-1}
+   let score=0,count=0;
+   for(let i=0;i<a.length;i++){
+    let x=a[i],v=rng(),ok=(u[x.g]<0?v:u[x.g])<x.actual;
+    ballots[i]=ok;count+=+ok;score+=ok?x.w:-x.w
+   }
+   let equal=count>a.length/2,tie=Math.abs(score)<1e-10;
+   return {equal,weighted:tie?equal:score>0,tie,count,ballots,shared,groups:u.map(v=>v>=0)}
+ }
+}
+function batch(s,n=20000){
+ let sample=sampler(s,s.seed),gain=0,loss=0,ties=0,e=0;
+ for(let i=0;i<n;i++){
+  let v=sample();gain+=+(v.weighted&&!v.equal);loss+=+(!v.weighted&&v.equal);ties+=+v.tie;e+=+v.equal
+ }
+ let delta=(gain-loss)/n;
+ return {gain,loss,ties,e:e/n,w:(e+gain-loss)/n,delta,n,se:Math.sqrt(Math.max(0,(gain+loss)/n-delta*delta)/n)}
+}
+
+const minimum=.95;
+function migrate(t){
+ t.target=95;t.route??=0;t.fp??=.5;t.detect??=80;
+ t.kinds??=t.roles.map((_,i)=>[1,2].includes(i)?0:1);
+ return t
+}
+// A lower bound on weighted wins. Round correct weight down, keep the true threshold.
+function weightedFloor(t){
+ let a=prep(t);
+ if(a.every(x=>x.w===a[0].w))return exact(t).acc;
+ let threshold=a.reduce((z,x)=>z+x.w,0)/2+1e-9;
+ for(let x of a)x.units=Math.floor(x.w*32);
+ function common(b){
+  let total=b.reduce((z,x)=>z+x.units,0),p=0,v=new Float64Array(total+1);
+  for(let x of [...b].sort((l,r)=>l.actual-r.actual)){v[total]+=x.actual-p;p=x.actual;total-=x.units}
+  v[0]+=1-p;return v
+ }
+ function mul(a,b){
+  let v=new Float64Array(a.length+b.length-1);
+  for(let i=0;i<a.length;i++)if(a[i])for(let j=0;j<b.length;j++)if(b[j])v[i+j]+=a[i]*b[j];
+  return v
+ }
+ let v=[1];
+ buckets(t,a).forEach((b,i)=>{
+  let u=[1];
+  for(let x of b){
+   if(!x.units)continue;
+   let y=new Float64Array(x.units+1);y[0]=1-x.actual;y[x.units]=x.actual;
+   u=mul(u,y)
+  }
+  v=mul(v,blend(u,common(b),t.groups[i]/100))
+ });
+ return Math.min(1,blend(v,common(a),t.global/100).reduce((z,p,i)=>z+(i/32>threshold?p:0),0))
+}
+function qualify(t){
+ let rows=t.tasks.map((_,task)=>{
+  let q={...t,task},x=exact(q),raw=q.rule?weightedFloor(q):x.acc;
+  // A unanimous correct vote on a valid proposal never opens a check.
+  let valid=raw-(raw-Math.min(raw,x.hist.at(-1)))*q.fp/100;
+  let defective=raw+Math.max(0,1-raw-x.hist[0])*q.detect/100;
+  return {task,raw,valid,defective,floor:Math.min(valid,defective)}
+ });
+ let worst=rows.reduce((a,b)=>a.floor<=b.floor?a:b);
+ return {rows,worst,pass:worst.floor>=minimum}
+}
+// Sealed ballots are immutable. Every no vote opens a typed request.
+// A single proposal-level test is cached across duplicate reports.
+function settle(t,events){
+ let votes=new Map(),failed=false;
+ for(let e of events){
+  if(e.kind==='vote'){
+   if(votes.has(e.id)&&votes.get(e.id)!==e.yes)throw Error('Conflicting ballot');
+   votes.set(e.id,e.yes)
+  }else if(e.kind==='check'&&e.fail)failed=true
+ }
+ let count=0,score=0;
+ for(let x of prep(t)){
+  if(!votes.has(x.id))throw Error('Missing ballot');
+  let yes=votes.get(x.id);count+=+yes;score+=yes?x.w:-x.w
+ }
+ let initial=t.rule&&Math.abs(score)>=1e-10?score>0:count>t.agents.length/2;
+ return {initial,approved:initial&&!failed}
+}
+function exchange(row,x){
+ let t=row.s,agents=t.agents,events=[],requests=[],rng=random(row.seed^0x8743128);
+ let fail=rng()<(row.truth?t.fp:t.detect)/100;
+ for(let [i,a] of agents.entries()){
+  let yes=x.ballots[i]===row.truth;
+  events.push({kind:'vote',id:a.id,yes});
+  if(yes)continue;
+  let next=agents.slice(i+1).concat(agents.slice(0,i));
+  let recipient=next.find(b=>b.g!==a.g)||next[0];
+  requests.push({id:a.id,to:recipient?.id,bug:t.kinds[a.role]===0})
+ }
+ // The coordinator batches forwarded requests. Direct peers receive them immediately.
+ let inboxes=new Map(),queue=[];
+ function deliver(r){
+  if(!inboxes.has(r.to))inboxes.set(r.to,new Map());
+  inboxes.get(r.to).set(r.id,r)
+ }
+ for(let r of requests)if(t.route)queue.push(r);else deliver(r);
+ queue.reverse().forEach(deliver);
+ for(let [recipient,mail] of inboxes){
+  for(let report of mail.values()){
+   events.push({kind:'check',id:recipient,replyTo:report.id,fail})
+  }
+ }
+ let decision=settle(t,events),copies=t.route?1:agents.length;
+ // Simulate a sealed round, complete delivery and different inbox order at each replica.
+ for(let i=0;i<copies;i++){
+  let inbox=events.slice(i).concat(events.slice(0,i)).reverse();
+  inbox.push(inbox[0]);
+  let d=settle(t,inbox);
+  if(d.approved!==decision.approved||d.initial!==decision.initial)throw Error('Replay divergence')
+ }
+ return {...decision,requests,fail:requests.length?fail:null,copies,win:decision.approved===row.truth}
+}
+
+let profileId=1;
+function initialize(t,historical=false){
+ for(let a of t.agents){
+  if(historical)a.brief??='No assignment recorded in this legacy review.';
+  a.brief??=a.id===1&&a.role===0?'Review C++ performance and resource use. Check complexity, ownership and allocation costs. Ask for benchmarks before recommending optimizations.':a.id===2&&a.role===0?'Implement the assigned component. Preserve public behavior and document assumptions and trade-offs.':a.role===1?'Reproduce reported failures, design independent edge cases and report steps, expected results and observed results.':'Work as '+t.roles[a.role]+'. Review the assigned task independently and support each objection with evidence.';
+  a.repair??=t.tasks.map(()=>null)
+ }
+ return t
+}
+function profilePanel(){
+ let a=s.agents.find(x=>x.id===profileId)||s.agents[0];profileId=a.id;
+ $('view').insertAdjacentHTML('afterbegin','<section id=profiles><div class=row><h2>Agent initialization</h2><div class=tools><label>Team size · odd<input type=number min=1 max=101 step=2 id=size value="'+s.agents.length+'"></label><button id=resize>Set size</button></div></div><p>Set a separate assignment for every agent, even when roles match. Instructions are saved metadata. Only numerical settings affect these probabilities.</p><div class=tools><label>Agent<select id=who>'+s.agents.map(x=>'<option value='+x.id+' '+(x===a?'selected':'')+'>'+name(x.id)+' · '+esc(s.roles[x.role])+'</option>').join('')+'</select></label><label>Role<select id=arole>'+opts(s.roles,a.role)+'</select></label><label>Shared error group<select id=agroup>'+opts(s.names,a.g)+'</select></label></div><form id=agentForm><label class=space>Responsibilities & instructions<textarea id=brief rows=4 maxlength=4000 required>'+esc(a.brief)+'</textarea></label><div class=tools>'+s.tasks.map((task,i)=>'<div><b>'+esc(task)+'</b><label>Review %<input required type=number min=0 max=100 step=any id="rev'+i+'" value="'+a.p[i]+'"></label><label>Repair %<input type=number min=0 max=100 step=any id="fix'+i+'" placeholder="Linked" value="'+(a.repair[i]??'')+'"></label></div>').join('')+'</div><p>Leave repair blank to follow review accuracy. Explicit repair values override bulk changes. Owners rotate by repair skill, highest first, then ID.</p><div class=tools><button class=primary>Save agent</button><button type=button id=nextAgent>Save & next →</button><span id=feedback role=status></span></div></form></section>');
+ const dirty=()=>{let form=$('agentForm');return form.dataset.changed==='yes'&&!confirm('Discard unsaved profile edits?')};
+ for(let id of ['agentForm','arole','agroup'])$(id).oninput=()=>{$('agentForm').dataset.changed='yes';txt('feedback','Unsaved profile · save before leaving')};
+ $('who').onchange=()=>{if(dirty()){$('who').value=profileId;return}profileId=num('who');render()};
+ $('resize').onclick=()=>{
+  if(!$('size').value||!$('size').reportValidity()||dirty())return;
+  let n=num('size');
+  if(n<s.agents.length&&!confirm('Remove the last '+(s.agents.length-n)+' agents? Existing reviews keep their snapshots.'))return;
+  edit(()=>{while(s.agents.length<n)s.agents.push({id:s.next++,role:0,g:s.agents.length%s.groups.length,bad:false,p:s.tasks.map(()=>75)});
+  s.agents.length=n;initialize(s);selected=s.agents[0].id})
+ };
+ function commit(next){
+  if(!$('agentForm').reportValidity()||!$('brief').value.trim())return;
+  let saved=name(a.id);
+  edit(()=>{
+   a.role=num('arole');a.g=num('agroup');a.brief=$('brief').value.trim();
+   a.p=s.tasks.map((_,i)=>num('rev'+i));a.repair=s.tasks.map((_,i)=>$('fix'+i).value===''?null:num('fix'+i));
+   if(next)profileId=s.agents[(s.agents.indexOf(a)+1)%s.agents.length].id
+  });
+  txt('feedback',saved+' saved')
+ }
+ $('agentForm').onsubmit=e=>{e.preventDefault();commit(false)};
+ $('nextAgent').onclick=()=>commit(true)
+}
+function goProfile(id){if(phase)return;profileId=id;page=1;render();$('profiles').scrollIntoView()}
+
+const maxRepairs=10;
+function skill(a,k){return a.bad?0:(a.repair?.[k]??a.p[k])/100}
+function rotation(t,k,role){
+ return t.agents.filter(a=>a.role===role).sort((a,b)=>(b.repair?.[k]??b.p[k])-(a.repair?.[k]??a.p[k])||a.id-b.id)
+}
+// Probability mass is carried forward only on rejection. The same calculation is
+// monotone in true acceptance and antitone in false acceptance for valid delivery.
+function path(t,r,role,limit,initial=0,offset=0){
+ const team=rotation(t,r.task,role),out=[];
+ let good=0,bad=0,left=1,expected=0;
+ for(let i=0;i<=limit;i++){
+  const owner=i?team[(offset+i-1)%team.length]:null;
+  let p=i?(owner?skill(owner,r.task):null):initial;
+  if(p!==null){
+   if(i)expected+=left;
+   const g=left*p*r.valid,b=left*(1-p)*(1-r.defective);
+   good+=g;bad+=b;left=Math.max(0,left-g-b)
+  }
+  out.push({i,owner:owner?.id,p,good,bad,left,expected,precision:good+bad>0?good/(good+bad):null})
+ }
+ return out
+}
+function fullGate(t,h,base=qualify(t)){
+ let rows=base.rows.map(r=>{
+  let validStart=path(t,r,h.role,h.limit,1).at(-1),badStart=path(t,r,h.role,h.limit,0).at(-1);
+  return {...r,review:r.floor,validStart,badStart,floor:Math.min(r.floor,validStart.good,badStart.good)}
+ });
+ let worst=rows.reduce((a,b)=>a.floor<=b.floor?a:b);
+ return {rows,worst,pass:worst.floor>=minimum}
+}
+function ticketGate(x){
+ // A paused sequence keeps its original ex ante evaluation if the policy has not changed.
+ let r=admission.rows[x.task],stamp=JSON.stringify([x.role,x.task,x.limit,r.valid,r.defective,rotation(s,x.task,x.role).map(a=>[a.id,skill(a,x.task)])]);
+ let offset=x.policy===stamp?0:x.tries;
+ let v=path(s,r,x.role,x.limit-offset,null,offset).at(-1);
+ return {pass:admission.pass&&v.good>=minimum,stamp,v}
+}
+function enough(n){
+ return admission.rows.every(r=>r.review>=minimum&&[0,1].every(p=>path(s,r,hub.role,n,p).at(-1).good>=minimum))
+}
+function gateView(){
+ const w=admission.worst;
+ html('message','<details class="gate '+(admission.pass?'pass':'hold')+'"><summary><b>'+(admission.pass?'Ready':'Run locked')+' · 95% end-to-end minimum</b> &nbsp; '+esc(s.tasks[w.task])+' · '+pct(w.floor)+' · '+hub.limit+' repairs · Inspect all tasks</summary><p>Each task must pass both review checks and deliver a valid accepted result on at least 95% of runs for either starting condition. Escalation counts as unresolved. '+(s.rule?'Weighted values are conservative bounds.':'')+'</p><div class=scroll><table><tr><th>Task</th><th>Accept valid</th><th>Reject defect</th><th>Deliver from valid</th><th>Deliver from defect</th><th>Gate</th></tr>'+admission.rows.map(r=>'<tr><td>'+esc(s.tasks[r.task])+'</td><td>'+pct(r.valid)+'</td><td>'+pct(r.defective)+'</td><td>'+pct(r.validStart.good)+'</td><td>'+pct(r.badStart.good)+'</td><td>'+(r.floor>=minimum?'Pass':'Blocked')+'</td></tr>').join('')+'</table></div><button '+(phase?'disabled':'')+' onclick="page=5;render()">Compare attempt budgets →</button></details>')
+}
+let startQuality=0;
+function reliabilityView(){
+ let r=admission.rows[s.task],rows=path(s,r,hub.role,maxRepairs,startQuality/100),now=rows[hub.limit],first=rows.find(x=>x.i&&enough(x.i));
+ let bar=x=>'<div class=mass title="Valid '+pct(x.good)+' · Defective '+pct(x.bad)+' · Unresolved '+pct(x.left)+'">'+[x.good,x.bad,x.left].map(v=>'<i style="width:'+100*v+'%"></i>').join('')+'</div>';
+ let p=x=>x===null?'—':pct(x);
+ let table=rows.map(x=>'<tr class="'+(x.i===hub.limit?'chosen':'')+'"><td>'+(x.i?x.i:'0 · initial')+'</td><td>'+(x.owner?name(x.owner):'—')+'</td><td>'+p(x.p)+'</td><td>'+bar(x)+'</td><td class=good>'+p(x.good)+'</td><td class=bad>'+p(x.bad)+'</td><td>'+p(x.left)+'</td><td>'+p(x.precision)+'</td></tr>').join('');
+ let lower=s.rule?'Conservative scenario · ':'';
+ html('view','<section><div class=row><h2>'+esc(s.tasks[s.task])+' · Outcomes by retry budget</h2><button id=best '+(!first?'disabled':'')+'>Use minimum · '+(first?first.i:'none')+'</button></div><div class="tools space"><label>Initial proposal valid (%)<input id=initial type=number min=0 max=100 step=any value="'+startQuality+'"></label><label>Repair role<select id=repairRole>'+opts(s.roles,hub.role)+'</select></label><label>Repair budget<select id=cap>'+opts(Array.from({length:maxRepairs},(_,i)=>i+1),hub.limit-1)+'</select></label></div><p>Set initial validity to 0 for a known defect, 100 for a valid original, or a mixture. This changes the chart only. The gate always checks both extremes for every task.</p><div class=notice>'+lower+'Per 10,000 starts with '+hub.limit+' repairs allowed, expect '+(10000*now.good).toFixed(1)+' valid acceptances, '+(10000*now.bad).toFixed(1)+' defective acceptances and '+(10000*now.left).toFixed(1)+' escalations. Mean repairs '+now.expected.toFixed(2)+'.</div><p><b class=good>Valid accepted</b> · <b class=bad>Defective accepted</b> · Gray shows unresolved work. Each row is a cumulative outcome.</p><div class=scroll><table><thead><tr><th>Repairs</th><th>New owner</th><th>Version valid</th><th>Outcomes</th><th>Final success</th><th>Defect escape</th><th>Unresolved</th><th>Valid among accepted</th></tr></thead><tbody>'+table+'</tbody></table></div><p>'+(first?'Smallest budget passing all tasks: '+first.i+'.':'No budget through 10 passes. Inspect the weakest task, owner skills and review error rates.')+' The configured budget applies to new tickets. Existing tickets retain their limits.</p></section><section><h2>How the probabilities accumulate</h2><p>Start with remaining probability R = 1. At each version let p be its probability of being valid, a = '+p(r.valid)+' the probability of accepting a valid proposal, and b = '+p(1-r.defective)+' the probability of accepting a defect.</p><div class=notice>Valid accepted gains R × p × a<br>Defective accepted gains R × (1 − p) × b<br>Remaining probability becomes R × [1 − p × a − (1 − p) × b]</div><p>At the limit, remaining mass escalates. Valid among accepted divides valid acceptances by all acceptances. More attempts can increase both valid delivery and defect escapes. Zero acceptances give an undefined conditional accuracy.</p><p>Every attempt draws a fresh version using the next owner’s repair skill. Rewriting a valid proposal can introduce defects. Review errors can be correlated within a round. Versions and review draws are independent across rounds. Manual pauses assume eventual resumption under the same policy.</p><p>'+(s.rule?'Weighted mode uses the joint pessimistic scenario of lower valid acceptance and higher defect acceptance. Final success is a lower bound and defect escape an upper bound. Escalation and effort are scenario values.':'Equal voting uses exact probabilities under the configured assumptions.')+' Unanimous approvals skip the follow-up check. No eligible owner leaves all remaining work unresolved.</p></section>');
+ $('initial').onchange=()=>{if($('initial').value&&$('initial').validity.valid)startQuality=num('initial');reliabilityView()};
+ $('best').onclick=()=>{if(first){hub.limit=first.i;render()}};
+ $('cap').onchange=()=>{hub.limit=num('cap')+1;render()};
+ $('repairRole').onchange=()=>{hub.role=num('repairRole');render()}
+}
+
+const priorities=['P0 · Critical','P1 · High','P2 · Normal','P3 · Low'],states=['Backlog','Queued','Accepted','Escalated','Closed'],types=['Plan','Bug','Change'];
+function emptyHub(){return {auto:true,follow:false,role:0,limit:4,items:[]}}
+let hub=emptyHub(),focusId=0,progress='',filterState='All';
+function checkHub(h,t){
+ h.follow??=false;
+ if(typeof h.follow!=='boolean')throw Error('Invalid follow-up setting');
+ const id=n=>Number.isSafeInteger(n)&&n>=0;
+ const str=x=>typeof x==='string';
+ if(typeof h.auto!=='boolean'||!id(h.role)||h.role>=t.roles.length||!id(h.limit)||h.limit<1||h.limit>maxRepairs||!Array.isArray(h.items)||!h.items.every((x,i)=>
+ x.id===i+1&&str(x.title)&&str(x.body)&&id(x.task)&&x.task<t.tasks.length&&id(x.priority)&&x.priority<4&&types.includes(x.type)&&states.includes(x.status)&&id(x.tries)&&id(x.limit)&&x.limit>=1&&x.limit<=maxRepairs&&x.tries<=x.limit&&id(x.role)&&x.role<t.roles.length&&Array.isArray(x.log)&&x.log.every(l=>str(l.time)&&str(l.text)&&str(l.info)&&(!l.review||id(l.review)))
+ ))throw Error('Invalid ticket data');
+ return h
+}
+function logEntry(x,text,info='',review=0){
+ x.log.push({time:new Date().toLocaleString(),text,info,review})
+}
+function createTicket(title,body,type,priority,task,by){
+ let x={id:hub.items.length+1,title,body,type,priority,task,role:hub.role,limit:hub.limit,tries:0,status:type==='Plan'?'Backlog':'Queued',log:[]};
+ hub.items.push(x);logEntry(x,by+' opened '+type.toLowerCase()+' · '+priorities[priority],body);return x
+}
+function recordReview(x,row,v,author){
+ row.ticket=x.id;row.version=x.tries;
+ let yes=v.ballots.filter(b=>b===row.truth).length;
+ let check=v.fail===null?'No check':v.fail?'Check failed':'Check passed';
+ let findings=v.requests.map(r=>name(r.id)+(r.bug?' bug':' change')).join(', ');
+ let ballots=row.s.agents.map((a,i)=>name(a.id)+(v.ballots[i]===row.truth?' +':' −')).join(' · ');
+ logEntry(x,'v'+x.tries+' · '+author+' · '+label(v.approved)+' · '+yes+'/'+v.ballots.length+' yes',
+ 'Review #'+row.no+' · '+row.s.tasks[row.s.task]+' · '+(row.s.rule?'Weighted':'Equal')+' · '+check+' · Seed '+row.seed+
+ '\nSimulated proposal '+(row.truth?'valid':'defective')+' · '+(v.win?'correct decision':'review error')+
+ '\nReports: '+(findings||'none')+'\nBallots (+ approve, − reject): '+ballots,row.no)
+}
+function followUp(row,v){
+ if(!hub.follow||!v.approved||!v.requests.length)return;
+ let changes=v.requests.filter(r=>!r.bug);
+ if(!changes.length)return;
+ let prior=hub.items.find(x=>x.source===row.no);
+ if(prior)return prior;
+ let ids=changes.map(r=>name(r.id)).join(', ');
+ let plan=createTicket('Follow up on '+row.s.tasks[row.s.task]+' review #'+row.no,
+ 'Review the nonblocking suggestions from '+ids+'. The proposal passed. Revisit the acceptance criteria before queuing any change.','Plan',3,row.s.task,name(changes[0].id));
+ plan.source=row.no;row.follow=plan.id;
+ logEntry(plan,'Reviewers suggested a future change','Accepted proposal · no automatic revision',row.no);
+ return plan
+}
+function rejectedTicket(row){
+ let v=replay(row);
+ if(v.approved){followUp(row,v);return null}
+ let prior=hub.items.find(x=>x.log.some(l=>l.review===row.no));
+ if(prior)return prior;
+ let report=v.requests.find(r=>r.bug)||v.requests[0],bug=v.fail||report?.bug;
+ let x=createTicket(row.s.tasks[row.s.task]+' · '+(bug?'Defect':'Revision')+' from #'+row.no,
+ v.fail?'Reproduce the failed check and submit a corrected proposal.':'Address the rejecting reviewers’ findings and resubmit.',bug?'Bug':'Change',v.fail?1:2,row.s.task,report?name(report.id):'Review panel');
+ recordReview(x,row,v,'Original');return x
+}
+function ordered(){
+ const rank={Queued:0,Escalated:1,Backlog:2,Accepted:3,Closed:4};
+ return [...hub.items].sort((a,b)=>rank[a.status]-rank[b.status]||a.priority-b.priority||a.id-b.id)
+}
+function ownerFor(x){
+ let agents=rotation(s,x.task,x.role);
+ return agents[x.tries%agents.length]
+}
+function submitRevision(x,a){
+ const version=x.tries+1,repairSeed=(s.seed^Math.imul(x.id,0x539cf65b)^Math.imul(version,0x316ab22d))>>>0;
+ const truth=random(repairSeed)()<skill(a,x.task);
+ const seed=(s.seed+Math.imul(++seq,2654435761))>>>0;
+ const row={s:{...structuredClone(s),task:x.task},protocol:1,time:new Date().toLocaleString(),no:seq,seed,truth};
+ x.tries=version;
+ logEntry(x,name(a.id)+' submitted v'+version+' for review',s.roles[a.role]+' · '+s.tasks[x.task]+' · modeled success '+(skill(a,x.task)*100)+'% · repair seed '+repairSeed);
+ let v=replay(row);recordReview(x,row,v,name(a.id));
+ historyRows.unshift(row);historyRows.length=Math.min(200,historyRows.length);
+ if(v.approved){x.status='Accepted';logEntry(x,'Review accepted v'+version,v.win?'Proposal passed.':'Simulation warning: the review accepted a defective version.');
+ let plan=followUp(row,v);if(plan)logEntry(x,'Follow-up plan #'+plan.id+' added to backlog')}
+ else if(version>=x.limit){x.status='Escalated';logEntry(x,'Attempt limit reached · human review required','No more automatic submissions for this ticket.')}
+ else logEntry(x,'Returned for correction','Next owner: '+name(ownerFor(x).id))
+}
+const waitStep=()=>new Promise(r=>setTimeout(r,420));
+async function repair(id,once=false){
+ let x=hub.items[id-1];
+ if(phase||!x||x.status!=='Queued'||!fullGate(s,hub).pass)return;
+ let decision=ticketGate(x);if(!decision.pass)return;x.policy=decision.stamp;
+ focusId=id;page=4;filterState='All';
+ try{
+  for(let remaining=x.limit-x.tries;remaining>0&&x.status==='Queued';remaining--){
+   let a=ownerFor(x);
+   if(!a){x.status='Escalated';logEntry(x,'No eligible owner · human review required');break}
+   phase=5;progress=name(a.id)+' preparing v'+(x.tries+1)+' · '+s.roles[x.role];render();await waitStep();
+   phase=6;progress='Reviewing v'+(x.tries+1)+' · '+s.agents.length+' fresh ballots';render();await waitStep();
+   submitRevision(x,a);persist();
+   if(once)break
+  }
+ }finally{phase=0;progress='';render()}
+}
+function openTicket(id){if(phase)return;page=4;focusId=id;filterState='All';render()}
+function ticketStatus(id,status){
+ let x=hub.items[id-1];if(phase||!x||!states.includes(status)||status==='Queued'&&x.tries>=x.limit)return;
+ x.status=status;logEntry(x,'User moved ticket to '+status);openTicket(id)
+}
+function reprioritize(id,p){
+ let x=hub.items[id-1];if(phase||!x||!priorities[p])return;
+ x.priority=p;logEntry(x,'Priority changed to '+priorities[p]);render()
+}
+function inspectReview(no){
+ let i=historyRows.findIndex(x=>x.no===no);
+ if(phase||i<0)return;
+ page=2;render();let item=$('record'+i).parentElement;item.open=true;inspectRow(i);item.scrollIntoView({block:'center'})
+}
+
+function ticketView(){
+ let sorted=ordered(),next=sorted.find(x=>x.status==='Queued');
+ let items=sorted.filter(x=>filterState==='All'||filterState===x.status);
+ let x=items.find(x=>x.id===focusId)||items[0];
+ focusId=x?.id||0;
+ let off=phase||!admission.pass?'disabled':'';
+ const pick=(id,label,arr,j)=>'<label>'+label+'<select id="'+id+'">'+opts(arr,j)+'</select></label>';
+ const action=(caption,fn,attr='')=>'<button '+attr+' onclick="'+fn+'">'+caption+'</button>';
+ const pri=p=>'<b class="priority p'+p+'">'+priorities[p]+'</b>';
+ let settings='<details class=panel><summary>Correction policy · '+(hub.auto?'Automatic':'Manual')+' · '+hub.limit+' attempts · '+esc(s.roles[hub.role])+'</summary><p>New tickets inherit these settings. A new rejection creates one ticket with all reports. Automatic mode immediately processes that rejection. Manual tickets and future plans use the priority queue.</p><div class=tools>'+
+ pick('autoMode','New rejected decisions',['Queue only','Correct automatically'],+hub.auto)+pick('workerRole','Default repair role',s.roles,hub.role)+pick('budget','Maximum attempts',Array.from({length:maxRepairs},(_,i)=>i+1),hub.limit-1)+'</div><p>Each submission is a new simulated proposal. Its success probability is the assigned agent’s skill in that task. Deceptive agents always submit defective versions. The full team votes again, including the author. The 95% floor applies to each review type and the complete correction process. Existing tickets keep their own budgets.</p></details>';
+ let form='<details class=panel id=compose><summary>＋ Create ticket</summary><form id=newTicket><div class=tools>'+pick('kind','Type',types,0)+pick('priority','Priority',priorities,2)+pick('category','Task type',s.tasks,s.task)+pick('reporter','Reported by',['You',...s.agents.map(a=>name(a.id)+' · '+s.roles[a.role])],0)+'</div><label>Title<input id=subject required maxlength=120 placeholder="What needs to change?"></label><label>Details or acceptance criteria<textarea id=body maxlength=3000 rows=3></textarea></label><button class=primary>Create ticket</button></form></details>';
+ let queue='<section><div class=row><h2>Ticket hub · '+hub.items.length+'</h2>'+action(next?'Run next · #'+next.id:'Queue empty','repair('+(next?.id||0)+')',next&&ticketGate(next).pass?off+' class=primary':'disabled')+'</div><p>Queued work runs by priority, oldest first within a priority. Backlog plans wait for you.</p><div class=tools>'+pick('stateFilter','Show',['All',...states],['All',...states].indexOf(filterState))+'<small>'+sorted.filter(x=>x.status==='Escalated').length+' need human review</small></div><div class=queue>'+items.map(y=>'<button class="ticket '+(x===y?'current':'')+'" onclick="focusId='+y.id+';ticketView()"><div class=row>'+pri(y.priority)+'<small>#'+y.id+' · '+y.status+'</small></div><div class=wrap>'+esc(y.title)+'</div><small>'+y.type+' · '+esc(s.tasks[y.task])+' · '+y.tries+'/'+y.limit+' submissions</small></button>').join('')+'</div>'+(items.length?'':'<p>No matching tickets. Create a plan or run a defective proposal in Monitor.</p>')+'</section>';
+ let detail='<section><h2>Correction history</h2><p>Each revision keeps its owner, ballots, check result and decision here.</p></section>';
+ if(x){
+ let owner=ownerFor(x),canRun=x.status==='Queued'&&x.tries<x.limit;
+ let gate=ticketGate(x);if(!gate.pass)off='disabled';let controls=canRun?action('Run one attempt','repair('+x.id+',true)',off)+action('Run to stop','repair('+x.id+')',off+' class=primary'):'';
+ if(['Backlog','Escalated'].includes(x.status)&&x.tries<x.limit)controls+=action('Queue work',"ticketStatus("+x.id+",'Queued')");
+ if(x.status==='Queued')controls+=action('Defer',"ticketStatus("+x.id+",'Backlog')");
+ if(!['Closed','Accepted'].includes(x.status))controls+=action('Close manually',"ticketStatus("+x.id+",'Closed')");
+ detail='<section><div class=row><small>#'+x.id+' · '+x.type+' · '+esc(s.tasks[x.task])+'</small><b>'+x.status+'</b></div><h2 class=wrap>'+esc(x.title)+'</h2><p class="wrap note">'+esc(x.body)+'</p><div class=tools>'+pick('changePriority','Priority',priorities,x.priority)+pick('changeRole','Repair role',s.roles,x.role)+'</div><div class=notice role=status>'+esc(progress||(x.tries+' of '+x.limit+' submissions'+(canRun?' · Next owner '+(owner?name(owner.id):'missing'):'')+(x.status==='Escalated'?' · Human review required':'')))+'</div>'+(canRun&&!gate.pass?'<p class=bad>Locked · ticket success '+pct(gate.v.good)+'. Check the global gate, repair role and ticket budget.</p>':'')+'<div class=tools>'+controls+'</div><h3 class=space>Timeline · newest first</h3>'+[...x.log].reverse().map(l=>'<div class="line wrap"><small>'+esc(l.time)+'</small><h3>'+esc(l.text)+'</h3>'+(l.info?'<p class=note>'+esc(l.info)+'</p>':'')+(l.review&&historyRows.some(row=>row.no===l.review)?action('Inspect review #'+l.review,'inspectReview('+l.review+')'):'')+'</div>').join('')+'</section>'
+ }
+ html('view',settings+form+'<div class=ticketGrid>'+queue+detail+'</div>');
+ if(phase){$('view').querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=true);return}
+ $('autoMode').parentElement.insertAdjacentHTML('afterend',pick('followMode','Accepted with change requests',['Keep in review history','File one P3 backlog plan'],+hub.follow));
+ $('followMode').onchange=()=>{hub.follow=!!num('followMode');persist()};
+ $('autoMode').onchange=()=>{hub.auto=!!num('autoMode');persist();ticketView();$('view').querySelector('details').open=true};
+ $('budget').onchange=()=>{hub.limit=num('budget')+1;render();$('view').querySelector('details').open=true};
+ $('workerRole').onchange=()=>{hub.role=num('workerRole');render();$('view').querySelector('details').open=true};
+ $('stateFilter').onchange=()=>{filterState=['All',...states][num('stateFilter')];ticketView()};
+ if(x){
+ if(!x.tries&&['Backlog','Queued'].includes(x.status)){
+  $('changeRole').parentElement.insertAdjacentHTML('afterend',pick('ticketLimit','Ticket budget',Array.from({length:maxRepairs},(_,i)=>i+1),x.limit-1));
+  $('ticketLimit').onchange=()=>{x.limit=num('ticketLimit')+1;logEntry(x,'Attempt budget changed to '+x.limit);render()}
+ }
+ $('changePriority').onchange=()=>reprioritize(x.id,num('changePriority'));
+ $('changeRole').onchange=()=>{x.role=num('changeRole');logEntry(x,'Repair role changed to '+s.roles[x.role]);render()};
+ if(['Closed','Accepted'].includes(x.status))$('changeRole').disabled=$('changePriority').disabled=true
+ }
+ $('newTicket').onsubmit=e=>{
+ e.preventDefault();let title=$('subject').value.trim();if(!title||phase)return;
+ let a=s.agents[num('reporter')-1];
+ let y=createTicket(title,$('body').value.trim(),types[num('kind')],num('priority'),num('category'),a?name(a.id)+' · '+s.roles[a.role]:'You');
+ openTicket(y.id)
+ }
+}
+function hubMonitor(){
+ let t=hub.items[(last?.ticket||last?.follow||0)-1];
+ $('view').insertAdjacentHTML('afterbegin','<div class="row notice"><span>Rejected proposals · '+(hub.auto?'automatic correction':'queue only')+' · '+hub.limit+' attempts maximum</span>'+(t?btn('Ticket #'+t.id+' · '+t.status,'openTicket('+t.id+')'):btn('Ticket hub · '+hub.items.length,'openTicket(0)'))+'</div>')
+}
+
+let admission;
+
+function showExchange(row,v){
+ if(!v.requests)return '<small>Legacy ballot · no messages recorded</small>';
+ let route=row.s.route?'Coordinator':'Peer delivery';
+ return '<h3>'+route+' · '+v.requests.length+' requests · '+(row.s.route?'central replay':v.copies+' matching replicas')+'</h3><p>Ballot '+label(v.initial)+' → '+(v.fail===null?'no check':v.fail?'check failed':'check passed')+' → Final '+label(v.approved)+'</p>'+
+ (v.requests.length?'<div class=scroll>'+v.requests.map(r=>'<div class="line row"><span><b>'+name(r.id)+'</b> '+(row.s.route?'→ Coordinator ':'')+'→ '+(r.to?name(r.to):'Test runner')+'</span><span>'+(r.bug?'Bug report · reproduce failure':'Change request · review acceptance criteria')+'</span><span class="'+(v.fail?'bad':'good')+'">'+(v.fail?'Check failed':'No failure reproduced')+'</span></div>').join('')+'</div><small>One simulated check per proposal. Replies reuse its result. A failed check blocks approval.</small>':'<p>All voters approved. No requests were sent.</p>')
+}
+function protocolPanel(){
+ $('view').insertAdjacentHTML('afterbegin','<section><div class=row><h2>Communication policy</h2><small>Only a rejection opens a request</small></div><div class=tools>'+field('detect','Detection on defective proposals %',s.detect)+field('fp','False alarm on valid proposals %',s.fp)+'</div><p>Each rejecting agent contacts a peer in another group when possible. The recipient requests a shared test. A failed test vetoes approval. Check rates are assumptions independent of the ballots.</p></section>');
+ for(let id of ['detect','fp'])$(id).onchange=()=>updateInput($(id),()=>s[id]=num(id))
+}
+function roleControl(i){
+ return '<div class=tools><label>Pick color<input aria-label="Pick role color" type=color value="'+s.colors[i]+'" onchange="edit(()=>s.colors['+i+']=this.value)"></label><label>Hex<input maxlength=7 style="width:95px" value="'+s.colors[i]+'" onchange="edit(()=>s.colors['+i+']=this.value)"></label><label>On rejection<select onchange="edit(()=>s.kinds['+i+']=+this.value)">'+opts(['Bug report','Change request'],s.kinds[i])+'</select></label></div>'
+}
+function explanation(){
+ $('view').insertAdjacentHTML('afterbegin','<section><h2>Per-review component of the 95% rule</h2><p>Let A be ballot accuracy, U the probability all ballots are correct and Z the probability all are wrong. A valid proposal survives with probability A − (A − U) × false alarm rate. A defective proposal is rejected with probability A + (1 − A − Z) × detection rate. Unanimous approvals skip the check. All calculations use fractions.</p><p>For weighted votes we round each correct weight down to units of 1/32 and count only sums strictly above half the original total, with a small numerical margin. This yields a lower bound. The app uses this bound for admission, never the random trial estimate.</p><h2>Sealed peer broadcast</h2><p>After private ballots are sealed, dissenters request checks. Peers use one common test outcome and independently reduce the same complete event set. Each replica sees a different delivery order with a duplicate. IDs deduplicate ballots and weights are added in roster order. Central mode routes requests through one coordinator and uses one tally.</p><p>Determinism requires the same ballots and test result. This local simulation assumes reliable delivery, fixed identities and a trusted test runner. It does not implement distributed Byzantine agreement. A deceptive voter can vote incorrectly but cannot forge check results.</p></section>')
+}
+
+const $=id=>document.getElementById(id),html=(id,v)=>$(id).innerHTML=v,txt=(id,v)=>$(id).textContent=v;
+const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),pct=v=>(v*100).toFixed(3)+'%',num=id=>+$(id).value;
+const storage='agora-team-1',tabs=['Monitor','Team','History','Model','Tickets','Reliability'];
+let s=initialize(make()),historyRows=[],page=0,selected=1,seq=0,phase=0,last=null,cache=null,estimate,summary,saveOK=true;
+const name=id=>'A'+String(id).padStart(2,'0'),opts=(xs,i)=>xs.map((x,j)=>'<option value="'+j+'" '+(i===j?'selected':'')+'>'+esc(x)+'</option>').join('');
+const btn=(label,action)=>'<button onclick="'+action+'">'+label+'</button>';
+function theme(d){document.documentElement.classList.toggle('dark',d);txt('theme',d?'☀ Light':'☾ Dark');try{localStorage.setItem('agora-theme',d?'dark':'light')}catch{}}
+let dark=matchMedia('(prefers-color-scheme: dark)').matches;
+try{if(localStorage.getItem('agora-theme'))dark=localStorage.getItem('agora-theme')==='dark';let data=JSON.parse(localStorage.getItem(storage));if(data)restore(data)}catch{saveOK=false}
+theme(dark);$('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'));
+function workspace(){return {s,historyRows,seq,hub}}
+function persist(){
+ try{localStorage.setItem(storage,JSON.stringify(workspace()));saveOK=true}catch{saveOK=false}
+ txt('save',saveOK?'Saved in this browser · last 200 decisions · synthetic agents':'Browser storage unavailable · export to keep your work')
+}
+function valid(t){
+ const index=(n,a)=>Number.isInteger(n)&&n>=0&&n<a.length,prob=n=>typeof n==='number'&&n>=0&&n<=100;
+ return t.target===95&&[0,1].includes(t.route)&&prob(t.detect)&&prob(t.fp)&&Array.isArray(t.kinds)&&t.kinds.length===t.roles.length&&t.kinds.every(x=>[0,1].includes(x))&&[t.names,t.tasks,t.roles].every(a=>Array.isArray(a)&&a.length>0&&a.length<=101&&a.every(x=>typeof x==='string'&&x.length>0&&x.length<=40))&&t.colors.length===t.roles.length&&t.colors.every(x=>typeof x==='string'&&/^#[a-f0-9]{6}$/i.test(x))&&t.groups.length===t.names.length&&t.groups.every(prob)&&prob(t.global)&&prob(t.target)&&[0,1].includes(t.rule)&&index(t.task,t.tasks)&&Number.isInteger(t.seed)&&t.seed>=0&&t.seed<=4294967295&&Number.isSafeInteger(t.next)&&t.agents.length<=101&&t.agents.length%2===1&&new Set(t.agents.map(a=>a.id)).size===t.agents.length&&t.agents.every(a=>Number.isSafeInteger(a.id)&&a.id>0&&a.id<t.next&&index(a.role,t.roles)&&index(a.g,t.groups)&&typeof a.brief==='string'&&a.brief.length<=4000&&Array.isArray(a.repair)&&a.repair.length===t.tasks.length&&a.repair.every(v=>v===null||prob(v))&&typeof a.bad==='boolean'&&a.p.length===t.tasks.length&&a.p.every(prob))
+}
+function restore(d){
+ initialize(migrate(d.s));d.historyRows.forEach(x=>initialize(migrate(x.s),true));
+ if(!valid(d.s)||!Number.isSafeInteger(d.seq)||d.seq<0||d.historyRows.length>200||!d.historyRows.every(x=>valid(x.s)&&Number.isInteger(x.no)&&Number.isInteger(x.seed)&&typeof x.time==='string'&&typeof x.truth==='boolean'))throw Error();
+ hub=checkHub(d.hub??emptyHub(),d.s);focusId=0;filterState="All";s=d.s;historyRows=d.historyRows;seq=d.seq;selected=s.agents[0].id;last=null
+}
+function edit(fn){
+ if(phase)return;
+ let old=structuredClone(s);fn();initialize(s);
+ if(!valid(s)){s=old;alert('Check the values. Percentages must be 0–100, with an odd team of 1–101.')}
+ let oldTable=document.querySelector('.scroll'),pos=oldTable&&[oldTable.scrollTop,oldTable.scrollLeft],y=scrollY;
+ last=null;render();
+ if(pos&&page===1){let table=document.querySelector('.scroll');table.scrollTop=pos[0];table.scrollLeft=pos[1];scrollTo(0,y)}
+}
+function field(id,label,v,max=100){return '<label>'+label+'<input id="'+id+'" type=number min=0 max='+max+' step=any value="'+v+'"></label>'}
+function updateInput(el,fn){
+ if(el.type==='number'&&(el.value===''||!el.validity.valid)){el.reportValidity();render();return}
+ edit(fn)
+}
+function render(){
+ agoraBusy('simulation',!!phase)
+ let key=JSON.stringify([s,hub.limit,hub.role]);
+ if(cache!==key){admission=fullGate(s,hub);summary=exact(s);estimate=batch(s);cache=key}
+ const n=s.agents.length,m=(n+1)/2,e=estimate;
+ html('tabs',tabs.map((x,i)=>'<button '+(phase?'disabled':'')+' class="'+(page===i?'sel':'')+'" onclick="page='+i+';render()">'+x+'</button>').join(''));
+ txt('heading',['Team monitor','Configure team','Decision history','Voting model','Tickets & corrections','End-to-end reliability'][page]);
+ txt('caption',n+' synthetic voters · '+m+' for majority · '+s.agents.filter(a=>a.bad).length+' deceptive · '+s.groups.length+' correlation groups');
+ html('controls','<label>Task type<select id=task>'+opts(s.tasks,s.task)+'</select></label><label>Decision rule<select id=rule>'+opts(['Equal majority','Task log-odds'],s.rule)+'</select></label>'+'<label>Delivery<select id=route>'+opts(['Peer broadcast','Coordinator'],s.route)+'</select></label>'+field('seed','Seed',s.seed,4294967295));
+ for(let id of ['task','rule','route','seed']){$(id).disabled=!!phase;$(id).onchange=()=>updateInput($(id),()=>s[id]=num(id))}
+ for(let id of ['reset','upload','download'])$(id).disabled=!!phase;
+ let card=(label,value,detail)=>'<div class=stat><small>'+label+'</small><b>'+value+'</b><small>'+detail+'</small></div>';
+ let win=s.rule?e.w:summary.acc;
+ html('stats',card(s.rule?'Weighted · sampled':'Majority · exact',pct(win),'Selected task · before checks')+card('Independent majority',pct(summary.iid),'Same skills, no shared draws')+card('Grouped majority',pct(summary.acc),'Exact · '+(10000*(1-summary.acc)).toFixed(1)+' errors / 10k')+card('Weighted vs equal',(e.delta>=0?'+':'')+(100*e.delta).toFixed(2)+' pp','Paired estimate · '+e.n.toLocaleString()+' tasks'));
+ gateView();[monitor,team,historyView,model,ticketView,reliabilityView][page]();if(page===1){protocolPanel();profilePanel()}if(page===3)explanation();persist()
+}
+function legend(){return s.roles.map((r,i)=>'<span class=tag><i class=dot style="--c:'+s.colors[i]+'"></i>'+esc(r)+' · '+s.agents.filter(a=>a.role===i).length+'</span>').join('')}
+function replay(row){
+ const x=sampler(row.s,row.seed)();return row.protocol===1?{...x,...exchange(row,x)}:{...x,win:row.s.rule?x.weighted:x.equal}
+}
+function label(b){return b?'Approve':'Reject'}
+function result(ok){return '<b class="'+(ok?'good':'bad')+'">'+(ok?'Correct':'Wrong')+'</b>'}
+function monitor(){
+ html('view','<section><div class=row><div><h2>Private ballot</h2><small>Simulated workflow · hidden answer revealed after voting</small></div><div class=tools><select aria-label="Ground truth" id=truth><option>Random truth</option><option>Valid proposal</option><option>Defective proposal</option></select><button class=primary id=run>Run decision →</button></div></div><div class=legend>'+legend()+'</div><div id=board></div><div class=notice id=status role=status></div><div id=agent></div></section><div class=split><section><h2>Correct votes per task</h2><div class=bars>'+summary.hist.map((v,i)=>'<i title="'+i+' correct · '+pct(v)+'" style="background:var(--'+(i>s.agents.length/2?'good':'bad')+');height:'+100*v/Math.max(...summary.hist)+'%"></i>').join('')+'</div><div class=row><small>0 correct</small><small>Equal majority · exact</small><small>'+s.agents.length+' correct</small></div></section><section id=paired></section></div><p>These are synthetic decisions with known answers. The monitor does not connect to live agents or change your project.</p>');
+ let a=prep(s),v=last?replay(last):null;
+ html('board',a.map((x,i)=>'<button title="'+esc(s.roles[x.role])+'" style="--c:'+s.colors[x.role]+'" class="person '+(selected===x.id?'active':'')+'" onclick="selected='+x.id+';monitor()"><b>'+name(x.id)+' · '+x.p[s.task]+'%</b><span>'+esc(s.roles[x.role])+'</span><small>'+esc(s.names[x.g])+(x.bad?' · deceptive':'')+'</small><span class="'+(v&&!phase?(v.ballots[i]?'good':'bad'):'')+'">'+(phase?['','Assigned','Reviewing','Vote sealed','Checking'][phase]:v?label(v.ballots[i]===last.truth):'Ready')+'</span></button>').join(''));
+ txt('status',phase?['','Task assigned','Reviewers are evaluating independently','Private ballots collected','Routing requests and checking the proposal'][phase]:v?'#'+last.no+' · '+label(v.win===last.truth)+' · '+(v.win?'Correct':'Wrong')+' · '+v.count+'/'+a.length+' correct ballots · Truth: '+(last.truth?'valid':'defective')+' · Shared draw: '+(v.shared?'whole team':s.names.filter((_,i)=>v.groups[i]).join(', ')||'none'):'Select an agent for details or run a decision.');
+ let x=a.find(a=>a.id===selected)||a[0];
+ let records=historyRows.flatMap(row=>{let i=row.s.agents.findIndex(t=>t.id===x.id);return i<0?[]:[replay(row).ballots[i]]});
+ html('agent','<b>'+name(x.id)+' · '+esc(s.roles[x.role])+'</b> &nbsp; '+esc(s.tasks[s.task])+' '+x.p[s.task]+'% · Weight '+(s.rule?x.w.toFixed(2):1)+' · '+records.filter(Boolean).length+'/'+records.length+' correct across retained tasks and settings');
+ $('agent').insertAdjacentHTML('beforeend','<p class=wrap>'+esc(x.brief)+'</p>'+btn('Configure '+name(x.id),'goProfile('+x.id+')'));$('board').parentElement.insertAdjacentHTML('afterend','<section><h2>Message trace</h2>'+(v?showExchange(last,v):'<p>Rejecting agents send bug reports or change requests after voting. Choose a defective proposal to try it.</p>')+'</section>');$('run').disabled=!!phase||!admission.pass;if(!admission.pass)txt('run','Locked · below 95%');$('truth').disabled=!!phase;$('run').onclick=run;paired();hubMonitor()
+}
+function paired(){
+ let e=estimate;
+ html('paired','<h2>Same ballots, two rules</h2><p>Equal '+pct(e.e)+' · Weighted '+pct(e.w)+'</p><p><b class=good>'+e.gain+' mistakes fixed</b> · <b class=bad>'+e.loss+' introduced</b></p><small>'+e.ties+' weighted ties used equal majority. Paired standard error '+(100*e.se).toFixed(3)+' percentage points. Estimates depend on the seed and model.</small>')
+}
+async function run(){
+ if(phase||!fullGate(s,hub).pass)return;
+ let seed=(s.seed+Math.imul(++seq,2654435761))>>>0;
+ let truth=($('truth').selectedIndex===0&&random(seed^1234567)()<.5)||$('truth').selectedIndex===1;
+ last=null;
+ for(phase=1;phase<=4;phase++){render();await new Promise(r=>setTimeout(r,550))}
+ phase=0;last={protocol:1,s:structuredClone(s),time:new Date().toLocaleString(),no:seq,seed,truth};historyRows.unshift(last);historyRows.length=Math.min(200,historyRows.length);let ticket=rejectedTicket(last);render();if(ticket&&hub.auto)await repair(ticket.id)
+}
+
+function rename(key,i){
+ let x=prompt('Label, up to 40 characters',s[key][i]);if(x&&x.trim())edit(()=>s[key][i]=x.trim())
+}
+function add(key){
+ let x=prompt('New label, up to 40 characters');if(!x||!x.trim())return;
+ edit(()=>{s[key].push(x.trim());if(key==='roles'){s.colors.push('#6485cd');s.kinds.push(1)}if(key==='names')s.groups.push(0);if(key==='tasks'){s.agents.forEach(a=>{a.p.push(75);a.repair.push(null)});s.task=s.tasks.length-1}})
+}
+function numberCell(value,path){
+ return '<input aria-label="Percentage" type=number value="'+value+'" step=any min=0 max=100 onchange="updateInput(this,()=>'+path+'=+this.value)">'
+}
+function team(){
+ let t=s.tasks.map((x,i)=>'<th>'+btn(esc(x)+' %','rename(\'tasks\','+i+')')+'</th>').join('');
+ html('view','<section><div class=row><h2>Apply accuracy in bulk</h2><button onclick="add(\'tasks\')">+ Task type</button></div><p>Replace selected skill values across a role, a shared model family or the entire team. You can then override any individual cell.</p><div class=tools><label>Members<select id=scope>'+opts(['Entire team',...s.roles.map(x=>'Role · '+x),...s.names.map(x=>'Group · '+x)],0)+'</select></label><label>Skill<select id=skill>'+opts([...s.tasks,'All task types'],s.task)+'</select></label>'+field('bulk','Accuracy %',75)+'<button class=primary id=apply>Apply values</button></div></section><div class=split><section><div class=row><h2>Roles & colors</h2>'+btn('+ Role',"add(\'roles\')")+'</div><p>Click a label to rename. A role describes work. Skills determine the ballot probabilities.</p>'+s.roles.map((x,i)=>'<div class="row line"><div class=tools>'+roleControl(i)+btn(esc(x),'rename(\'roles\','+i+')')+'</div>'+s.agents.filter(a=>a.role===i).length+' agents</div>').join('')+'</section><section><div class=row><h2>Shared errors</h2>'+btn('+ Group',"add(\'names\')")+'</div><p>Chance of using a shared draw on each task. A team-wide draw overrides all groups. Set all to 0 for independence.</p><div class="row line"><b>Whole team</b><span>'+numberCell(s.global,'s.global')+' %</span></div>'+s.names.map((x,i)=>'<div class="row line">'+btn(esc(x),'rename(\'names\','+i+')')+'<small>'+s.agents.filter(a=>a.g===i).length+' agents</small><span>'+numberCell(s.groups[i],'s.groups['+i+']')+' %</span></div>').join('')+'</section></div><section><div class=row><h2>Agent roster · '+s.agents.length+'</h2><div class=tools>'+btn('+ Add pair','pair()')+btn('Remove selected pair','removePair()')+'</div></div><p>Add or remove two at once to preserve an odd count. New voters start at 75% on each task. Click task headers to rename. Deceptive voters retain their claimed skill but always vote incorrectly.</p><div class=scroll><table><thead><tr><th>Pick</th><th>Agent</th><th>Role</th><th>Group</th>'+t+'<th>Deceptive</th></tr></thead><tbody>'+s.agents.map((a,i)=>{
+ let ref='s.agents['+i+']';
+ return '<tr><td><input type=checkbox aria-label="Pick '+name(a.id)+'" class=pick value='+a.id+'></td><td><i class=dot style="--c:'+s.colors[a.role]+'"></i>' +btn(name(a.id),'goProfile('+a.id+')')+'</td><td><select aria-label="Role" onchange="edit(()=>'+ref+'.role=+this.value)">'+opts(s.roles,a.role)+'</select></td><td><select aria-label="Group" onchange="edit(()=>'+ref+'.g=+this.value)">'+opts(s.names,a.g)+'</select></td>'+a.p.map((p,j)=>'<td>'+numberCell(p,ref+'.p['+j+']')+'</td>').join('')+'<td><input aria-label="Deceptive" type=checkbox '+(a.bad?'checked':'')+' onchange="edit(()=>'+ref+'.bad=this.checked)"></td></tr>'
+ }).join('')+'</tbody></table></div><p><small>The manager is a regular voter. A separate deterministic coordinator collects votes, reveals the answer and records the outcome.</small></p></section>');
+ $('apply').onclick=()=>updateInput($('bulk'),()=>{
+ let j=num('scope'),k=num('skill');
+ s.agents.forEach(a=>{if(!j||(j<=s.roles.length?a.role===j-1:a.g===j-1-s.roles.length))a.p=a.p.map((v,i)=>i===k||k===s.tasks.length?num('bulk'):v)})
+ })
+}
+function pair(){
+ if(s.agents.length>=101)return alert('Team limit is 101.');
+ edit(()=>{for(let i=0;i<2;i++)s.agents.push({id:s.next++,role:0,g:s.agents.length%s.groups.length,p:s.tasks.map(()=>75),bad:false})})
+}
+function removePair(){
+ let ids=Array.from(document.querySelectorAll('.pick:checked'),x=>+x.value);
+ if(ids.length!==2)return alert('Pick exactly two agents.');
+ edit(()=>{s.agents=s.agents.filter(a=>!ids.includes(a.id));selected=s.agents[0].id})
+}
+function historyView(){
+ html('view','<section><h2>Individual decisions</h2><p>Each monitored decision saves its team, skills, truth and seed. Open a row to inspect private votes after reveal. The 20,000-task comparisons are separate.</p><div id=log>'+(historyRows.map((x,i)=>{
+ let v=replay(x);return '<details ontoggle="if(this.open)inspectRow('+i+')"><summary>#'+x.no+' · '+esc(x.time)+' · '+esc(x.s.tasks[x.s.task])+' · '+(x.s.rule?'Weighted':'Equal')+' · '+label(v.win===x.truth)+' · '+result(v.win)+'</summary><div id="record'+i+'"></div></details>'
+ }).join('')||'No decisions yet. Run a decision on the Monitor tab.')+'</div></section><section><h2>Agent track record</h2><p>Includes past configurations. Click an ID to inspect its most recent votes.</p><div id=track></div></section>');
+ let byId=new Map();
+ for(let x of historyRows){let v=replay(x);x.s.agents.forEach((a,i)=>{
+ if(!byId.has(a.id))byId.set(a.id,[]);
+ byId.get(a.id).push({x,a,ok:v.ballots[i]})
+ })}
+ html('track',Array.from(byId,([id,rows])=>'<details class=line><summary>'+name(id)+' · '+rows.filter(r=>r.ok).length+'/'+rows.length+' correct</summary>'+rows.map(({x,a,ok})=>'<p>#'+x.no+' · '+esc(x.s.roles[a.role])+' · '+esc(x.s.tasks[x.s.task])+' · '+a.p[x.s.task]+'% · '+label(ok===x.truth)+' · '+result(ok)+'</p>').join('')+'</details>').join(''))
+}
+function inspectRow(i){
+ if(page!==2||!$('record'+i)||!historyRows[i])return;
+ let row=historyRows[i],t=row.s,v=replay(row);
+ html('record'+i,(Number.isInteger(row.ticket)&&hub.items[row.ticket-1]?btn('Ticket #'+row.ticket+' · v'+row.version,'openTicket('+row.ticket+')'):'')+showExchange(row,v)+'<p>Truth '+(row.truth?'valid':'defective')+' · Seed '+row.seed+' · Equal '+result(v.equal)+' · Weighted '+result(v.weighted)+'</p><div class=scroll><table><tr><th>ID</th><th>Role</th><th>Group</th><th>Skill</th><th>Weight</th><th>Instructions</th><th>Vote</th><th>Result</th></tr>'+prep(t).map((a,j)=>'<tr><td>'+name(a.id)+'</td><td>'+esc(t.roles[a.role])+'</td><td>'+esc(t.names[a.g])+'</td><td>'+a.p[t.task]+'%'+(a.bad?' deceptive':'')+'</td><td>'+(t.rule?a.w.toFixed(3):1)+'</td><td><details><summary>View</summary><p style="white-space:pre-wrap;width:250px" class=wrap>'+esc(a.brief)+'</p></details></td><td>'+label(v.ballots[j]===row.truth)+'</td><td>'+result(v.ballots[j])+'</td></tr>').join('')+'</table></div>')
+}
+function model(){
+ html('view','<section id=paired></section><section><h2>What the numbers mean</h2><p>Each skill is the chance of a correct binary judgment for this task type. The simulator assumes symmetric errors on valid and defective proposals. Skills and group settings are examples. They are not measurements of real models.</p><h3>Shared draws</h3><p>First sample whether everyone shares a uniform draw U. Otherwise sample each group independently to decide if it shares a draw. Remaining agents draw independently. An honest voter is correct when U falls below its skill. This keeps every marginal skill unchanged.</p><p>For two honest agents with skills p and q in one group, the chance of sharing a draw is c = global + (1 − global) × group, using fractions. Across groups c = global. Their covariance is c × [min(p,q) − pq]. Divide by √[p(1−p)q(1−q)] for correlation when defined. Equal nonconstant skills give correlation c. Different skills generally give less.</p><h3>Exact majority</h3><p>For independent ballots, multiply the probability polynomials (1−p)+pz. For shared ballots, the sorted skill thresholds partition the unit interval by correct vote count. Mix these distributions for each group, convolve groups, then mix in the whole-team draw. Sum the probabilities above half.</p><h3>Task weighting</h3><p>Weight = ln(p / (1−p)), using the task skill clipped to 50–99% to avoid negative or infinite influence. Equal majorities break weighted ties. An adversary still receives the weight of its claimed skill. The independent rule assumes known symmetric reliability, equal priors and equal error costs. Clipping, dependence or deception can remove its optimality.</p><p>The same seeded ballots feed both rules. The paired difference is in percentage points. Its sampling error excludes uncertainty about inputs. Changes to target and rule do not redraw the ballots.</p><h3>Calibration</h3><p>For each task type, record private votes against independently verified outcomes. Estimate skill on training examples and test on separate projects. Check false approvals and false rejections separately. Compare the vote-count histogram with real outcomes before trusting a 99% target.</p><p><a href="https://www.cambridge.org/core/services/aop-cambridge-core/content/view/5D9ABD56BE8CD517375DCAB8AB452BB5/S0021900200004939a.pdf/ranking_of_weighted_majority_rules.pdf">Weighted majority rules</a> · <a href="https://proceedings.mlr.press/v267/kim25e.html">Correlated errors in LLMs</a></p></section>')
+}
+$('download').onclick=()=>{
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(workspace())],{type:'application/json'}));a.download='agora-team.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+};
+$('upload').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+ let f=$('file').files[0];if(!f)return;
+ try{let data=JSON.parse(await f.text());if(!phase&&confirm('Replace the team, tickets and history with this workspace?')){restore(data);page=0;render()}}catch{alert('Invalid Agora workspace.')}finally{$('file').value=''}
+};
+$('reset').onclick=()=>{if(confirm('Reset the team and clear all tickets and local decision history? Export first to keep a copy.')){hub=emptyHub();focusId=0;filterState="All";s=initialize(make());historyRows=[];selected=1;seq=0;last=null;page=0;render()}};
+render();
+
+</script></html>

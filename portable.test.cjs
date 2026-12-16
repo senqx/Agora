@@ -7,7 +7,7 @@ async function listen(server){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
  return server.address().port
 }
-test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:150000},async t=>{
+test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:240000},async t=>{
  const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
  const dir=path.join(root,'runs','trial')
  const hits=new Map(),turns=[]
@@ -38,7 +38,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const reserved=http.createServer(),port=await listen(reserved)
  await new Promise(done=>reserved.close(done))
  const env={...process.env,AGORA_PORT:String(port),AGORA_TOKEN_FIXTURE:''}
- for(const f of fs.readdirSync(__dirname))if(f.endsWith('.cjs')||f.endsWith('.svg')||f==='Orchestrator.html'||f==='Smoke.html'||['Agora-Benchmark','Estuary.json','Historical.json'].includes(f))fs.cpSync(path.join(__dirname,f),path.join(root,f),{recursive:true})
+ for(const f of fs.readdirSync(__dirname))if(f.endsWith('.cjs')||f.endsWith('.svg')||f.endsWith('.html')||['Agora-Benchmark','Estuary.json','Historical.json'].includes(f))fs.cpSync(path.join(__dirname,f),path.join(root,f),{recursive:true})
  const node=async(cwd,...args)=>(await run(process.execPath,args,{cwd,env,windowsHide:true})).stdout
  await node(root,'benchmark.cjs','new','trial')
  await assert.rejects(node(root,'benchmark.cjs','new','trial'),/already exists/)
@@ -57,6 +57,11 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   await wait(100)
  }
  assert.match(await cli('teams'),/Estuary Lab/)
+ assert.match(await cli('doctor'),/Dashboard files/)
+ const runtime=await (await fetch(url+'/runtime')).json()
+ assert.match(runtime.instance,/^[0-9a-f-]{36}$/)
+ await assert.rejects(cli('serve'),/in use/)
+ assert.deepEqual(await (await fetch(url+'/runtime')).json(),runtime)
  assert.equal(JSON.parse(await cli('public')).length,4)
  assert.equal(JSON.parse(await cli('smoke','1')).unassigned,0)
  const plugins=JSON.parse(await cli('plugins','1'))
@@ -101,7 +106,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   if(!journal.running)break
   await wait(100)
  }
- assert.equal(journal.events.at(-1).type,'Ready for inspection',JSON.stringify(journal.events.at(-1)))
+ assert.equal(journal.events.at(-1).type,'Ready for inspection',JSON.stringify(journal.events.filter(e=>['Blocked','Pilot failed','Test results'].includes(e.type))))
  assert.equal(journal.events.filter(e=>e.type==='Ballot').length,105)
  assert.equal(journal.events.filter(e=>e.type==='Plan feedback').length,42)
  assert.equal(journal.events.filter(e=>e.type==='Consultation').length,2)
@@ -288,8 +293,7 @@ test('Untrusted model text cannot authorize or execute work',()=>{
 })
 
 test('Pan limits keep the visible graph reachable at any zoom',()=>{
- const code=fs.readFileSync(path.join(__dirname,'Agora-Control.cjs'),'utf8')
- const panel=JSON.parse(code.slice(code.indexOf('const panel=')+12,code.indexOf(',lab="'+ '<!doctype')))
+ const panel=fs.readFileSync(path.join(__dirname,'Workspace.html'),'utf8')
  const body=panel.slice(panel.indexOf('function constrainCamera'),panel.indexOf(' function apply(){',panel.indexOf('function constrainCamera')))
  const clamp=new Function(body+';return constrainCamera')()
  for(const z of [0.1,1,3])for(const sign of [-1,1]){

@@ -33,13 +33,12 @@ async function request(ask,agent,prompt,schema,check,max=1200){
 }
 async function skills({actors,manager,ask,event,goal,available=[]}){
  const schema=format('project_skills',record({skills:list(record({name:field(60),guide:field(480),agents:list(member(actors),1,actors.length)}),1,6)}))
- const prompt='Suggest project skills before starting work. Return JSON {"skills":[{"name":"short skill title","guide":"specific reusable procedure and how to verify it","agents":[1]}]}. Match each to relevant numeric agents. Prefer suitable published skills. No shell instructions.\n'+goal+'\nRoles:\n'+roster(actors)+'\nPublished skills: '+JSON.stringify(available.map(x=>x.name))
+ const prompt='Suggest project skills before starting work. Return JSON {"skills":[{"name":"short skill title","guide":"specific reusable procedure and how to verify it","agents":[1]}]}. Match each to relevant numeric agents. Suggest only new procedures. Published skills already have assignments. No shell instructions.\n'+goal+'\nRoles:\n'+roster(actors)+'\nPublished skills: '+JSON.stringify(available.map(x=>x.name))
  const result=await request(ask,manager,prompt,schema,data=>{
   if(!Array.isArray(data.skills)||!data.skills.length||data.skills.length>6)throw Error('Missing skills')
   return data.skills.map(({name,guide,agents})=>{
    if(!valid(name,60)||!valid(guide,480)||!Array.isArray(agents)||!agents.length||!agents.every(id=>actors.some(a=>a.id===id)))throw Error('Invalid skill assignment')
-   const published=available.find(x=>x.name===name||x.name===name+'.md')
-   return {name,guide:published?.text?.slice(0,1500)||guide,agents:[...new Set(agents)]}
+   return {name,guide,agents:[...new Set(agents)]}
   })
  },1800)
  for(const [index,s] of result.entries())event('Skill proposal','# '+s.name+'\n\n'+s.guide+'\n\nAssigned to '+s.agents.map(id=>'A'+id).join(', '),{actor:0,fileTitle:'skill-'+s.name,sequence:index+1,agents:s.agents})
@@ -134,3 +133,65 @@ function mergeRepairs(source,actors,tasks){
  return lines.join('\n')
 }
 Object.assign(module.exports,{repairs,mergeRepairs,patchFormat})
+
+// One output contract per independent contribution. Only the integrator owns the document.
+function componentPlan(schema,actors){
+ const tasks=schema.json_schema.schema.properties.tasks
+ tasks.minItems=Math.min(2,actors.length)
+ tasks.maxItems=Math.min(4,actors.length)
+ const id={type:'string',pattern:'^[A-Za-z][A-Za-z0-9_]{0,39}$'}
+ tasks.items=record({...tasks.items.properties,fn:id,args:list(id,0,5),returns:field(140),exampleArgs:field(240),expected:field(240)})
+ return schema
+}
+function contracts(plan,eligible){
+ const seen=new Set(),owners=new Set(),work=new Set()
+ if(plan.tasks.length<Math.min(2,eligible.length)||plan.tasks.length>Math.min(4,eligible.length))throw Error('Use 2 to 4 separate functions when possible.')
+ for(const t of plan.tasks){
+  if(!eligible.some(a=>a.id===t.owner)||owners.has(t.owner)||t.after.length)throw Error('Choose distinct available engineers and independent tasks.')
+  if(typeof t.fn!=='string'||!Array.isArray(t.args)||t.args.length>5||![t.fn,...t.args].every(x=>typeof x==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x))||!valid(t.returns,140))throw Error('Use simple JavaScript names and specify the return value.')
+  const values=JSON.parse(t.exampleArgs),expected=JSON.parse(t.expected)
+  if(!Array.isArray(values)||values.length!==t.args.length)throw Error('Example arguments must supply exactly one value per parameter.')
+  if(!valid(t.exampleArgs,240)||!valid(t.expected,240))throw Error('Supply a compact, deterministic example.')
+  if(/^(?:agent|engineer|task|component)\s*#?\d+$/i.test(t.title))t.title=t.fn.replace(/([a-z])([A-Z])/g,'$1 $2')
+  const key=t.fn.toLowerCase(),scope=t.work.toLowerCase().replace(/\s+/g,' ')
+  if(seen.has(key)||work.has(scope))throw Error('Duplicate interface or assignment. Split responsibilities.')
+  require('node:vm').compileFunction('"use strict";',[t.fn,...t.args])
+  seen.add(key);work.add(scope);owners.add(t.owner)
+  t.signature=t.fn+'('+t.args.join(', ')+')'
+  t.work=t.signature+' returns '+t.returns+'. '+t.work+' Example arguments '+JSON.stringify(values)+' should return '+JSON.stringify(expected)
+ }
+ return plan
+}
+const bodyFormat=format('function_body',record({body:field(2200)}))
+function componentSource(task,raw){
+ const {body}=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''))
+ if(!valid(body,2200)||/<\/?(?:script|html|body|style)\b|\x60{3}|\b(?:function|class|document|window|globalThis|localStorage)\b/i.test(body)||!/\breturn\b/.test(body))throw Error('Return only a short pure function body with a return statement. No wrapper, document, or additional functions.')
+ require('node:vm').compileFunction('"use strict";\n'+body,task.args)
+ return 'function '+task.signature+' {\n'+body.trim()+'\n}'
+}
+// Run the approved example only in the same isolated browser as the pilot.
+async function checkComponent(task,source,run,signal){
+ const args=JSON.stringify(JSON.parse(task.exampleArgs)).replaceAll('<','\\u003c')
+ const expected=JSON.stringify(JSON.parse(task.expected)).replaceAll('<','\\u003c')
+ const page='<output id="result">No output</output><script>"use strict";\n'+
+  '\n;(()=>{const el=document.querySelector("#result");try{const actual=('+source+')(...'+args+');'+
+  'const encode=x=>JSON.stringify(x,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);'+
+  'el.textContent=encode(actual)===encode('+expected+')?"matched":"Returned "+encode(actual)}catch(err){el.textContent=String(err)}})()</script>'
+ const [result]=await run(JSON.stringify([{name:task.fn,steps:[['text','#result','matched']]}]),page,signal)
+ if(result?.passed!==true)throw Error('Contract example failed for '+task.signature+': '+(result?.error||'No result'))
+}
+Object.assign(module.exports,{checkComponent,componentPlan,contracts,componentSource,bodyFormat})
+
+function guidance(actor,team=[],project=[],references=false){
+ const seen=new Set(),rows=[]
+ for(const s of [...team,...project]){
+  if(!s.agents?.includes(actor))continue
+  const key=s.name.toLowerCase().replace(/\.md$/,'')
+  if(seen.has(key))continue
+  seen.add(key)
+  if(references&&s.text){rows.push('READ_FILE skill.'+s.name);continue}
+  rows.push(s.name+' — '+(s.text||s.guide||'').slice(0,900))
+ }
+ return rows.join('\n').slice(0,2400)
+}
+module.exports.guidance=guidance

@@ -1,10 +1,26 @@
 # Agora implementation review
 
-## Scope
+## Current release checks
+
+Run the verification command in [README](README.md) from a clean copy. The suite exercises model selection, structured output validation, task scheduling, corrections, browser assertions, voting, storage, CLI and HTTP workflows. Record the revision and environment separately with each live result.
+
+| Area | Change | Remaining risk |
+| --- | --- | --- |
+| Startup | Bind loopback before loading data. Reserve a single writer per workspace. Verify the instance before benchmark reset. | A forced exit can leave a lock. A reused process ID needs operator inspection. |
+| Storage | Write through a temporary file and atomic replacement. Preserve revisions and reconcile interrupted sessions and ledgers. | Individual file replacement cannot make a multi-file operation transactional. Back up idle workspaces. |
+| Engineering | A dedicated planner can assign small independent functions with explicit examples. Retry only unfinished contributions. | One example can miss edge cases. Integration can still discard correct work or introduce defects. |
+| Review | Check examples in isolated browser frames. Keep votes private and measure completed decisions separately from product behavior. | Agreement can be correlated. An unsupported objection defaults to approval. Independently verify acceptance criteria. |
+| Scope | Resolve role, group and agent skills at launch. Limit guidance to the assigned actor and keep handoffs separate from private ballots. | Short prompts can omit relevant details. Verify critical requirements in executable tests. |
+| UI | Separate the four page sources from the HTTP server. Load shared branding once and retain project navigation. | Additional keyboard, touch, accessibility and cross-browser review is warranted. |
+
+The static review covered application scripts, inline page scripts and tests. It searched for suspicious branches and unresolved names. It cannot establish branch coverage or verify every runtime path. The supported deployment here is a trusted local workspace. Internet exposure, unattended multi-user service and execution of arbitrary native code are outside this verification. Repeat clean launches on each target platform and verify the actual provider before a rollout.
+
+## Earlier checkpoint evidence
+### Scope
 
 This review covers the local terminal launcher, model registry, assignment resolution, project workflow, voting, corrective revisions, live graph and task board, retained events, downloadable source and portability. The previous benchmark remains a controlled regression exercise. Its hardcoded mutation and repair are not part of the new model runner.
 
-## Evidence and findings
+### Evidence and findings
 
 | Area | What was checked | Outcome |
 |---|---|---|
@@ -23,7 +39,7 @@ This review covers the local terminal launcher, model registry, assignment resol
 
 The downloadable tests use a protocol fixture. Their purpose is to check the application even when no model is installed. They do not measure model performance or establish that a game is correct.
 
-## Waiting, privacy and portability review
+### Waiting, privacy and portability review
 
 - The workspace inspector, map labels and CLI use the same persisted agent states. The headless integration test creates a team, pauses a Planner, answers once, rejects a stale answer, completes four rounds and verifies the archived journal.
 - Vote requests run concurrently. Each actor has a local model binding for the whole request, including retries. Rejection requires a reason. Comments are delivered after the last valid vote. Duplicate suggestions are combined in the author view. The operator retains the original messages and the mapping to reviewers. An invalid round cannot authorize a ticket.
@@ -31,7 +47,7 @@ The downloadable tests use a protocol fixture. Their purpose is to check the app
 - The migration test checks a legacy journal, artifact, repeated startup and duplicate file conflict. The CLI test verifies role binding, library publication, agent assignment, retained snapshots across continuation, confirmed deletion and isolation of the other project.
 - Camera checks cover extreme drags in both directions at multiple zoom levels. When the graph fits, the outer bounds allow 24 pixels of overscroll. At higher zoom the user can reach the rest of the graph.
 
-## What remains limited
+### What remains limited
 
 - The service hosts single-file HTML development. It has no general local coding shell, repository access, patch application or runtime dependency installation. A terminal adapter is an inference transport, not a desktop agent with all its tools.
 - All agents vote. A subset drafts the task, creates the design, authors the code and reviews it. This is a coordinated workflow, not 21 autonomous processes writing overlapping copies.
@@ -44,7 +60,7 @@ The downloadable tests use a protocol fixture. Their purpose is to check the app
 - The mathematical gate is simulated admission. No assertion of 95% live reliability follows from this benchmark. One shared model is particularly susceptible to correlated agreement. Accuracy is left unscored until independent labels exist.
 
 
-## Additional acceptance tests before a client rollout
+### Additional acceptance tests before a client rollout
 
 1. Repeat the same project with two unrelated model families. Record preflight response, time to first answer, duration by role, total ballots, retries, truncations, disputed votes, defects escaping review and cost.
 2. Evaluate on held-out tasks with independent executable criteria supplied separately from the prompt. Include counterexamples that superficially look correct. Preserve team and prompt versions.

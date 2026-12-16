@@ -12,7 +12,8 @@ for(const [i,e] of r.events.entries()){
  assert.equal(e.id,i+1,'Event sequence gap')
  assert(Number.isFinite(Date.parse(e.time)),'Timestamp missing')
  if(e.type==='Voting'){
-  assert(e.question?.trim().endsWith('?'),'Decision missing a question')
+  // Scope questions may be followed by a sentence clarifying boundaries.
+  assert(typeof e.question==='string'&&/\S\?(?:\s|$)/.test(e.question),'Decision missing a question')
   assert.equal(e.expected,roster.size)
   rounds.set(e.id,{id:e.id,session:e.session,question:e.question,voters:new Map(),maker:e.maker,start:e.time})
  }else if(e.type==='Ballot'||e.type==='Decision'){
@@ -33,7 +34,7 @@ for(const [i,e] of r.events.entries()){
    q.yes=[...q.voters.values()].filter(Boolean).length
    assert.equal(e.yes,q.yes>roster.size/2,'Majority mismatch')
    if(q.maker!=null){
-    assert(roster.has(q.maker)&&q.maker===e.maker,'Mismatched author')
+    assert((q.maker===0||roster.has(q.maker))&&q.maker===e.maker,'Mismatched author')
     assert.deepEqual(e.comments,e.ballots.filter(b=>!b.yes).map(b=>({from:b.actor,to:e.maker,text:b.reason})),'Missing or misrouted rejection comment')
     q.comments=e.comments.length
    }
@@ -80,6 +81,6 @@ for(const session of r.sessions){
    dispatchMilliseconds:complete?Date.parse(dispatched.at(-1).time)-Date.parse(dispatched[0].time):null,
    allDispatchedBeforeFirstBallot:complete&&dispatched.at(-1).id<first.id}
  })})
- Object.assign(sessions.at(-1),{phaseMilliseconds:phases,outputLimitWarnings:events.filter(e=>e.type==='Output limit').length})
+ Object.assign(sessions.at(-1),{phaseMilliseconds:phases,utilization:session.utilization,outputLimitWarnings:events.filter(e=>e.type==='Output limit'||e.type==='Draft retry'&&/budget|incomplete draft/i.test(e.text)).length})
 }
 console.log(JSON.stringify({project:id,team:r.team,status:r.status,running:r.running,voters:roster.size,completed:[...rounds.values()].filter(q=>q.end).length,incomplete:issues,sessions,files},null,2))

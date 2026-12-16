@@ -1,0 +1,25 @@
+<script>
+const agoraBusy=(()=>{
+ const box=document.querySelector('.agora-mark'),icon=box.firstElementChild;
+ const favicon=document.createElement('link');favicon.rel='icon';favicon.type='image/svg+xml';document.head.append(favicon)
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+ const dir=location.protocol==='file:'?'./':'/'
+ const busy=new Set()
+ function sync(){
+  const suffix=(document.documentElement.classList.contains('dark')?'dark':'light')+'.svg'
+  const still=dir+'Agora-Iris-17-'+suffix
+  const active=busy.size>0&&!reduce.matches
+  const src=active?dir+'Agora-Loading-'+suffix:still
+  if(icon.getAttribute('src')!==src)icon.src=src
+  if(favicon.getAttribute('href')!==still)favicon.href=still
+  box.classList.toggle('moving',active)
+ }
+ new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['class']})
+ reduce.addEventListener('change',sync);sync()
+ return (key,on)=>{if(on)busy.add(key);else busy.delete(key);sync()}
+})()
+async function agoraWait(action){
+ const key=Symbol(),timer=setTimeout(()=>agoraBusy(key,true),200)
+ try{return await action()}finally{clearTimeout(timer);agoraBusy(key,false)}
+}
+</script>

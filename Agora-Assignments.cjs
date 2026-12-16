@@ -22,6 +22,12 @@ function overview(team,people){
  }
  return {agents:people.length,models:[...counts.values()],orchestrator:map[0]}
 }
+function teamSkills(view){
+ return view.docs.filter(d=>d.kind==='skill'&&!d.archived&&d.versions.length).map(doc=>({
+  name:doc.name,text:doc.versions.at(-1).text,
+  agents:view.people.filter(actor=>assigned(doc,actor,view.groups)).map(a=>a.id)
+ }))
+}
 function memory(view,actor,cfg=registry.load()){
  const a=actor||orchestrator
  const binding=cfg.bindings.find(b=>b.team===String(view.id)&&b.target===key(a.id))
@@ -84,4 +90,4 @@ async function update({team,id,body,inspect,busy,complete}){
  registry.save(cfg)
  return {ok:true}
 }
-module.exports={mapping,overview,update,forRun,memory}
+module.exports={teamSkills,mapping,overview,update,forRun,memory}

@@ -13,6 +13,7 @@ test('Model selection uses exact agent, role, team and global precedence',()=>{
  assert.throws(()=>resolve(1,null,{providers:[],bindings:[]}))
 })
 async function contract(mode){
+ let overflow=0
  let patchPeak=0,patching=0
  let drafts=0,active=0,peak=0,version=0,retries=0,scopeCalls=0
  const messages=[]
@@ -73,21 +74,32 @@ async function contract(mode){
     content=JSON.stringify({replacement:cmd.includes('Replace footer')?'new footer':'new heading'})
    }
   }
+  if(mode==='helpers'){
+   if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Build widget',tasks:[{owner:1,title:'Extract',work:'Extract first word',after:[],fn:'firstWord',args:['text'],returns:'string',exampleArgs:'["hi there"]',expected:'"hi"'},{owner:4,title:'Measure',work:'Count words',after:[],fn:'countWords',args:['text'],returns:'number',exampleArgs:'["hi there"]',expected:'2'}]})
+   if(cmd.startsWith('Write the body inside function')){
+    if(cmd.includes('firstWord')&&overflow++<2)return send({choices:[{message:{content:'PARTIAL'},finish_reason:'length'}]})
+    content=JSON.stringify({body:cmd.includes('firstWord')?'return text.split(" ")[0]':'return text.split(" ").length'})
+   }
+   if(cmd.includes('Write executable'))content='{"cases":[{"name":"Load","actions":[],"assertion":{"kind":"count","selector":"body","expected":"1"}}]}'
+   if(cmd.includes('Return only a complete standalone'))content='<html><body>Widget</body></html>'
+   if(input[0].content.includes('independent reviewer'))content='{"vote":"YES","reason":"Matches spec.","excerpt":""}'
+  }
   const short=cmd.startsWith('As Planner')&&((mode==='short'&&drafts++===0)||mode==='truncated')
   send({choices:[{message:{content:short?'TRUNCATED_SENTINEL':content},finish_reason:short?'length':'stop'}]})
  })
  await new Promise(ok=>service.listen(0,'127.0.0.1',ok))
  const actors=Array.from({length:21},(_,i)=>({role:i===0?'Engineer':i===1?'Tester':'Designer',id:i+1,brief:'Test only'}))
- if(mode==='parallelFix')actors[3].role='Engineer'
+ if(mode==='helpers'||mode==='parallelFix')actors[3].role='Engineer'
  if(mode!=='consult')actors[mode==='clean'?10:2].role='Planner'
  const session={id:1,assignments:[null,...actors].map(a=>({actor:a?.id||0,model:mode==='missing'?'unknown':'fixture',provider:'local',endpoint:'http://127.0.0.1:'+service.address().port+'/v1'}))}
+ if(mode==='helpers'){session.distributed=true;session.implementation=session.assignments[1]}
  const events=[],files=[],r={tickets:[],events}
  let resume,answered=false
  const emit=(type,text,data)=>{const e={id:events.length+1,type,text,...data};events.push(e)
   if(type==='Decision'&&resume&&!answered){answered=true;resume('Blue')}
   return e}
  let error
- try{await workflow({askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks:async(s,h,signal,inspect)=>[{name:'Load',passed:inspect?mode!=='brokenPilot':mode==='parallelFix'?h.includes('new heading\nnew footer'):mode!=='failedTests'}],prior:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
+ try{await workflow({askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks:async(s,h,signal,inspect)=>mode==='helpers'?JSON.parse(s).map(t=>({name:t.name,passed:true})):[{name:'Load',passed:inspect?mode!=='brokenPilot':mode==='parallelFix'?h.includes('new heading\nnew footer'):mode!=='failedTests'}],prior:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
  catch(e){error=e}
  finally{service.closeAllConnections();service.close()}
  return {files,events,r,error,patchPeak,retries,messages,peak,session}
@@ -433,4 +445,24 @@ test('parallel edits cannot overlap, change owners, or target stale text',()=>{
  const apply=t=>mergeRepairs('one\ntwo',actors,[t,a])
  assert.equal(apply(b),'alpha\nbeta\ngamma')
  for(const bad of [{start:1},{owner:1},{owner:3},{before:'other'},{end:3},{output:'{}'}])assert.throws(()=>apply({...b,...bad}))
+})
+
+test('scoped engineering retries only the incomplete function and preserves accepted work',async()=>{
+ const c=await contract('helpers')
+ assert.ifError(c.error)
+ assert.equal(c.messages.filter(m=>m.startsWith('Write the body inside function countWords')).length,1)
+ assert.equal(c.messages.filter(m=>m.startsWith('Write the body inside function firstWord')).length,3)
+ assert.equal(c.events.filter(e=>e.type==='Contribution').length,2)
+ assert.ok(c.events.some(e=>e.type==='Approved'))
+ assert.ok(!c.events.some(e=>e.text.includes('PARTIAL')))
+})
+test('component contracts require unique owners and separately parseable function bodies',()=>{
+ const {contracts,componentSource}=require('./Agora-Plan.cjs')
+ const a={fn:'measure',exampleArgs:'["hi"]',expected:'2',args:['value'],work:'Count',returns:'count',owner:1,after:[]}
+ const b={...a,owner:2,work:'Trim',fn:'clean'}
+ const plan=x=>contracts({tasks:[{...a},x]},[{id:1},{id:2}])
+ for(const bad of [{fn:a.fn},{owner:1},{args:['a,b']},{work:a.work},{after:[1]}])assert.throws(()=>plan({...b,...bad}))
+ const task=plan(b).tasks[0]
+ for(const body of ['function extra(){return 1}','return }','return document.body','return 0'+' '.repeat(2200)])assert.throws(()=>componentSource(task,JSON.stringify({body})))
+ assert.match(componentSource(task,'{"body":"return value.length"}'),/^function measure/)
 })

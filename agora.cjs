@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path')
 const config=path.join(__dirname,'agora.models.json')
 function load(){return fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8').replace(/^\uFEFF/,'')):{providers:[],bindings:[]}}
-function save(c){fs.writeFileSync(config+'.tmp',JSON.stringify(c,null,2)+'\n');fs.renameSync(config+'.tmp',config)}
+function save(c){require('./Agora-Storage.cjs').atomic(config,c)}
 function local(url){
  const u=new URL(url)
  if(u.protocol!=='http:'||!['localhost','127.0.0.1'].includes(u.hostname)||!u.port||Number(u.port)<1024||u.pathname.replace(/\/$/,'')!=='/v1'||u.username||u.password||u.hash||u.search)throw Error('Use http://127.0.0.1:PORT/v1')
@@ -29,8 +29,22 @@ async function models(p){
  if(!Array.isArray(list))throw Error('Missing models list')
  return list.map(x=>x.id)
 }
-module.exports={resolve,load,auth,local,models,save}
+const runtime=['Brand.html','Workspace.html','TeamHub.html','TeamLab.html','Sizing.html','agora.cjs','Agora-Assignments.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-Checks.cjs','Agora-Plan.cjs','Agora-Plugins.cjs','Agora-Public.cjs','Agora-Smoke.cjs','Agora-Evidence.cjs','Agora-Investigation.cjs','Agora-BrowserReview.cjs','Agora-Workspace.cjs','Smoke.html','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
+module.exports={runtime,resolve,load,auth,local,models,save}
 async function main([op,a,b,c,d]){
+ if(Number(process.versions.node.split('.')[0])<24)throw Error('Agora requires Node.js 24 or newer.')
+ if(op==='doctor'){
+  const absent=runtime.filter(file=>!fs.statSync(path.join(__dirname,file),{throwIfNoEntry:false})?.isFile())
+  if(absent.length)throw Error('Incomplete installation. Missing '+absent.join(', '))
+  fs.accessSync(__dirname,fs.constants.W_OK)
+  const cfg=load()
+  const port=Number(process.env.AGORA_PORT||4317)
+  if(!Number.isInteger(port)||port<1024||port>65535)throw Error('AGORA_PORT must be between 1024 and 65535.')
+  console.log('Dashboard files and writable workspace OK. Open http://127.0.0.1:'+port+'/ after starting Agora.')
+  console.log(require('./Agora-Checks.cjs').browser()?'Browser detected for automated checks.':'Browser checks require Chrome, Chromium or Edge. Set AGORA_BROWSER to the executable path.')
+  console.log(cfg.providers.length+' registered providers. '+(cfg.providers.length?'Run node agora.cjs models to check connections.':'Open Models to connect your first model.'))
+  return
+ }
  const cfg=load()
  const url='http://127.0.0.1:'+(process.env.AGORA_PORT||4317)
  async function service(route,body){
@@ -183,13 +197,20 @@ async function main([op,a,b,c,d]){
   if(!['off','notify','chat'].includes(c))throw Error('Choose off, notify or chat.')
   return out(await service(route,{id:b,enabled:c!=='off',inbound:c==='chat'}))
  }
+ if(op==='pause'||op==='resume'){
+  const project=Number(a)
+  if(!Number.isSafeInteger(project)||project<1)throw Error('Specify a project ID.')
+  const r=await service('/journal/'+project)
+  if(!r.running)throw Error('No active session.')
+  return out(await service('/local',{op,project,registry:true,session:r.sessions.at(-1).id}))
+ }
  if(op==='watch'){
   const {chainHead}=require('./Agora-Activity.cjs')
   let last=''
   while(true){
    const r=await service('/journal/'+Number(a))
    const chain=chainHead(r.events||[],r.running)
-   const line=chain.checkpoints.slice(-4,-1).map(c=>c.title+' → ').join('')+'[HEAD · '+chain.head+']'+(chain.working?' → [NOW · '+chain.working+']':' · '+r.status)
+   const line=r.paused?'Paused · '+chain.head:chain.checkpoints.slice(-4,-1).map(c=>c.title+' → ').join('')+'[HEAD · '+chain.head+']'+(chain.working?' → [NOW · '+chain.working+']':' · '+r.status)
    if(line!==last)console.log(line.replace(/[\x00-\x1f\x7f-\x9f]/g,' '))
    last=line
    if(!r.running)return
@@ -199,7 +220,8 @@ async function main([op,a,b,c,d]){
  if(op==='status'){
   const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.paused?'Paused':r.status,utilization:r.sessions?.at(-1)?.utilization,activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
  }
+ if(op&&!['help','-h','--help'].includes(op))throw Error('Unknown command. Run node agora.cjs help for usage.')
  console.log('public [start|stop ID] | team-new FILE.json [--draft] | smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop] | launch TEAM [--reviewed] | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | chain PROJECT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
- console.log('node agora.cjs serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT [--distributed [--resume] [--audit-grid]] | repair PROJECT "BUG REPORT" | status PROJECT | watch PROJECT | plugins TEAM [ID off|notify|chat] | check PROJECT [SESSION [VERSION]] | stop PROJECT')
+ console.log('node agora.cjs doctor | serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT [--distributed [--resume] [--audit-grid]] | repair PROJECT "BUG REPORT" | status PROJECT | watch PROJECT | pause PROJECT | resume PROJECT | plugins TEAM [ID off|notify|chat] | check PROJECT [SESSION [VERSION]] | stop PROJECT')
 }
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message);process.exitCode=1})
