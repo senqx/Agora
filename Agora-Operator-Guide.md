@@ -126,9 +126,30 @@ Stop an idle model with `node agora.cjs public stop qwen08`. Stop preserves bind
 
 **Agora accuracy** is the percentage of labeled cases where the final team decision is correct. Every case has equal weight. A complete decision requires all ballots and a strict majority. An incomplete decision stays in the denominator and earns zero credit. Report incomplete cases separately from wrong answers. When pooling runs, divide the sum of correct decisions by the sum of case counts. Repeated questions do not become independent observations.
 
-The first ballot stays private. Each NO triggers a private follow-up with that voter to name the requirement and the specific failure. Agora retries an unusable explanation once. A missing reason leaves the ballot incomplete. Open Reviewed examples and expand Rejection feedback to inspect objections, including those from minority voters. This is a format and content screen. A model can still make a false claim. Check it against the proposal. Earlier test records may have no reasons.
+The first ballot stays private. Each NO triggers a private follow-up. For proposals without a registered executable check the voter must name the requirement and the specific failure. Agora retries an unusable explanation once. An explicit statement of uncertainty counts as approval. A missing response or unreadable ballot leaves the decision incomplete. Open Reviewed examples and expand Rejection feedback to inspect objections, including those from minority voters. This is a format and content screen. A model can still make a false claim. Check it against the proposal. Earlier test records may have no reasons.
 
-The smoke CLI returns agoraAccuracy and results. Each voter has parallel arrays indexed by case. The initial array stores the first private choice, answers stores counted ballots, and reasons contains requirement, failure and attempt for each recorded rejection. Missing values are null. No other voter receives these data. Live projects use their own ballot with an inline reason and send objections to the decision maker after voting closes.
+The smoke CLI returns agoraAccuracy and results. Each voter has parallel arrays indexed by case. The initial array stores the first private choice, answers stores counted ballots, defaulted marks approvals due to uncertainty or unsupported objections, and reasons contains requirement, failure and attempt for each recorded rejection. Missing values are null. No other voter receives these data. Live projects ask for a supported objection and default explicit uncertainty to YES. They use their own ballot with an inline reason and send objections to the decision maker after voting closes.
+
+### Executable rejection evidence
+
+The smoke runner matches the exact proposal text after trimming outer whitespace to a registered check. The bundled JavaScript review cases are in Agora-Evidence.cjs. Under Reviewed examples, look for Executable check. Other proposals use the written reason workflow. Live project reviews retain their project-specific tests and inline objections.
+
+A rejecting agent supplies a JSON input, expected reference result and predicted candidate result. The service checks membership in the permitted input set, executes both local functions and compares the predictions with their outputs, including types. Both predictions must match and the two outputs must differ. Only the submitted input is evaluated. No expected label is provided to the voter. A failed attempt returns the status and submitted claim privately for one retry. If the model supplied a well-formed objection but could not substantiate it, the vote defaults to YES. An out-of-domain input, two equal outputs or a wrong prediction cannot justify a rejection. When neither attempt is usable because of malformed data or provider errors the ballot remains incomplete. A default approval says nothing about whether the proposal works. YES votes remain unchanged. An objection verified by execution counts as one ballot. It does not override the majority.
+
+The smoke report records executable flags by case and evidence attempts by voter and case. The UI shows predictions and measurements in reference / candidate order. A verified mismatch only establishes a defect if the reference and input domain accurately represent the requirement.
+
+To add your own cases, set AGORA_EVIDENCE_MODULE to the absolute path of a trusted CommonJS file before starting Agora. It runs with service privileges. Only load code you have reviewed. Use deterministic, bounded, synchronous functions with no side effects. Inputs may be safe integers or strings of up to 24 characters. Both functions must return a safe integer or boolean. For example, register a boundary defect with this module.
+
+```js
+module.exports = [{
+  text: 'Allow at most three items. Proposed check is count < 3.',
+  domain: [0, 1, 2, 3, 4],
+  reference: count => count <= 3,
+  candidate: count => count < 3
+}]
+```
+
+Use the same text in a balanced smoke suite. Input 3 should yield true for the reference and false for the candidate. Changing the text requires updating the registration. Rerun after changing the verifier or its domain. Model replies and submitted proposals are always data.
 
 ### Before launch
 

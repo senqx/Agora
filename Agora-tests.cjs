@@ -41,6 +41,7 @@ async function contract(mode){
    await new Promise(done=>setTimeout(done,25))
    active--
    if(cmd.includes('Does this task specify')&&(mode==='blocked'||mode==='duplicate'||mode==='scope'&&scopeCalls++<21||mode==='transfer'&&scopeCalls++<63))content='NO. A09 recommends replacing selection sort with quicksort.'
+   if(mode==='uncertain'&&cmd.includes('Role: A1 '))content="NO. I'm not sure."
    if(mode==='comments'&&cmd.includes('Does this task specify')){
     if(cmd.includes('Role: A1 '))content=cmd.startsWith('Begin')?'NO. Add a test for the empty list.':'NO'
     if(cmd.includes('Role: A2 '))content='NO. Specify the required order.'
@@ -320,4 +321,12 @@ test('Teams, Outlook and Telegram use only the configured recipient and sender',
  assert.match(calls[0][0],/chats\/42\/messages$/)
  assert.equal(JSON.parse(calls[2][1].body).message.toRecipients[0].emailAddress.address,c.EMAIL)
  assert.equal(JSON.parse(calls[4][1].body).chat_id,'42')
+})
+
+test('explicit uncertainty is approval and leaves no rejection comment',async()=>{
+ const {events,error}=await contract('uncertain')
+ assert.ifError(error)
+ const decision=events.find(e=>e.type==='Decision')
+ assert(decision.ballots.some(b=>b.actor===1&&b.yes&&b.defaulted))
+ assert.equal(decision.comments.length,0)
 })

@@ -47,14 +47,24 @@ window.setupSmoke=async function(id,setup){
   fields.innerHTML=rows.map((r,i)=>'<div class=example><textarea maxlength=800 aria-label="Example '+(i+1)+'" placeholder="Proposed change or solution">'+esc(r.text)+'</textarea><select aria-label="Expected decision '+(i+1)+'"><option value=yes '+(r.yes?'selected':'')+'>Accept</option><option value=no '+(!r.yes?'selected':'')+'>Reject</option></select></div>').join('')
  }
  function reviewedExample(r,x,i){
-  const entries=r.results.filter(a=>a.initial?.[i]===false||a.answers[i]===false)
+  const entries=r.results.filter(a=>a.initial?.[i]===false||a.answers[i]===false||a.defaulted?.[i])
   const notes=entries.map(a=>{
    const reason=a.reasons?.[i]
-   const message=reason?esc(reason.requirement)+' — '+esc(reason.failure):a.initial?'Missing usable reason · ballot incomplete':'Reason unavailable in this earlier run'
+   const attempts=a.evidence?.[i]
+   if(attempts){
+    const lines=attempts.map(t=>{
+     const claim=t.submitted, observed=t.observed
+     const input=claim?' · Input '+esc(JSON.stringify(claim.input))+' · Predicted '+esc(String(claim.expected))+' / '+esc(String(claim.actual)):''
+     const outputs=observed?' · Measured '+esc(String(observed.expected))+' / '+esc(String(observed.actual)):''
+     return '<small>'+esc(t.status)+input+outputs+'</small>'
+    }).join('')
+    return '<p><strong>A'+a.id+' · '+esc(a.role)+' · '+(reason?.verified?'Verified counterexample':a.defaulted?.[i]?'Accepted · unproven objection':'Incomplete')+'</strong>'+lines+'</p>'
+   }
+   const message=a.defaulted?.[i]?'Accepted · no substantiated objection':reason?esc(reason.requirement)+' — '+esc(reason.failure):a.initial?'Missing usable reason · ballot incomplete':'Reason unavailable in this earlier run'
    return '<p><strong>A'+a.id+' · '+esc(a.role)+'</strong><small>'+message+'</small></p>'
   }).join('')
   const decision=r.outcomes[i]==null?'incomplete':r.outcomes[i]?'accepted':'rejected'
-  return '<div class=sep><p>'+ (i+1)+'. '+esc(x.text)+'<small>Expected '+(x.yes?'accept':'reject')+' · Team '+decision+'</small></p>'+
+  return '<div class=sep><p>'+ (i+1)+'. '+esc(x.text)+'<small>'+(r.executable?.[i]?'Executable check · Reference / candidate · ':'')+'Expected '+(x.yes?'accept':'reject')+' · Team '+decision+'</small></p>'+
     (notes?'<details><summary>Rejection feedback ('+entries.length+')</summary>'+notes+'</details>':'')+'</div>'
  }
  const read=()=>Array.from(box.querySelectorAll('.example'),el=>({text:el.querySelector('textarea').value,yes:el.querySelector('select').value==='yes'}))
@@ -83,7 +93,7 @@ window.setupSmoke=async function(id,setup){
   else if(r?.status==='complete'){
    const s=r.team
    result='<p class=notice><strong>'+'Agora accuracy · '+(r.agoraAccuracy??s.percent)+'% · '+s.matches+'/'+s.total+' decisions correct'+(s.missing?' · '+s.missing+' incomplete':'')+'</strong> · '+(r.review?'Review recommended':'Smoke test passed')+'</p>'+
-   '<small>Accepted '+s.accept+'/'+(s.total/2)+' valid · Rejected '+s.reject+'/'+(s.total/2)+' defective · Incomplete decisions earn no credit.</small>'+
+   '<small>Accepted '+s.accept+'/'+(s.total/2)+' valid · Rejected '+s.reject+'/'+(s.total/2)+' defective · '+r.results.reduce((n,a)=>n+(a.defaulted?.filter(Boolean).length||0),0)+' default approvals · Incomplete decisions earn no credit.</small>'+
    (r.review?'<p>Check the labels, adjust responsibilities or change a model, then rerun. You decide whether to proceed.</p>':'')+
    '<details><summary>Results by agent</summary>'+r.results.map(a=>'<div class="row sep"><span>A'+a.id+' · '+esc(a.role)+'<small>'+esc(a.model)+' · '+a.answers.map((v,i)=>v==null?'Missing '+(i+1):v!==r.cases[i].yes?'Missed '+(i+1):'').filter(Boolean).join('  ')+'</small></span><strong>'+a.percent+'% · '+a.matches+'/'+a.total+(a.missing?' · '+a.missing+' missing':!a.meets?' · Review':'')+'</strong></div>').join('')+'</details>'+
    '<details><summary>Reviewed examples</summary>'+r.cases.map((x,i)=>reviewedExample(r,x,i)).join('')+'</details>'
@@ -115,7 +125,7 @@ window.setupSmoke=async function(id,setup){
    if(options.length)box.querySelector('button').onclick=()=>paint({op:'assign',stamp:state.stamp,...options[+box.querySelector('select').value]}).catch(error)
    if(state.unassigned)return
   }
-  box.insertAdjacentHTML('beforeend','<small>'+esc(state.models.join(' · '))+'</small><p>Use examples from your work. Check each expected answer before starting. Only the proposals go to voters.</p><div class=cases></div><div class=controls><button type=button id=draftCases>Suggest examples</button><button type=button id=moreCases>Add pair</button><button type=button class=primary id=startSmoke>Run smoke test</button></div><small>A short sample estimates fit for these tasks. It cannot prove 95% reliability. A NO requires a specific requirement and failure. Agora asks the voter privately and retries once if needed. This uses additional model calls.</small>')
+  box.insertAdjacentHTML('beforeend','<small>'+esc(state.models.join(' · '))+'</small><p>Use examples from your work. Check each expected answer before starting. Only the proposals go to voters.</p><div class=cases></div><div class=controls><button type=button id=draftCases>Suggest examples</button><button type=button id=moreCases>Add pair</button><button type=button class=primary id=startSmoke>Run smoke test</button></div><small>A short sample estimates fit for these tasks. It cannot prove 95% reliability. Uncertainty counts as approval. A NO needs a reason. For registered test cases Agora runs the proposed counterexample and verifies both outputs. Agora asks the voter privately and retries once if needed. This uses additional model calls.</small>')
   const pair=[{text:'',yes:true},{text:'',yes:false}]
   cases(r?.cases||[...pair,...pair])
   box.querySelector('#moreCases').onclick=()=>{const rows=read();if(rows.length<20)cases(rows.concat(pair))}
