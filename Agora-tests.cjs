@@ -88,7 +88,14 @@ async function contract(mode){
     if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Increment a number',tasks:[{owner:4,title:'Increment',work:'Add one',after:[]}]})
     if(cmd.includes('Complete the assigned portion'))content='function increment(x){return x+1}'
     if(cmd.includes('Split the brief into two'))content=JSON.stringify({pilot:'One click to increment.',initial:'0',action:'Click increment',expected:'1',update:'Add reset.'})
-    if(cmd.includes('Return only a complete standalone'))content='<html>Widget '+(++version)+'</html>'
+    if(cmd.includes('Return only a complete standalone')){
+     content='<html>Widget '+(++version)+'</html>'
+     if(mode==='stageDuplicate'||mode==='stageStartup'&&version===1)content='<html>bad startup</html>'
+    }
+    if(input[0].content.includes('three genuinely different')){
+     const proposals=mode==='stageStartup'?['bad fix','good fix','bad fix']:['bad fix','bad attempt','bad patch']
+     content=JSON.stringify({alternatives:proposals.map(word=>({defect:'Fault on startup',start:1,end:1,replacement:'<html>'+word+'</html>'}))})
+    }
     if(cmd.includes('Write executable')){
      const scenario=(id,n)=>({name:id,actions:[{kind:'click',selector:'#'+id}],assertion:{kind:'text',selector:'#out',expected:String(n)}})
      const cases=cmd.includes('Explore an untested')?[scenario('edge',3)]:cmd.includes('Focus on newly')?[scenario('reset',0),scenario('double',2)]:[scenario('add',1),scenario('plus',1)]
@@ -121,6 +128,7 @@ async function contract(mode){
  let error
  const runChecks=async(s,h,signal,inspect)=>{
   if(mode==='alternatives')return JSON.parse(s).map(t=>({name:t.name,passed:!!inspect||h.includes('good')}))
+  if(staged&&inspect&&h.includes('bad'))return JSON.parse(s).map((t,i)=>({name:t.name,passed:i!==1,error:'Fault at document line 1'}))
   if(staged)return JSON.parse(s).map(t=>({name:t.name,passed:inspect||!(mode==='stageBroken'&&t.name==='add'||mode==='stageRecovery'&&h.includes('Widget 2')&&t.name==='add')}))
   if(assisted)return JSON.parse(s).map(t=>({name:t.name,passed:true}))
   if(mode==='targeted')return [{name:'Load',passed:!h.includes('broken'),error:'Expected widget'}]
@@ -159,6 +167,23 @@ test('Staged delivery freezes smoke cases, blocks a regression despite YES votes
  assert.deepEqual(update.slice(0,base.length),base)
  assert.deepEqual(explored.slice(0,update.length),update)
 })
+test('An intermittent startup failure triggers local candidate checks before QA and still requires a voted build',async()=>{
+ const {events,error}=await contract('stageStartup')
+ assert.ifError(error)
+ const first=type=>events.find(e=>e.type===type)
+ assert.equal(first('Candidate checks').selected,2)
+ assert.equal(first('Pilot failed').version,1)
+ assert.equal(first('Tests approved').milestone,1)
+ assert.equal(first('Stage approved').version,2)
+ assert.equal(first('Approved').version,3)
+})
+test('Duplicate preflight failures retain the original browser error and do not dispatch QA',async()=>{
+ const {events,error}=await contract('stageDuplicate')
+ assert.match(error?.message||'',/Correction budget exhausted/)
+ assert.equal(events.filter(e=>e.type==='Candidate checks').length,1)
+ assert(events.filter(e=>e.type==='Pilot failed').every(e=>e.text.includes('Fault at document line 1')))
+ assert(!events.some(e=>e.type==='Acceptance scenarios'))
+})
 test('A broken pilot stops after three attempts without assigning updates or releasing',async()=>{
  const {events,error,files}=await contract('stageBroken')
  assert.match(error?.message||'',/Correction budget exhausted/)
@@ -179,6 +204,8 @@ test('Staged checks require distinct interactive cases, bounded data fixtures an
  const html='<html><body><button>+</button><output>0</output><script>const out=document.querySelector("output");window.loadFixture=o=>out.value=o.value;document.querySelector("button").onclick=()=>out.value++;let x;document.body.addEventListener("touchstart",e=>x=e.touches[0].clientX);document.body.addEventListener("touchend",e=>out.value=e.changedTouches[0].clientX>x?9:0)</script></body></html>'
  const results=await checks.run(suite,html)
  assert.deepEqual(results.map(x=>x.passed),[true,true],JSON.stringify(results))
+ const [failure]=await checks.run(JSON.stringify([c]),'<html>\n<body>Example</body>\n<script>throw Error("startup defect")</script></html>',undefined,true)
+ assert.match(failure.error,/startup defect at document line 3/)
 })
 for(const mode of ['clean','repair','scope','short','truncated','duplicate','blocked','transfer','missing','invalid','followup'])test('Isolated model contract · '+mode,async()=>{
  const c=await contract(mode)

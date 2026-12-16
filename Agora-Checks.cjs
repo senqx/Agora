@@ -121,7 +121,7 @@ function browser(){
  })
 }
 // Each case runs in its own opaque-origin frame. The page never receives shell access.
-function harness(index,key,steps,inspect){
+function harness(index,key,steps,inspect,offset){
  const send=parent.postMessage.bind(parent),listen=addEventListener.bind(window)
  function visible(node){
   if(!node||getComputedStyle(node).visibility!=='visible')return false
@@ -132,7 +132,10 @@ function harness(index,key,steps,inspect){
   return true
  }
  let loadError=''
- listen('error',e=>{loadError||=e.message||'Script error'})
+ listen('error',e=>{
+  const where=e.lineno>offset?' at document line '+(e.lineno-offset):''
+  loadError||=(e.message||'Script error')+where
+ })
  listen('unhandledrejection',e=>{loadError||=e.reason?.message||'Unhandled rejection'})
  document.currentScript.remove()
  // Register after the page scripts so synchronous load handlers run first.
@@ -225,8 +228,9 @@ async function executeSuite(exe,suite,html,signal,inspect){
  try{
   const keys=suite.map(()=>randomUUID())
   const csp='<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; script-src &apos;unsafe-inline&apos;; style-src &apos;unsafe-inline&apos;; img-src data:; base-uri &apos;none&apos;; form-action &apos;none&apos;; frame-src data:">'
+  const injected=harness.toString(),offset=injected.split('\n').length-1
   const frames=suite.map((c,i)=>{
-   const source='<!doctype html>'+csp+'<script>('+harness.toString()+')('+i+',"'+keys[i]+'",'+JSON.stringify(c.steps).replaceAll('<','\\u003c') +','+!!inspect+')</script>'+html
+   const source='<!doctype html>'+csp+'<script>('+injected+')('+i+',"'+keys[i]+'",'+JSON.stringify(c.steps).replaceAll('<','\\u003c') +','+!!inspect+','+offset+')</script>'+html
    return '<iframe sandbox="allow-scripts" width="1024" height="720" srcdoc="'+source.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')+'"></iframe>'
   })
   const doc='<!doctype html>'+csp+'<pre id="results"></pre><script>const keys='+JSON.stringify(keys)+',results=[];onmessage=({source,data:d})=>{if(!d||!Number.isInteger(d.index)||source!==frames[d.index]||keys[d.index]!==d.key||results[d.index])return;results[d.index]={passed:d.passed===true,error:d.error,observations:d.observations};document.getElementById("results").textContent=encodeURIComponent(JSON.stringify(results))}</script>'+frames.join('')

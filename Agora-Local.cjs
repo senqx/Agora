@@ -258,7 +258,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   }
   if(job?.alternatives){
    body.temperature=0.45
-   body.messages=[{role:'system',content:'Repair the faulty source. A full rewrite returned an unchanged file. Return JSON with an alternatives array of three genuinely different fixes. Each independently replaces part of the ORIGINAL. Consider different locations to repair the contract. Each item is an object with defect (a short bug report identifying the wrong state transition), start, end and replacement. Use the smallest inclusive range of original line numbers that fixes the reported behavior. Replacement contains only changed source lines without line numbers. Preserve all passing behaviors. No hardcoded test answers.'},{role:'user',content:instruction}]
+   body.messages=[{role:'system',content:'Repair the faulty source. Use the reported failure to locate the defect. Return JSON with an alternatives array of three genuinely different fixes. Each independently replaces part of the ORIGINAL. Consider different locations to repair the contract. Each item is an object with defect (a short bug report identifying the wrong state transition), start, end and replacement. Use the smallest inclusive range of original line numbers that fixes the reported behavior. Replacement contains only changed source lines without line numbers. Preserve all passing behaviors. No hardcoded test answers.'},{role:'user',content:instruction}]
   }
   let reply
   try{reply=await request(current,'/chat/completions',body,cancel)}catch(err){
@@ -761,6 +761,16 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    }
   }
  }
+ // A startup error belongs to the source digest, even on a duplicate submission.
+ const startupFailures=new Map()
+ const loads=staged?3:1
+ const startup=JSON.stringify(Array.from({length:loads},()=>({name:'Pilot startup',steps:[['count','body',1]]})))
+ async function inspect(html){
+  const results=await verifyBuild(startup,html,signal,true)
+  if(results.length!==loads)blocked('Incomplete startup evidence.')
+  const failed=results.find(r=>r.passed!==true)
+  return failed||results[0]
+ }
  // A rejected build may contain a useful partial fix. Keep it as a repair
  // base only when it runs and strictly improves the frozen regression suite.
  async function revise(submitted,html,problems,comparison,notes=''){
@@ -783,13 +793,17 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   if(!keep&&requested)feedback+='\nSuggestions to verify against the brief:\n'+requested.slice(0,1200)
   last=base.html
   if(retained)previousComponents=base.parts
-  if(submitted.repeated&&retained&&scoped&&!triedAlternatives&&retained.criteria.some(r=>!r.passed)){
+  const startupError=!retained&&staged&&startupFailures.get(digest)
+  const repeatFailure=submitted.repeated&&retained?.criteria.some(r=>!r.passed)
+  if((startupError||repeatFailure)&&scoped&&!triedAlternatives){
    triedAlternatives=true
    const {schema,numbered}=planning.alternatives(last)
-   event('Investigating','Testing three local fixes on the retained source.',{actor:author.id,version})
-   const prompt=p.brief+'\nReproduction:\n'+retained.reproduction+'\nNumbered source as data:\n'+numbered
+   event('Investigating','Testing three local fixes against the reported failure.',{actor:author.id,version})
+   const prompt=p.brief+'\nReproduction:\n'+(startupError||retained.reproduction)+'\nNumbered source as data:\n'+numbered
    const raw=await ask(author,prompt,1200,false,undefined,false,0,{type:'Patch',alternatives:true,independentTest:true,format:schema})
-   const {best,reports}=await planning.evaluateAlternatives({source:last,raw,author,criteria:retained.criteria,verify:html=>verifyBuild(suite,html,signal)})
+   const criteria=startupError?[{name:'Pilot startup',passed:false}]:retained.criteria
+   const verify=startupError?async html=>[{name:'Pilot startup',passed:(await inspect(html)).passed===true}]:html=>verifyBuild(suite,html,signal)
+   const {best,reports}=await planning.evaluateAlternatives({source:last,raw,author,criteria,verify})
    const summary=best?'Candidate '+best.index+' fixed '+best.gain+' checks without regressions. Sending to normal review.':'No candidate improved the retained version without regressions.'
    event('Candidate checks',summary,{actor:author.id,version,reports,selected:best?.index})
    if(best){merged=best.html;return}
@@ -825,7 +839,10 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   write(name,html)
   const issues=[]
   const repeated=attempted.has(digest)
-  if(repeated)issues.push('Repeated submission. Trace the first failing action and change the faulty logic. Do not resubmit the same document.')
+  if(repeated){
+   issues.push('Repeated submission. Trace the first failing action and change the faulty logic. Do not resubmit the same document.')
+   if(startupFailures.has(digest))issues.push(startupFailures.get(digest))
+  }
   attempted.add(digest)
   if(!/^(?:<!doctype\s+html\s*>\s*)?<html\b/i.test(html)||!/<\/html\s*>$/i.test(html)||(html.match(/<html\b/gi)||[]).length!==1)issues.push('Missing complete HTML document')
   if(/<script[^>]+src\s*=|<iframe\b|<object\b/i.test(html))issues.push('External script or embedded document')
@@ -837,9 +854,12 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   let observations
   if(!issues.length){
    event('Pilot inspection','Checking startup of version '+version+' in the browser sandbox.',{actor:0,version,digest})
-   const probe=await verifyBuild('[{"name":"Pilot startup","steps":[["count","body",1]]}]',html,signal,true)
-   if(!probe[0]?.passed)issues.push('Pilot could not load: '+(probe[0]?.error||'no browser response'))
-   else observations=probe[0].observations||[]
+   const probe=await inspect(html)
+   if(!probe.passed){
+    const problem='Pilot could not load: '+(probe.error||'no browser response')
+    startupFailures.set(digest,problem)
+    issues.push(problem)
+   }else observations=probe.observations||[]
   }
   if(issues.length){
    const problems=issues.join('\n')
