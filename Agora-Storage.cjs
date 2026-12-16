@@ -140,10 +140,10 @@ function verify(chain,expected){
  return previous
 }
 function milestone(e){
- const titles={Voting:'Proposed',Decision:e.yes?'Accepted':'Rejected',Assigned:'Assigned','Task completed':'Task completed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Implementation submitted',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection','Waiting for input':'Input requested','Input received':'Input received','Operator finding':'Issue reported'}
+ const titles={'Action plan':'Action plan','Consultation':'Team feedback','Plan ready':'Plan ready','Skill proposal':'Project skill','Plan rationale':'Plan revised','Pilot failed':'Pilot failed',Voting:'Proposed',Decision:e.yes?'Accepted':'Rejected',Assigned:'Assigned','Task completed':'Task completed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Implementation submitted',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection','Waiting for input':'Input requested','Input received':'Input received','Operator finding':'Issue reported'}
  const type=titles[e.type]
  if(!type)return null
- const text=e.type==='Submitted'?'Version '+e.version+' submitted for review':e.type==='Test results'&&Array.isArray(e.results)?e.results.filter(x=>x.passed).length+' of '+e.results.length+' checks passed':e.type==='Tests approved'?e.text.split(' · ')[0]:e.question||e.text||type
+ const text=e.type==='Submitted'?'Version '+e.version+' submitted for review':e.type==='Test results'&&Array.isArray(e.results)?(e.passedCount??e.results.filter(x=>x.passed).length)+' of '+e.results.length+' checks passed':e.type==='Tests approved'?e.text.split(' · ')[0]:e.question||e.text||type
  const detail={type,event:e.id,time:e.time,session:e.session,agent:e.maker??e.actor??0,ticket:e.ticket,assignedTo:e.to,version:e.version,summary:text.slice(0,400)}
  if(e.type==='Voting'&&e.proposal?.summary){
   const summary=e.proposal.summary.trim()

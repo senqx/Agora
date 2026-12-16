@@ -197,7 +197,7 @@ async function main([op,a,b,c,d]){
   }
  }
  if(op==='status'){
-  const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.status,activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
+  const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.paused?'Paused':r.status,utilization:r.sessions?.at(-1)?.utilization,activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
  }
  console.log('public [start|stop ID] | team-new FILE.json [--draft] | smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop] | launch TEAM [--reviewed] | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | chain PROJECT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
  console.log('node agora.cjs serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT [--distributed [--resume] [--audit-grid]] | repair PROJECT "BUG REPORT" | status PROJECT | watch PROJECT | plugins TEAM [ID off|notify|chat] | check PROJECT [SESSION [VERSION]] | stop PROJECT')

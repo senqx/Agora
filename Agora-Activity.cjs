@@ -28,8 +28,10 @@ function transition(r,e){
   case 'Test results':set(e.actor,'Working','Source review');break
   case 'Queued':set(e.actor,'Queued',e.text);break
   case 'Generating':set(e.actor,'Working',e.text);break
-  case 'Submitted':wait([e.to],'Source review');set(e.to,'Working','Review');break
-  case 'Test drafted':case 'Task revision':case 'Contribution':case 'Proposal':case 'Design':case 'Acceptance scenarios':case 'Review':case 'Diagnosis':
+  case 'Submitted':case 'Pilot inspection':wait([0],'Checking submitted build');break
+  case 'Consultation':case 'Plan ready':wait([0],'Orchestrator preparing the plan');break
+  case 'Plan feedback':set(e.actor,'Waiting for input','Team feedback',[0]);break
+  case 'Test drafted':case 'Task revision':case 'Patch':case 'Contribution':case 'Proposal':case 'Design':case 'Acceptance scenarios':case 'Review':case 'Diagnosis':
    for(const state of Object.values(states)){
     state.waitingFor=state.waitingFor.filter(id=>id!==e.actor)
     if(state.status==='Waiting for input'&&!state.waitingFor.length)state.reason='Next decision'
@@ -90,13 +92,13 @@ function voteScore(events,id){
 
 // Also embedded in the workspace. Keep this independent of Node and the DOM.
 function chainHead(events,running){
- const labels={'Test drafted':'Test drafted','Invalid plan':'Invalid plan','Unchanged draft':'Unchanged draft','Invalid tests':'Invalid tests','Feedback delivered':'Changes proposed','Task revision':'Task revised','Task completed':'Task completed',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
+ const labels={'Action plan':'Action plan','Consultation':'Team feedback','Plan ready':'Plan ready','Skill proposal':'Project skill','Plan rationale':'Plan revised','Pilot failed':'Pilot failed','Test drafted':'Test drafted','Invalid plan':'Invalid plan','Unchanged draft':'Unchanged draft','Invalid tests':'Invalid tests','Feedback delivered':'Changes proposed','Task revision':'Task revised','Task completed':'Task completed',Patch:'Correction ready',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
  const checkpoints=[],active=new Map()
  let work='',round=null,received=0
  const add=(e,title)=>{checkpoints.push({id:e.id,title});work='';round=null}
  for(const e of events){
   if(e.type==='Preparing')active.set(e.actor,e.stage)
-  if(['Test drafted','Design','Acceptance scenarios','Contribution','Task revision','Invalid tests','Unchanged draft','Waiting for input'].includes(e.type))active.delete(e.actor)
+  if(['Test drafted','Design','Acceptance scenarios','Contribution','Patch','Task revision','Invalid tests','Unchanged draft','Waiting for input'].includes(e.type))active.delete(e.actor)
   if(e.type==='Voting'||e.type==='Dependencies')active.clear()
   if(e.type==='Decision'){add(e,e.yes?'Accepted':'Rejected');continue}
   if(labels[e.type]){add(e,e.type==='Task completed'?e.text:labels[e.type]);if(e.type==='Submitted')work='Checking version '+e.version;else if(e.type==='Test results')work='Reviewing results';continue}
@@ -126,3 +128,53 @@ function route(mesh,from,to){
  return [...new Set(hops)]
 }
 module.exports.route=route
+
+// Keep the same live async frames and pending responses while the operator pauses.
+module.exports.pauseGate=function pauseGate(signal){
+ let hold,release
+ const resume=()=>{const wake=release;hold=release=null;wake?.()}
+ signal.addEventListener('abort',resume,{once:true})
+ return {
+  get paused(){return !!hold},
+  pause(){signal.throwIfAborted();if(!hold)hold=new Promise(resolve=>{release=resolve})},
+  resume,
+  async wait(){while(hold)await hold;signal.throwIfAborted()}
+ }
+}
+
+// Use a monotonic clock. Integrate the union of active intervals and the
+// number of distinct active agents separately so concurrency never inflates time.
+module.exports.utilization=function utilization(ids,now=()=>performance.now()){
+ const start=now(),active=new Map(),busy=new Map(ids.map(id=>[id,0]))
+ let last=start,paused=false,pauseMs=0,activeMs=0,tests=0,queue=0,queueMs=0
+ function tick(){
+  const end=now(),dt=end-last
+  last=end
+  if(paused){pauseMs+=dt;return}
+  if(active.size||tests)activeMs+=dt
+  for(const id of active.keys())busy.set(id,busy.get(id)+dt)
+  queueMs+=dt*queue
+ }
+ function begin(kind,id){
+  if(kind==='model'&&!busy.has(id))throw Error('Unknown utilization seat')
+  let open=true
+  const change=n=>{
+   tick()
+   if(kind==='browser')tests+=n
+   else if(kind==='queue')queue+=n
+   else{
+    const size=(active.get(id)||0)+n
+    if(size)active.set(id,size)
+    else active.delete(id)
+   }
+  }
+  change(1)
+  return ()=>{if(open){open=false;change(-1)}}
+ }
+ return {begin,pause(value){tick();paused=value},summary(){
+  tick()
+  const elapsedMs=last-start,modelMs=[...busy.values()].reduce((a,b)=>a+b,0)
+  const pct=(t,d)=>d?Math.round(t*1000/d)/10:0
+  return {elapsedMs:Math.round(elapsedMs),pausedMs:Math.round(pauseMs),activeMs:Math.round(activeMs),waitingMs:Math.round(elapsedMs-pauseMs-activeMs),queueAgentMs:Math.round(queueMs),runPercent:pct(activeMs,elapsedMs),teamPercent:pct(modelMs,elapsedMs*busy.size),agents:[...busy].map(([actor,ms])=>({actor,modelMs:Math.round(ms),percent:pct(ms,elapsedMs)}))}
+ }}
+}

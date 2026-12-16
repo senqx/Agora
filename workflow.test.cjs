@@ -29,7 +29,7 @@ test('workspace shares revisions, protects ballots and routes proposals without 
  const e={id:7,session:1,actor:2,type:'Design',text:'Panel layout'}
  tree.publish(e)
  tree.publish({id:10,session:1,actor:4,type:'Ballot',text:'private'})
- const file='s1-e7-A2-design.md'
+ const file='design.md'
  assert.equal(tree.read(file),e.text)
  assert.deepEqual(JSON.parse(tree.read('manifest.json')).map(x=>x.name),[file])
  assert.throws(()=>tree.read('../journal.json'))
@@ -38,6 +38,16 @@ test('workspace shares revisions, protects ballots and routes proposals without 
  assert.equal(tree.propose(5,file,'Wider panel'),2)
  assert.match(tree.context(2),/Wider panel/)
  assert.equal(tree.read(file),e.text)
+ tree.publish({...e,id:15,actor:5,text:'Second revision'})
+ assert.equal(tree.read(file),'Second revision')
+ assert.equal(tree.revision(7),e.text)
+ const files=require(path.join(root,'Agora-Workspace.cjs')).projectFiles(3,{actors:[]})
+ const versions=files.index().filter(f=>f.path==='workspace/design.md')
+ assert.equal(versions.length,2)
+ assert.equal(versions[1].creator,2)
+ assert.equal(versions[1].owner,5)
+ assert.equal(files.read(versions[0].key),e.text)
+ assert.equal(files.read(versions[1].key),'Second revision')
 })
 test('HEAD marks the latest closed checkpoint across proposals and active work',()=>{
  const {chainHead}=require('./Agora-Activity.cjs')
@@ -70,7 +80,7 @@ test('project tree maps real files, keeps the journal private, and verifies snap
  fs.writeFileSync(path.join(root,'src','entry.js'),'hello')
  fs.writeFileSync(path.join(root,'journal.json'),'secret')
  const view=workspace.projectFiles(1,{actors:[{id:4,role:'Designer'}]})
- assert.deepEqual(view.index().map(x=>x.path).sort(),['src/entry.js','workspace/s1-e12-A4-design.md'])
+ assert.deepEqual(view.index().map(x=>x.path).sort(),['src/entry.js','workspace/design.md'])
  const source=view.index().find(x=>x.path==='src/entry.js')
  assert.equal(view.read(source.key),'hello')
  assert.throws(()=>view.read('journal.json'))
@@ -186,4 +196,56 @@ test('mid-project clarification accepts variable suggestions and custom answers'
   assert.equal(await pending,'My preference')
   assert.equal(r.questions.length,0)
  }
+})
+
+test('pilot suites require a final assertion distinct from actions',()=>{
+ const {compile,format}=require('./Agora-Checks.cjs')
+ assert(format.json_schema.schema.properties.cases.items.required.includes('assertion'))
+ const run=obj=>compile(JSON.stringify({cases:[obj]}))
+ const c={name:'Reset score',actions:[{kind:'key',selector:'body',value:'ArrowRight'},{kind:'click',selector:'#reset',value:''}]}
+ for(const assertion of [null,{},undefined,{kind:'click',selector:'body',expected:'1'},{kind:'count',selector:'body',expected:'12abc'}])assert.throws(()=>run({...c,assertion}))
+ assert.deepEqual(run({...c,assertion:{kind:'text',selector:'#score',expected:'0'}})[0].steps,[['key','body','ArrowRight'],['click','#reset'],['text','#score','0']])
+})
+
+test('multiple errors in one case count once and independent failures still block',()=>{
+ const {failedCases}=require('./Agora-Checks.cjs')
+ const pass={name:'test',passed:true},a={name:'test',passed:false,error:'x'},b={...a,error:'y'}
+ assert.deepEqual(failedCases([a,pass],[b,pass,a,pass]),[a])
+ assert.deepEqual(failedCases([pass,pass],[b,a]),[b,a])
+})
+
+test('utilization uses elapsed time, unions parallel work, and separates queue and pause',()=>{
+ let time=0
+ const meter=require('./Agora-Activity.cjs').utilization([0,1,2],()=>time)
+ const leave=meter.begin('queue')
+ time=10;leave()
+ const a=meter.begin('model',1)
+ time=20;const b=meter.begin('model',2)
+ time=30;meter.pause(true)
+ time=50;meter.pause(false)
+ time=60;a();b()
+ time=70;const stop=meter.begin('browser')
+ time=90;stop()
+ time=100
+ const u=meter.summary()
+ assert.deepEqual([u.activeMs,u.runPercent,u.teamPercent,u.queueAgentMs,u.pausedMs,u.waitingMs],[50,50,16.7,10,20,30])
+ assert.deepEqual(u.agents.map(a=>a.modelMs),[0,30,20])
+})
+test('pause retains work until resume and abort releases every waiter',async()=>{
+ const c=new AbortController(),g=require('./Agora-Activity.cjs').pauseGate(c.signal)
+ g.pause()
+ let advanced=0
+ const tasks=[1,2].map(async()=>{await g.wait();advanced++})
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(advanced,0)
+ g.resume();await Promise.all(tasks);assert.equal(advanced,2)
+ g.pause();const pending=g.wait();c.abort();await assert.rejects(pending)
+})
+
+test('only a single complete document can be extracted from a model response',()=>{
+ const {submittedDocument}=require('./Agora-Local.cjs')
+ const html='<!doctype html>\n<html><body>ok</body></html>'
+ assert.equal(submittedDocument('Notes\n```html\n'+html+'\n```\nNotes'),html)
+ assert.equal(submittedDocument(html+html),html+html)
+ assert.equal(submittedDocument('<html>'),'<html>')
 })

@@ -13,6 +13,7 @@ test('Model selection uses exact agent, role, team and global precedence',()=>{
  assert.throws(()=>resolve(1,null,{providers:[],bindings:[]}))
 })
 async function contract(mode){
+ let patchPeak=0,patching=0
  let drafts=0,active=0,peak=0,version=0,retries=0,scopeCalls=0
  const messages=[]
  const service=http.createServer(async(req,res)=>{
@@ -55,16 +56,30 @@ async function contract(mode){
    }
    if(cmd.startsWith('Begin'))retries++
   }
-  if(cmd.startsWith('As Planner'))content=JSON.stringify({plan:content,tasks:[{title:'Widget',owner:1,work:'Build widget',after:[]},...(mode==='graph'?[{title:'Label',owner:4,work:'Label widget',after:[1]}]:[])]})
+  if(cmd.startsWith('Suggest project skills'))content=JSON.stringify({skills:[{name:'Validation',guide:'Inspect the result',agents:[1]}]})
+   if(cmd.startsWith('Read the user brief'))content=JSON.stringify({accept:true,suggestion:''})
+   if(cmd.startsWith('Create the initial action plan'))content=JSON.stringify({plan:'Build widget',tasks:[{owner:1,title:'Build',work:'Create widget',after:[]}]})
+   if(cmd.startsWith('As Planner'))content=JSON.stringify({plan:content,tasks:[{title:'Widget',owner:1,work:'Build widget',after:[]},...(mode==='graph'?[{title:'Label',owner:4,work:'Label widget',after:[1]}]:[])]})
   if(cmd.startsWith('Complete the assigned'))content=mode==='waiting'&&!input[0].content.includes('Operator response: Blue')?'WAIT_FOR_INPUT Which color?':'component-output-'+messages.length
-  if(cmd.startsWith('Write executable'))content='[{"name":"Load","steps":[["count","body",1]]}]'
+  if(cmd.startsWith('Write executable'))content='{"cases":[{"name":"Load","actions":[],"assertion":{"kind":"count","selector":"body","expected":"1"}}]}'
   if(cmd.startsWith('Return only'))content='<html><body>Protocol '+(++version)+'</body></html>'
+  if(mode==='parallelFix'){
+   if(cmd.startsWith('Return only'))content='<html>\nold heading\nold footer\n</html>'
+   if(cmd.startsWith('Divide only independent'))content=JSON.stringify({tasks:[{owner:4,start:3,end:3,title:'Footer',work:'Replace footer'},{owner:1,start:2,end:2,title:'Heading',work:'Replace heading'}]})
+   if(cmd.startsWith('Return JSON {"replacement"')){
+    patchPeak=Math.max(patchPeak,++patching)
+    await new Promise(done=>setTimeout(done,60))
+    patching--
+    content=JSON.stringify({replacement:cmd.includes('Replace footer')?'new footer':'new heading'})
+   }
+  }
   const short=cmd.startsWith('As Planner')&&((mode==='short'&&drafts++===0)||mode==='truncated')
   send({choices:[{message:{content:short?'TRUNCATED_SENTINEL':content},finish_reason:short?'length':'stop'}]})
  })
  await new Promise(ok=>service.listen(0,'127.0.0.1',ok))
  const actors=Array.from({length:21},(_,i)=>({role:i===0?'Engineer':i===1?'Tester':'Designer',id:i+1,brief:'Test only'}))
- if(mode==='clean')actors[10].role='Planner'
+ if(mode==='parallelFix')actors[3].role='Engineer'
+ if(mode!=='consult')actors[mode==='clean'?10:2].role='Planner'
  const session={id:1,assignments:[null,...actors].map(a=>({actor:a?.id||0,model:mode==='missing'?'unknown':'fixture',provider:'local',endpoint:'http://127.0.0.1:'+service.address().port+'/v1'}))}
  const events=[],files=[],r={tickets:[],events}
  let resume,answered=false
@@ -72,10 +87,10 @@ async function contract(mode){
   if(type==='Decision'&&resume&&!answered){answered=true;resume('Blue')}
   return e}
  let error
- try{await workflow({askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks:async()=>[{name:'Load',passed:mode!=='failedTests'}],prior:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
+ try{await workflow({askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks:async(s,h,signal,inspect)=>[{name:'Load',passed:inspect?mode!=='brokenPilot':mode==='parallelFix'?h.includes('new heading\nnew footer'):mode!=='failedTests'}],prior:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
  catch(e){error=e}
  finally{service.closeAllConnections();service.close()}
- return {files,events,r,error,retries,messages,peak,session}
+ return {files,events,r,error,patchPeak,retries,messages,peak,session}
 }
 for(const mode of ['clean','repair','scope','short','truncated','duplicate','blocked','transfer','missing','invalid','followup'])test('Isolated model contract · '+mode,async()=>{
  const c=await contract(mode)
@@ -142,7 +157,14 @@ for(const mode of ['clean','repair','scope','short','truncated','duplicate','blo
  assert.equal(decisions.length,mode==='repair'?8:mode==='scope'?7:mode==='transfer'?9:mode==='followup'?5:6)
  if(mode==='clean'){
   const types=c.events.map(e=>e.type)
-  assert(types.lastIndexOf('Preparing')<Math.min(types.indexOf('Design'),types.indexOf('Acceptance scenarios')))
+  assert(types.indexOf('Design')<types.indexOf('Submitted'))
+  assert(types.indexOf('Submitted')<types.indexOf('Pilot inspection'))
+  assert(types.indexOf('Pilot inspection')<types.lastIndexOf('Preparing'))
+  assert(types.lastIndexOf('Preparing')<types.indexOf('Acceptance scenarios'))
+  assert(types.indexOf('Tests approved')<types.indexOf('Testing'))
+  assert(types.indexOf('Test results')<types.indexOf('Review'))
+  const qa=c.r.tickets.find(t=>t.title==='Executable acceptance tests')
+  assert.equal(qa.pilot.digest,c.events.find(e=>e.type==='Submitted').digest)
   let voting=false
   for(const e of c.events){
    if(e.type==='Voting'){assert(!voting);voting=true}
@@ -247,7 +269,7 @@ test('Independent workers overlap and approved prerequisites feed dependent task
  assert(done>0&&start>done)
  assert(c.messages.some(m=>m.startsWith('Complete the assigned')&&m.includes(first.output)))
  assert(c.messages.some(m=>m.startsWith('Return only')&&m.includes(second.output)))
- assert.equal(new Set(c.events.slice(0,done).filter(e=>e.type==='Preparing').map(e=>e.actor)).size,3)
+ assert.equal(new Set(c.events.slice(0,done).filter(e=>e.type==='Preparing'&&e.actor!==0).map(e=>e.actor)).size,2)
 })
 
 test('One worker waiting for input yields to productive work and the private vote', {timeout:6000},async()=>{
@@ -352,4 +374,63 @@ test('evidence policy distinguishes an unsupported NO from unavailable votes',()
  assert.equal(check('NO. Show the button | excerpt: Reset button hidden').yes,false)
  assert.equal(check('{"vote":"NO","reason":"Handle key input","excerpt":"keyboard required"}').yes,false)
  for(const raw of ['','garbage','{"vote":"NO"'])assert.equal(check(raw),undefined)
+})
+
+test('a failed pilot never dispatches a tester or authorizes release',async()=>{
+ const c=await contract('brokenPilot')
+ assert.equal(c.error?.code,'REVIEW_BLOCKED')
+ assert.equal(c.events.filter(e=>e.type==='Pilot failed').length,3)
+ assert(!c.events.some(e=>['Testing','Tests approved','Acceptance scenarios','Approved'].includes(e.type)))
+ assert(!c.messages.some(m=>m.startsWith('Write executable browser tests')))
+ assert(!c.r.tickets.some(t=>t.title==='Executable acceptance tests'))
+})
+
+test('no planner uses two unanimous advisory rounds with no vote on the action plan',async()=>{
+ const c=await contract('consult')
+ assert.ifError(c.error)
+ assert.equal(c.session.planner,0)
+ assert.equal(c.events.filter(e=>e.type==='Consultation').length,2)
+ assert.equal(c.events.filter(e=>e.type==='Plan feedback').length,42)
+ assert(c.events.findIndex(e=>e.type==='Plan ready')<c.events.findIndex(e=>e.type==='Voting'))
+ assert(!c.events.some(e=>e.type==='Voting'&&e.maker===0))
+ assert(c.messages.some(m=>m.startsWith('Complete the assigned')&&m.includes('Inspect the result')))
+ assert.equal(c.r.tickets[0].creator,0)
+})
+test('orchestrator handles every suggestion and stops after round three',async()=>{
+ const events=[],actors=[{id:1,role:'Engineer',brief:'Implement'},{id:2,role:'Tester',brief:'Check'}]
+ let drafts=0
+ const ask=async(agent,prompt)=>{
+  if(agent.id){
+   assert.match(prompt,/Original request/)
+   return JSON.stringify({accept:agent.id===1,suggestion:agent.id===2?'Expose data':''})
+  }
+  drafts++
+  return JSON.stringify({plan:'Version '+drafts,tasks:[{title:'Build',owner:1,work:'Implement',after:[]}],responses:[{id:1,applied:false,reason:'Outside the requested scope.'}]})
+ }
+ const out=await require('./Agora-Plan.cjs').consult({actors,ask,manager:{id:0},goal:'Original request',event:(type,text)=>events.push({type,text})})
+ assert.equal(JSON.parse(out.draft).plan,'Version 4')
+ assert.equal(events.filter(e=>e.type==='Plan feedback').length,6)
+ assert.equal(events.filter(e=>e.type==='Plan rationale'&&e.text.includes('Outside')).length,3)
+ assert.equal(events.at(-1).type,'Plan ready')
+})
+
+test('repairs overlap in time, then pass separate votes before integration and retest',async()=>{
+ const c=await contract('parallelFix')
+ assert.ifError(c.error)
+ assert.equal(c.patchPeak,2)
+ const drafts=c.events.filter(e=>e.type==='Patch')
+ assert.deepEqual(drafts.map(e=>e.actor).sort(),[1,4])
+ const votes=c.events.filter(e=>e.type==='Decision'&&e.question.startsWith('Accept this correction'))
+ assert.equal(votes.length,2)
+ assert.ok(votes[0].id>drafts.at(-1).id)
+ assert.equal(c.events.find(e=>e.type==='Approved').version,2)
+})
+test('parallel edits cannot overlap, change owners, or target stale text',()=>{
+ const {mergeRepairs}=require('./Agora-Plan.cjs')
+ const actors=[{id:1},{id:2}]
+ const a={title:'Heading',work:'Change',start:1,end:1,owner:1,before:'one',output:JSON.stringify({replacement:'alpha\nbeta'})}
+ const b={...a,start:2,end:2,owner:2,before:'two',output:JSON.stringify({replacement:'gamma'})}
+ const apply=t=>mergeRepairs('one\ntwo',actors,[t,a])
+ assert.equal(apply(b),'alpha\nbeta\ngamma')
+ for(const bad of [{start:1},{owner:1},{owner:3},{before:'other'},{end:3},{output:'{}'}])assert.throws(()=>apply({...b,...bad}))
 })

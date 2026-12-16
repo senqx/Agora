@@ -34,3 +34,44 @@ Use `node agora.cjs history PROJECT` to list checkpoints and `node agora.cjs his
 Every live development vote is checked before tallying. A rejection requires a reason and an excerpt taken from the brief, submitted material or the voter's isolated check. JSON ballots supply the excerpt field. Text ballots append `| excerpt: exact passage`. Matching ignores letter case and requires at least three characters and a letter or digit. A match verifies the quotation only. It cannot prove the stated defect.
 
 An unsupported objection records an effective YES with defaulted, originalVote and defaultReason in the operator journal. Only effective NO votes reach the author as change requests. Uncertainty also defaults to YES. Missing replies, transport failures and unparseable responses do not grant approval. The release still requires mandatory executable checks to pass. Compare defaulted vote counts alongside outcomes and test results. Do not infer correctness from the approval rate.
+
+## When each role starts
+
+1. The planner scopes the brief. The team votes on the plan and component responsibilities. Any agent can participate in a private vote even while waiting for a task.
+2. Design and engineering work can overlap after scope approval. A component with declared prerequisites waits for each required ticket to finish. A single agent takes only one assignment at a time.
+3. The integrator uses approved work to publish a standalone pilot. On a new project the orchestrator opens the actual HTML in an isolated browser frame. Startup errors and empty pages block QA. The team can vote to repair the pilot within the build budget.
+4. Only after startup succeeds does the tester receive an executable-test ticket. The ticket records the pilot event, version and content digest. QA receives the brief and a compact inventory of rendered elements. An initial load check cannot establish correct gameplay.
+5. The tester proposes cases with a name, ordered actions and a separate mandatory assertion. Supported actions include click, input and key. Assertions can check text, element count or an attribute. For example, a tester who found a reset button and a score element might submit this case.
+
+```json
+{"cases":[{"name":"Reset score","actions":[{"kind":"click","selector":"#reset","value":""}],"assertion":{"kind":"text","selector":"#score","expected":"0"}}]}
+```
+
+6. Agora compiles validated cases into the same sandbox steps used for saved suites. Legacy steps must also end in an assertion. The team votes on the proposal. Approval freezes the suite for this session. Tests run against the exact submitted version before the tester writes a review. An approved suite from an earlier version can be reused on a correction.
+7. A failed required check prevents handoff even after a majority vote for release. The team votes on corrections, then reruns the same suite against the new version.
+
+## Planning, feedback and skills
+
+The orchestrator records the brief in `workspace/brief.md` and proposes project skills before work starts. Assignments name the agents who will use each skill. Published library skills can be referenced. New skill guides are scoped to the project and shown in the assigned agents' profiles. They do not silently change other projects or permanently install tools.
+
+A dedicated Planner owns the normal plan vote. On a fresh project without a Planner, the orchestrator instead authors the action plan and shares the full brief and plan with each agent. Members independently accept it or make a concrete suggestion. The orchestrator responds to every distinct suggestion, including a reason for each decline. The team reviews the revised proposal and explanations. Round two can end the consultation by unanimous acceptance. Otherwise a third review ends the consultation and the orchestrator records its final responses. This cap limits review loops. The final plan can still contain disagreements. Consultations never affect ballot scores.
+
+Individual work authorizations, revisions and handoffs remain subject to votes. Editing a Markdown note does not authorize a task change. The project records the action plan, feedback, decisions and final roadmap as Markdown. A member can publish shared knowledge with `WRITE_NOTE topic.md` followed by Markdown. Changes to another member's note go to its owner. Private ballots stay outside this channel.
+
+Project files use stable names. The explorer shows one entry per path. Open the file to see the original creator, latest editor and older revisions. Project output is isolated from other teams. Earlier agent-prefixed workspace files remain readable under descriptive names without rewriting existing archives.
+
+### Concurrent repairs
+
+A single output file can have multiple independent engineering tickets. After a repair is authorized, the orchestrator can propose up to six disjoint line ranges on the submitted version, one per engineer. The team votes on this change in assignments. If no valid split is approved, the original repair owner continues. Otherwise Agora dispatches the jobs together, waits for all drafts before voting, and requires approval of each replacement. It merges against the same base from the bottom up, then repeats the build checks and handoff review. Browser pilot failures follow this process before QA begins. The specialized grid workflow retains its component assembler. A server with a single inference slot queues simultaneous requests.
+
+### Run controls and utilization
+
+Pause and Resume in Workspace and Tasks operate on the same live session. The gate prevents dispatching more requests or consuming pending responses until resume. A running model request or browser check can finish and still consume resources. Its reply waits in memory. A paused run still reserves the team. Keep the Agora service running. Restarting the process interrupts the session. A remote endpoint can still time out. An operator can answer a pending question while paused. The team processes the answer after resume.
+
+After the session ends, Team activity and the CLI status JSON expose utilization. Times use a monotonic clock. Percentages use total elapsed session time including pauses. The recorded intervals exclude paused time.
+
+* Run utilization equals the union of dispatched model and browser check intervals divided by elapsed time. Two concurrent requests for ten seconds contribute ten active seconds. Waiting is elapsed time less active and paused time.
+* Team utilization equals the sum of distinct busy times for each seat divided by elapsed time times seats. Seats include the orchestrator. Only dispatched model calls are credited to seats. Browser checks contribute to run utilization. The agent breakdown is in the session utilization object.
+* Combined slot wait is cumulative agent time waiting for local model slots. It may exceed elapsed time. It excludes server-internal queues, which are indistinguishable from network and inference latency at this boundary.
+
+This is service utilization, including voting, rework, failed calls and network time. It does not estimate processor load, inference quality or time spent exclusively on accepted work. Legacy sessions lack interval data. Checkpoints in the visual chain use one-based positions. The underlying archive keeps its existing zero-based block indices.
