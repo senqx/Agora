@@ -1038,7 +1038,7 @@ function projectRuntime(c){
  let prior=null
  if(c.op==='repair'){
   requireThat(goodText(c.feedback,1800),'Describe the observed error in 1800 characters or less.')
-  const submission=r.events.findLast(e=>e.type==='Submitted')
+  const submission=require('./Agora-Local.cjs').repairSource(r.events)
   requireThat(submission,'No previous submission.')
   const src=fs.readFileSync(storage.artifact(p.id,submission.session,submission.version),'utf8')
   requireThat(require('node:crypto').createHash('sha256').update(src).digest('hex')===submission.digest,'Previous version hash mismatch')

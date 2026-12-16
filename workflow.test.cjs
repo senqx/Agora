@@ -304,3 +304,40 @@ test('a visible element cannot mask a startup or interaction exception on a revi
  const broken=await checks.run(suite,html+'<script>addEventListener("load",()=>missingSetup())</script>')
  assert(broken.every(r=>!r.passed&&/missingSetup/.test(r.error)))
 })
+
+test('repair progress requires a strict gain without any lost checks',()=>{
+ const {compare,outcomes}=require('./Agora-Checks.cjs')
+ const suite=(...flags)=>flags.map((passed,i)=>({name:'Case '+i,passed}))
+ const base=suite(true,false,false)
+ assert.deepEqual(compare(base,suite(true,true,false)),{fixed:['Case 1'],regressed:[],improved:true})
+ assert.deepEqual(compare(base,suite(false,true,true)),{fixed:['Case 1','Case 2'],regressed:['Case 0'],improved:false})
+ assert(!compare(base,base).improved)
+ assert.throws(()=>compare(base,suite(true,true)),/changed/)
+ assert.throws(()=>outcomes(base,[{name:'unassigned',passed:true}]),/assigned/)
+ const conflict=outcomes(suite(true,true,true),suite(true,true,true).concat(suite(false,true,true)))
+ assert.equal(compare(base,conflict).improved,false)
+})
+test('QA can distinguish visibility from presence and cannot bypass checks with step arrays',()=>{
+ const {compile,parse}=require('./Agora-Checks.cjs')
+ const observed=[{selector:'#panel',visible:false,count:1}]
+ const proposal=(kind,expected)=>JSON.stringify({cases:[{name:'Dismiss',actions:[{kind:'click',selector:'#reset',value:''}],assertion:{kind,selector:'#panel',expected}}]})
+ assert.deepEqual(compile(proposal('visible','false'),observed)[0].steps.at(-1),['visible','#panel',false])
+ assert.throws(()=>compile(proposal('visible','no'),observed))
+ for(const want of [0,1]){
+  const raw=JSON.stringify([{name:'Dismiss',steps:[['click','#reset'],['count','#panel',want]]}])
+  assert.throws(()=>compile(raw,observed),/single ID/)
+  assert.throws(()=>compile(proposal('count',String(want)),observed),/single ID/)
+  assert.equal(parse(raw).length,1)
+ }
+})
+test('visible checks verify a state transition, including ancestor opacity',async t=>{
+ const checks=require('./Agora-Checks.cjs')
+ if(!checks.browser())return t.skip('Install a supported browser')
+ const html='<button onclick="document.querySelector(\'div\').style.opacity=0">Hide</button><div><span id="notice">Notice</span></div>'
+ const suite=JSON.stringify([{name:'Notice',steps:[['visible','#notice',true],['click','button'],['visible','#notice',false],['count','#notice',1]]}])
+ const wrong={name:'Trace',steps:[['click','button'],['visible','#notice',true]]}
+ const [r,failed]=await checks.run(JSON.stringify([...JSON.parse(suite),wrong]),html)
+ assert(r.passed,r.error)
+ assert.equal(failed.passed,false)
+ assert.match(failed.error,/load true -> click button false/)
+})

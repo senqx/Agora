@@ -17,6 +17,7 @@ async function contract(mode){
  let patchPeak=0,patching=0
  let drafts=0,active=0,peak=0,version=0,retries=0,scopeCalls=0
  const messages=[]
+ const assisted=mode==='helpers'||mode==='alternatives'
  const service=http.createServer(async(req,res)=>{
   const send=obj=>res.end(JSON.stringify(obj))
   if(mode==='structured'||mode==='timeout'){
@@ -74,7 +75,7 @@ async function contract(mode){
     content=JSON.stringify({replacement:cmd.includes('Replace footer')?'new footer':'new heading'})
    }
   }
-  if(mode==='helpers'){
+  if(assisted){
    if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Build widget',tasks:[{owner:1,title:'Extract',work:'Extract first word',after:[],fn:'firstWord',args:['text'],returns:'string',exampleArgs:'["hi there"]',expected:'"hi"'},{owner:4,title:'Measure',work:'Count words',after:[],fn:'countWords',args:['text'],returns:'number',exampleArgs:'["hi there"]',expected:'2'}]})
    if(cmd.startsWith('Write the body inside function')){
     if(cmd.includes('firstWord')&&overflow++<2)return send({choices:[{message:{content:'PARTIAL'},finish_reason:'length'}]})
@@ -82,6 +83,11 @@ async function contract(mode){
    }
    if(cmd.includes('Write executable'))content='{"cases":[{"name":"Load","actions":[],"assertion":{"kind":"count","selector":"body","expected":"1"}}]}'
    if(cmd.includes('Return only a complete standalone'))content='<html><body>Widget</body></html>'
+   if(mode==='alternatives'){
+    if(cmd.includes('Return only a complete standalone'))content='<html>broken</html>'
+    if(cmd.includes('Propose one narrowly scoped'))content='{"output":"Repair the label and verify widget rendering."}'
+    if(input[0].content.includes('three genuinely different'))content=JSON.stringify({alternatives:['bad','good','bad'].map(word=>({defect:'Wrong text',start:1,end:1,replacement:'<html>'+word+'</html>'}))})
+   }
    if(input[0].content.includes('independent reviewer'))content='{"vote":"YES","reason":"Matches spec.","excerpt":""}'
   }
   const short=cmd.startsWith('As Planner')&&((mode==='short'&&drafts++===0)||mode==='truncated')
@@ -89,17 +95,24 @@ async function contract(mode){
  })
  await new Promise(ok=>service.listen(0,'127.0.0.1',ok))
  const actors=Array.from({length:21},(_,i)=>({role:i===0?'Engineer':i===1?'Tester':'Designer',id:i+1,brief:'Test only'}))
- if(mode==='helpers'||mode==='parallelFix')actors[3].role='Engineer'
+ if(assisted||mode==='parallelFix')actors[3].role='Engineer'
  if(mode!=='consult')actors[mode==='clean'?10:2].role='Planner'
  const session={id:1,assignments:[null,...actors].map(a=>({actor:a?.id||0,model:mode==='missing'?'unknown':'fixture',provider:'local',endpoint:'http://127.0.0.1:'+service.address().port+'/v1'}))}
- if(mode==='helpers'){session.distributed=true;session.implementation=session.assignments[1]}
+ if(assisted){session.distributed=true;session.implementation=session.assignments[1]}
  const events=[],files=[],r={tickets:[],events}
  let resume,answered=false
  const emit=(type,text,data)=>{const e={id:events.length+1,type,text,...data};events.push(e)
   if(type==='Decision'&&resume&&!answered){answered=true;resume('Blue')}
   return e}
  let error
- try{await workflow({askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks:async(s,h,signal,inspect)=>mode==='helpers'?JSON.parse(s).map(t=>({name:t.name,passed:true})):[{name:'Load',passed:inspect?mode!=='brokenPilot':mode==='parallelFix'?h.includes('new heading\nnew footer'):mode!=='failedTests'}],prior:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
+ const runChecks=async(s,h,signal,inspect)=>{
+  if(mode==='alternatives')return JSON.parse(s).map(t=>({name:t.name,passed:!!inspect||h.includes('good')}))
+  if(assisted)return JSON.parse(s).map(t=>({name:t.name,passed:true}))
+  if(mode==='targeted')return [{name:'Load',passed:!h.includes('broken'),error:'Expected widget'}]
+  if(mode==='regressed')return [{name:'Load',passed:inspect?!h.includes('Protocol 2'):h.includes('Protocol 3'),error:'Fixture failure'}]
+  return [{name:'Load',passed:inspect?mode!=='brokenPilot':mode==='parallelFix'?h.includes('new heading\nnew footer'):mode!=='failedTests'}]
+ }
+ try{await workflow({askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks,prior:mode==='targeted'||mode==='alternatives'?{src:'<html>broken</html>',session:0,version:2,digest:require('./Agora-Checks.cjs').hash('<html>broken</html>'),feedback:'Check widget',suite:JSON.stringify([{name:'Load',steps:[['count','body',1]]}])}:mode==='followup'?{src:'<html>previous content</html>',feedback:'Previous defect'}:null,actors,r,p:{brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
  catch(e){error=e}
  finally{service.closeAllConnections();service.close()}
  return {files,events,r,error,patchPeak,retries,messages,peak,session}
@@ -462,7 +475,75 @@ test('component contracts require unique owners and separately parseable functio
  const b={...a,owner:2,work:'Trim',fn:'clean'}
  const plan=x=>contracts({tasks:[{...a},x]},[{id:1},{id:2}])
  for(const bad of [{fn:a.fn},{owner:1},{args:['a,b']},{work:a.work},{after:[1]}])assert.throws(()=>plan({...b,...bad}))
+ assert.throws(()=>plan({...b,expected:'unquoted'}),/clean needs expected/)
+ assert.throws(()=>plan({...b,exampleArgs:'unquoted'}),/clean needs exampleArgs/)
  const task=plan(b).tasks[0]
  for(const body of ['function extra(){return 1}','return }','return document.body','return 0'+' '.repeat(2200)])assert.throws(()=>componentSource(task,JSON.stringify({body})))
  assert.match(componentSource(task,'{"body":"return value.length"}'),/^function measure/)
+})
+
+test('startup failure never displaces a runnable repair base or reaches handoff',async()=>{
+ const c=await contract('regressed')
+ assert.ifError(c.error)
+ const comparison=c.events.find(e=>e.type==='Repair comparison')
+ assert.equal(comparison.version,2)
+ assert.equal(comparison.baseVersion,1)
+ assert(c.events.some(e=>e.type==='Pilot failed'&&e.version===2))
+ assert(!c.events.some(e=>e.type==='Voting'&&e.question.startsWith('Does version 2')))
+ assert.equal(c.events.filter(e=>e.type==='Tests approved').length,1)
+ assert.deepEqual(c.events.filter(e=>e.type==='Test results').map(e=>e.version),[1,3])
+ assert.equal(c.events.find(e=>e.type==='Approved').version,3)
+ const repair=c.messages.findLast(m=>m.startsWith('Return only a complete standalone'))
+ assert.match(repair,/Previous version:\s*<html><body>Protocol 1/)
+ assert.doesNotMatch(repair,/Protocol 2/)
+})
+
+test('existing suite reproduces an issue and scopes a voted fix without fresh project planning',async()=>{
+ const c=await contract('targeted')
+ assert.ifError(c.error)
+ const stages=c.events.map(e=>e.type)
+ assert(stages.indexOf('Baseline checks')<stages.indexOf('Diagnosis'))
+ assert(stages.indexOf('Diagnosis')<stages.indexOf('Task revision'))
+ assert(!stages.includes('Proposal')&&!stages.includes('Contribution'))
+ assert.equal(stages.filter(x=>x==='Decision').length,2)
+ assert.equal(c.events.find(e=>e.type==='Decision').ballots.length,21)
+ assert.deepEqual(c.events.find(e=>e.type==='Test results').comparison,{fixed:['Load'],regressed:[],improved:true})
+ assert(stages.includes('Approved'))
+})
+test('explicit repairs resolve the retained version across sessions and reject a wrong hash',()=>{
+ const {repairSource}=workflow
+ const good={id:1,type:'Submitted',session:1,version:1,digest:'a'}
+ const worse={id:2,type:'Submitted',session:2,version:1,digest:'b'}
+ const choice={id:3,type:'Repair comparison',session:2,version:1,baseSession:1,baseVersion:1,baseDigest:'a'}
+ assert.equal(repairSource([good,worse]),worse)
+ assert.equal(repairSource([good,worse,choice]),good)
+ assert.throws(()=>repairSource([good,worse,{...choice,baseDigest:'b'}]),/Invalid/)
+ const latest={...good,id:4,session:3}
+ assert.equal(repairSource([good,worse,choice,latest]),latest)
+})
+
+test('a no-op can use a tested alternative and still requires a complete handoff vote',async()=>{
+ const c=await contract('alternatives')
+ assert.ifError(c.error)
+ const tries=c.events.filter(e=>e.type==='Candidate checks')
+ assert.equal(tries.length,1)
+ assert.equal(tries[0].selected,2)
+ const test=c.events.find(e=>e.type==='Test results')
+ assert.equal(test.version,2)
+ assert.equal(test.comparison.fixed.length,1)
+ const decision=c.events.find(e=>e.type==='Decision'&&e.question.startsWith('Does version 2'))
+ assert(decision.id>test.id&&decision.yes)
+ assert.equal(decision.ballots.length,21)
+ assert.equal(c.events.find(e=>e.type==='Approved').version,2)
+})
+test('local candidate selection refuses regressions, duplicate changes and invalid ranges',async()=>{
+ const {evaluateAlternatives}=require('./Agora-Plan.cjs')
+ const source='old\nfooter'
+ const row=(replacement,start=1)=>({replacement,start,end:start,defect:'Change'})
+ const run=(...alternatives)=>evaluateAlternatives({source,author:{id:1},criteria:[{name:'a',passed:false},{name:'b',passed:true}],raw:JSON.stringify({alternatives}),verify:async html=>[{name:'a',passed:true},{name:'b',passed:html==='new\nfooter'}]})
+ const a=await run(row('bad'),row('new'),row('bad'))
+ assert.equal(a.best.index,2)
+ assert.deepEqual(a.reports[0].regressed,['b'])
+ assert(a.reports[2].duplicate)
+ assert.equal((await run(row('bad'),row('good',3),row('old'))).best,undefined)
 })

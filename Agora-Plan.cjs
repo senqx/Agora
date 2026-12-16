@@ -149,9 +149,13 @@ function contracts(plan,eligible){
  for(const t of plan.tasks){
   if(!eligible.some(a=>a.id===t.owner)||owners.has(t.owner)||t.after.length)throw Error('Choose distinct available engineers and independent tasks.')
   if(typeof t.fn!=='string'||!Array.isArray(t.args)||t.args.length>5||![t.fn,...t.args].every(x=>typeof x==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x))||!valid(t.returns,140))throw Error('Use simple JavaScript names and specify the return value.')
-  const values=JSON.parse(t.exampleArgs),expected=JSON.parse(t.expected)
-  if(!Array.isArray(values)||values.length!==t.args.length)throw Error('Example arguments must supply exactly one value per parameter.')
   if(!valid(t.exampleArgs,240)||!valid(t.expected,240))throw Error('Supply a compact, deterministic example.')
+  let values,expected
+  try{values=JSON.parse(t.exampleArgs)}
+  catch{throw Error(t.fn+' needs exampleArgs encoding an array of inputs, for example [2,3].')}
+  try{expected=JSON.parse(t.expected)}
+  catch{throw Error(t.fn+' needs expected encoding a JSON result. Include the double quotes around a string result.')}
+  if(!Array.isArray(values)||values.length!==t.args.length)throw Error('Example arguments must supply exactly one value per parameter.')
   if(/^(?:agent|engineer|task|component)\s*#?\d+$/i.test(t.title))t.title=t.fn.replace(/([a-z])([A-Z])/g,'$1 $2')
   const key=t.fn.toLowerCase(),scope=t.work.toLowerCase().replace(/\s+/g,' ')
   if(seen.has(key)||work.has(scope))throw Error('Duplicate interface or assignment. Split responsibilities.')
@@ -195,3 +199,39 @@ function guidance(actor,team=[],project=[],references=false){
  return rows.join('\n').slice(0,2400)
 }
 module.exports.guidance=guidance
+
+// Recovery after a no-op. All candidate ranges refer to the same immutable
+// document. Only a measured improvement can become a proposal for handoff.
+function alternatives(source){
+ const lines=source.split('\n')
+ const line={type:'integer',minimum:1,maximum:lines.length}
+ const item=record({defect:field(280),start:line,end:line,replacement:{type:'string',maxLength:3200}})
+ return {
+  schema:format('repairs',record({alternatives:list(item,3,3)})),
+  numbered:lines.map((s,i)=>(i+1)+' '+s).join('\n')
+ }
+}
+async function evaluateAlternatives({source,raw,author,criteria,verify}){
+ const {compare}=require('./Agora-Checks.cjs')
+ let candidates
+ try{candidates=JSON.parse(raw).alternatives}catch{return {reports:[]}}
+ if(!Array.isArray(candidates)||candidates.length!==3)return {reports:[]}
+ const lines=source.split('\n'),reports=[],seen=new Set()
+ let best
+ for(const candidate of candidates){
+  let html
+  try{
+   const {defect,start,end,replacement}=candidate
+   const task={owner:author.id,start,end,work:defect,title:'Candidate',before:lines.slice(start-1,end).join('\n'),output:JSON.stringify({replacement})}
+   html=mergeRepairs(source,[author],[task])
+  }catch{reports.push({invalid:true});continue}
+  if(seen.has(html)){reports.push({duplicate:true});continue}
+  seen.add(html)
+  const result=await verify(html)
+  const change=compare(criteria,result)
+  reports.push(change)
+  if(change.improved&&(!best||change.fixed.length>best.gain))best={html,gain:change.fixed.length,index:reports.length}
+ }
+ return {reports,best}
+}
+Object.assign(module.exports,{alternatives,evaluateAlternatives})

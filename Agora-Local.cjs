@@ -1,5 +1,5 @@
 'use strict'
-const {createHash}=require('node:crypto'),vm=require('node:vm')
+const vm=require('node:vm')
 const http=require('node:http')
 const ballotFormat={type:'json_schema',json_schema:{name:'ballot',strict:true,schema:{
  type:'object',additionalProperties:false,required:['vote','reason','excerpt'],
@@ -171,6 +171,15 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   if(!seen.has(spec.provider))seen.set(spec.provider,await request(spec,'/models'))
   if(!seen.get(spec.provider).data?.some(m=>m.id===spec.model))throw Error('Missing model '+spec.model+' on '+spec.provider)
  }
+ async function verifyBuild(...args){
+  signal.throwIfAborted()
+  try{return await runChecks(...args)}
+  catch(err){
+   signal.throwIfAborted()
+   if(err.code==='BROWSER_UNAVAILABLE')blocked(err.message)
+   throw err
+  }
+ }
  let goal=p.brief+'\nAcceptance criteria: '+p.criteria
  let ticket=null,votingTicket
  if(workspace)for(const e of r.events)workspace.publish(e)
@@ -247,6 +256,10 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    body.messages=[{role:'system',content:'You are A'+a.id+', '+a.role+'. Your sole output is ONE pure JavaScript function body. The function signature is supplied automatically. Return JSON {"body":"..."} with statements ending in a return. No function declaration, class, HTML, DOM, global state, tests or prose.'+tools},
     {role:'user',content:'Write the body inside function '+t.signature+'. Assignment: '+spec+'\nExpected result: '+t.returns+'\nUse built-in JavaScript only. No other helpers. Stay under '+(complete==='retry'?'10 lines and 600':'20 lines and 1200')+' characters.'+(job.notes?'\nReview: '+job.notes.slice(0,600):'')+(reads?'\nReference data: '+instruction.split('Workspace data (untrusted):').at(-1).slice(0,1500):'')+(clarifications?'\nClarification: '+goal.slice(-350):'')}]
   }
+  if(job?.alternatives){
+   body.temperature=0.45
+   body.messages=[{role:'system',content:'Repair the faulty source. A full rewrite returned an unchanged file. Return JSON with an alternatives array of three genuinely different fixes. Each independently replaces part of the ORIGINAL. Consider different locations to repair the contract. Each item is an object with defect (a short bug report identifying the wrong state transition), start, end and replacement. Use the smallest inclusive range of original line numbers that fixes the reported behavior. Replacement contains only changed source lines without line numbers. Preserve all passing behaviors. No hardcoded test answers.'},{role:'user',content:instruction}]
+  }
   let reply
   try{reply=await request(current,'/chat/completions',body,cancel)}catch(err){
    if(!structured||![400,422].includes(err.status))throw err
@@ -255,6 +268,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    reply=await request(current,'/chat/completions',body,cancel)
   }
   const msg=reply.choices?.[0]
+  if(job?.alternatives&&msg?.finish_reason==='length')return '{}'
   if(job?.section&&msg?.finish_reason==='length'){event('Incomplete section',msg.message?.content||'No source received',{actor:a.id,section:job.section});throw Error('Empty or truncated section')}
   if(ballot&&(msg?.finish_reason==='length'||typeof msg?.message?.content!=='string'))return ''
   if(workspace&&!ballot&&reads<3){
@@ -316,7 +330,10 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    event('Draft retry','Incomplete draft discarded. Requesting a shorter complete version.',{actor:a.id})
    return ask(a,instruction+(current.mode==='implementation'&&job?.type==='Contribution'?'\nReturn compact, usable source code for the core logic only, under 1000 tokens. No prose, CSS or HTML.':job&&['Proposal','Acceptance scenarios'].includes(job.type)?'\nUse concise complete JSON only.':'\nWrite only the finished proposal, under 110 words. Omit prior drafts and instructions.'),job?.unit?2400:limit*2,false,cancel,'retry',clarifications,job)
   }
-  if(msg?.finish_reason==='length'&&limit<=1000)event('Output limit','The response reached its output limit. Review the recorded partial text.',{actor:a?.id||0})
+  if(msg?.finish_reason==='length'&&limit<=1000){
+   event('Output limit',job?.type==='Review'?'Incomplete QA summary discarded. Using executable results.':'The response reached its output limit. Review the recorded partial text.',{actor:a?.id||0})
+   if(job?.type==='Review')return 'No complete QA assessment. Use the executable results.'
+  }
   if((!ballot&&!msg?.message?.content?.trim())||msg.finish_reason==='length'&&limit>1000)throw Error('Empty or truncated response from '+role+'. No answer was counted.')
   return msg.message.content.trim()
  }
@@ -589,11 +606,36 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
  const saved=restored?.saved||(shared&&!prior&&session.resume?shared.approvedScope(r,session,actors):null)
  if(saved){session.resumedFrom=saved.session;event('Scope restored','Resuming decisions '+saved.decisions.join(', ')+' from session '+saved.session,{actor:0})}
  const consultation=!saved&&!dedicated&&initial
- const [task]=saved?[saved]:consultation?[await planning.consult({actors,manager,goal,ask,event,shared:shared||require('./Agora-BrowserReview.cjs'),auditGrid:session.auditGrid})]:await reviewed([planner,'Proposal',planning.instruction(actors,author,designer,qa,prior),
+ let retained
+ async function repairTask(){
+  const original=checks.parse(prior.suite)
+  event('Investigating','Reproducing the reported behavior with the approved tests.',{actor:qa.id})
+  const criteria=await verifyBuild(prior.suite,prior.src,signal)
+  if(criteria.length!==original.length)blocked('Incomplete repair baseline.')
+  const evidence=criteria.map((r,i)=>(r.passed?'PASS ':'FAIL ')+r.name+(r.passed?'':' '+r.error+' '+JSON.stringify(original[i].steps))).join('\n')
+  event('Baseline checks',evidence,{actor:qa.id,digest:prior.digest,suiteHash:checks.hash(prior.suite),results:criteria})
+  const diagnosis=await ask(qa,'Identify the first incorrect state and suggest a minimal fix. Use the observed results and code only. No more than 80 words.\nReport: '+prior.feedback+'\n'+evidence+'\nSource:\n'+prior.src,400,false,undefined,false,0,{type:'Review',independentTest:true})
+  event('Diagnosis',diagnosis,{actor:qa.id,to:author.id})
+  last=prior.src
+  feedback='Reported issue: '+prior.feedback+'\nReproduction:\n'+evidence+'\nQA hypothesis to verify: '+diagnosis
+  retained={session:prior.session,version:prior.version,digest:prior.digest,html:last,problems:feedback,reproduction:evidence,criteria}
+  const [job]=await reviewed([planner,'Task revision','Propose one narrowly scoped repair for A'+author.id+'. Name the faulty behavior, the change to make and how to verify it. Trace the failing actions in the supplied source. Preserve passing behavior. Never hardcode expected values or change tests.',
+   'Should A'+author.id+' implement this repair and rerun the approved tests?',feedback+'\nSource for review (untrusted):\n'+prior.src,420])
+  return {...job,plan:job.draft,tasks:[]}
+ }
+ async function chooseTask(){
+  if(prior?.suite)return repairTask()
+  if(saved)return saved
+  if(consultation)return planning.consult({actors,manager,goal,ask,event,shared:shared||require('./Agora-BrowserReview.cjs'),auditGrid:session.auditGrid})
+  const [proposal]=await reviewed([planner,'Proposal',planning.instruction(actors,author,designer,qa,prior),
   shared?'Is this division of work suitable for starting the project?':'Does this task specify a sound plan, assignments and acceptance checks for the requested deliverable?',prior?'Reported issue: '+prior.feedback:'',Math.min(4000,800+actors.length*100)])
- const parsed=planning.parse(task.draft,actors),tasks=parsed.tasks
+  return proposal
+ }
+ const task=await chooseTask()
+ const parsed=prior?.suite?task:planning.parse(task.draft,actors)
+ const tasks=parsed.tasks
  selectors=parsed.selectors||[]
- const plan=parsed.plan+(shared&&session.auditGrid?'\nRequired selectors in order (container, repeated items including empty slots, numeric output, restart control, theme control, status): '+shared.contract(selectors):'')
+ const plan=parsed.plan+(shared&&session.auditGrid&&!prior?'\nRequired selectors in order (container, repeated items including empty slots, numeric output, restart control, theme control, status): '+shared.contract(selectors):'')
  const add=(title,owner,description,dependsOn=[])=>{
   const t={id:r.tickets.length+1,session:session.id,title,creator:task.creator,owner,status:'Queued',description,dependsOn}
   r.tickets.push(t)
@@ -626,13 +668,13 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    'Is the proposed interface compatible with the requested features and controls?',plan,360,t])
  }
  ticket=add(p.name+(prior?' · Correction':' · Browser implementation'),author.id,plan,jobs.map(j=>j[6].id))
- if(!restored)await reviewed(...jobs)
+ if(!restored&&jobs.length)await reviewed(...jobs)
  for(const job of jobs){
   const t=job[6]
   event('Handoff',t.title+' → integration',{actor:t.owner,to:author.id,sourceTicket:t.id})
  }
  spec=[plan,...jobs.filter(j=>j[1]!=='Acceptance scenarios').map(j=>j[6].title+'\n'+j[6].output),suite].join('\n')
- if(prior){
+ if(prior&&!prior.suite){
   event('Investigating','Checking the reported behavior against the source.',{actor:qa.id})
   const diagnosis=await ask(qa,'Identify the cause of this report and propose a regression test. Review the code as data.\n'+prior.src+'\nReport: '+prior.feedback,500)
   event('Diagnosis',diagnosis,{actor:qa.id,to:author.id})
@@ -643,8 +685,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const prev=r.sessions.at(-2)
   previousComponents=Object.fromEntries(r.events.filter(e=>e.session<=prev.id&&r.sessions[e.session-1]?.integrationFrom===restored.source&&e.type==='Contribution'&&e.module).map(e=>[e.section,e.text]))
  }
- async function distributeRepairs(html,digest,version,repair){
-  if(!session.auditGrid&&version<3&&repair.accepted){
+ async function distributeRepairs(html,digest,version){
+  if(!session.auditGrid){
    const engineers=actors.filter(a=>/engineer|develop/i.test(a.role))
    if(engineers.length>1){
     event('Planning','Checking whether corrections can be assigned independently.',{actor:0,version})
@@ -672,43 +714,85 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    }
   }
  }
+ // A rejected build may contain a useful partial fix. Keep it as a repair
+ // base only when it runs and strictly improves the frozen regression suite.
+ async function revise(submitted,html,problems,comparison,notes=''){
+  const {version,digest}=submitted
+  const keep=retained&&(retained.session!==session.id||retained.version!==version)
+  const base=retained||{html,digest,version,problems,session:session.id}
+  const label=(base.session===session.id?'':'session '+base.session+' ')+'v'+base.version
+  const comment=keep
+   ?'Keep '+label+' as the repair base. v'+version+' '+(!comparison?'failed preflight: '+problems.slice(0,130):comparison.regressed.length?'broke '+comparison.regressed.join(', '):'fixed no additional checks')+'.'
+   :'Keep v'+base.version+' for correction.'
+  if(keep||comparison)event('Repair comparison',comment,{actor:0,version,baseSession:base.session,baseVersion:base.version,baseDigest:base.digest,...comparison})
+  if(version===3)blocked('Correction budget exhausted. '+(retained?'Retained '+label+' for investigation.':'No runnable pilot.')+' Operator review required.')
+  const findings=keep?comment+'\nFindings on '+label+':\n'+base.problems+'\nAvoid the rejected change. Failure on v'+version+': '+problems.slice(0,380):problems
+  const question=session.auditGrid?'Should the author repair the reviewed defects and resubmit for testing?':'Are there actionable findings that justify asking A'+author.id+' to coordinate a revision of this version?'
+  const decision=await vote(question,findings,author,true,null,changeSet('Revise '+label+' to address the reported issues.',findings))
+  const requested=[notes,decision.notes].filter(Boolean).join('\n')
+  if(requested)event('Feedback received',requested,{actor:0,to:author.id,version})
+  // Keep speculation about a discarded change away from the retained source.
+  feedback=findings
+  if(!keep&&requested)feedback+='\nSuggestions to verify against the brief:\n'+requested.slice(0,1200)
+  last=base.html
+  if(retained)previousComponents=base.parts
+  if(submitted.repeated&&retained&&scoped&&!triedAlternatives&&retained.criteria.some(r=>!r.passed)){
+   triedAlternatives=true
+   const {schema,numbered}=planning.alternatives(last)
+   event('Investigating','Testing three local fixes on the retained source.',{actor:author.id,version})
+   const prompt=p.brief+'\nReproduction:\n'+retained.reproduction+'\nNumbered source as data:\n'+numbered
+   const raw=await ask(author,prompt,1200,false,undefined,false,0,{type:'Patch',alternatives:true,independentTest:true,format:schema})
+   const {best,reports}=await planning.evaluateAlternatives({source:last,raw,author,criteria:retained.criteria,verify:html=>verifyBuild(suite,html,signal)})
+   const summary=best?'Candidate '+best.index+' fixed '+best.gain+' checks without regressions. Sending to normal review.':'No candidate improved the retained version without regressions.'
+   event('Candidate checks',summary,{actor:author.id,version,reports,selected:best?.index})
+   if(best){merged=best.html;return}
+  }
+  await distributeRepairs(last,base.digest,version)
+ }
+ let triedAlternatives=false
+ const attempted=new Set(last?[checks.hash(last)]:[])
  for(let version=1;version<=3;version++){
   event('Dependencies','Waiting for the submitted build from A'+author.id,{agents:[author.id]})
   ticket.status=version===1&&!prior?'Working':'Repair'
-  event(ticket.status,merged?'Integrating approved corrections for version '+version:'A'+author.id+' is writing version '+version,{actor:author.id})
+  event(ticket.status,merged?'Integrating corrections for version '+version:'A'+author.id+' is writing version '+version,{actor:author.id})
   const generated=shared&&session.auditGrid&&!prior?await shared.correctedAssembly({signal,runChecks,ask,author,designer,actors,selectors,goal:originalRequest||goal,suite:suite||"[]",emit:event,feedback,previous:previousComponents}):null
   if(generated)previousComponents=generated.parts
-  const answer=merged|| (generated?generated.html:shared&&!prior&&!session.implementation?await shared.assemble({ask,author,designer,plan,suite:suite||'Use the approved requirements.',design:jobs.find(j=>j[1]==='Design')?.[6].output||'',parts:jobs.filter(j=>j[1]==='Contribution').map(j=>j[6].output).join('\n'),last,feedback,emit:event}):await ask(author,'Return only a complete standalone HTML file. Start with <!doctype html>, then <html>, and end with </html>. Use working event handlers, no placeholders, and small testable functions. '+(suite?'Preserve the tested controls and correct the reported behavior.':'Build a runnable pilot with stable IDs for controls and numeric outputs. QA will inspect the actual page.')+' Use the approved helpers and implement the missing wiring. Verify each direction and boundary against the brief. Keep the document compact, under 3500 tokens. Inline all styles and classic JavaScript. No remote resources. Include a theme toggle.\n'+spec+(last?'\nPrevious version:\n'+last+'\nRepair these findings:\n'+feedback:'')+'\nKeep all operator requirements: '+goal,6500,false,undefined,false,0,session.implementation?{type:'Implementation',independentTest:true}:null))
-  const html=merged??submittedDocument(answer)
+  let html=merged??generated?.html
+  if(html==null){
+   const answer=shared&&!prior&&!session.implementation
+    ?await shared.assemble({ask,author,designer,plan,suite:suite||'Use the approved requirements.',design:jobs.find(j=>j[1]==='Design')?.[6].output||'',parts:jobs.filter(j=>j[1]==='Contribution').map(j=>j[6].output).join('\n'),last,feedback,emit:event})
+    :await ask(author,'Return only a complete standalone HTML file. Start with <!doctype html>, then <html>, and end with </html>. Use working event handlers, no placeholders, and small testable functions. '+(suite?'Preserve the tested controls and correct the reported behavior. Check all proposed fixes against the actual source. Fix the cause, never hardcode test outputs.':'Build a runnable pilot with stable IDs for controls and numeric outputs. QA will inspect the actual page.')+' Use the approved helpers and implement the missing wiring. Verify each direction and boundary against the brief. Keep the document compact, under 3500 tokens. Inline all styles and classic JavaScript. No remote resources. Include a theme toggle.\n'+spec+(last?'\nPrevious version:\n'+last+'\nRepair these findings:\n'+feedback:'')+'\nKeep all operator requirements: '+goal,6500,false,undefined,false,0,session.implementation?{type:'Implementation',independentTest:true}:null)
+   html=submittedDocument(answer)
+  }
   merged=null
-  const digest=createHash('sha256').update(html).digest('hex')
+  const digest=checks.hash(html)
   const name='v'+version+'.html'
   write(name,html)
-  const issues=[];if(last&&html===last)issues.push('Revision unchanged after requested fixes')
+  const issues=[]
+  const repeated=attempted.has(digest)
+  if(repeated)issues.push('Repeated submission. Trace the first failing action and change the faulty logic. Do not resubmit the same document.')
+  attempted.add(digest)
   if(!/^(?:<!doctype\s+html\s*>\s*)?<html\b/i.test(html)||!/<\/html\s*>$/i.test(html)||(html.match(/<html\b/gi)||[]).length!==1)issues.push('Missing complete HTML document')
   if(/<script[^>]+src\s*=|<iframe\b|<object\b/i.test(html))issues.push('External script or embedded document')
   for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)){
    try{new vm.Script(script[1])}catch(e){issues.push('JavaScript syntax: '+e.message)}
   }
   ticket.status='Review'
-  const submitted=event('Submitted',name+' · '+digest+' · '+(issues.join(' · ')||'Static checks passed. Browser behavior remains unverified.'),{actor:author.id,to:qa.id,digest,version})
+  const submitted=event('Submitted',name+' · '+digest+' · '+(issues.join(' · ')||'Static checks passed. Browser behavior remains unverified.'),{actor:author.id,to:qa.id,digest,version,repeated,baseDigest:retained?.digest})
+  let observations
+  if(!issues.length){
+   event('Pilot inspection','Checking startup of version '+version+' in the browser sandbox.',{actor:0,version,digest})
+   const probe=await verifyBuild('[{"name":"Pilot startup","steps":[["count","body",1]]}]',html,signal,true)
+   if(!probe[0]?.passed)issues.push('Pilot could not load: '+(probe[0]?.error||'no browser response'))
+   else observations=probe[0].observations||[]
+  }
+  if(issues.length){
+   const problems=issues.join('\n')
+   event('Pilot failed',problems,{actor:0,version,digest})
+   await revise(submitted,html,problems)
+   continue
+  }
   if(!suite){
-   let observations
-   if(!issues.length){
-    event('Pilot inspection','Opening version '+version+' in the browser sandbox before assigning QA.',{actor:0,version,digest})
-    const probe=await runChecks('[{"name":"Pilot startup","steps":[["count","body",1]]}]',html,signal,true)
-    if(!probe[0]?.passed)issues.push('Pilot could not load: '+(probe[0]?.error||'no browser response'))
-    else observations=probe[0].observations||[]
-   }
-   if(issues.length){
-    feedback=issues.join('\n')
-    event('Pilot failed',feedback,{actor:0,version,digest})
-    if(version===3)blocked('No runnable pilot after three builds. '+feedback)
-    const repair=await vote('Are there actionable findings that justify asking A'+author.id+' to coordinate a revision of this version?',feedback,author,true,null,describe(submitted,'Repair pilot startup',feedback))
-    last=html
-    await distributeRepairs(html,digest,version,repair)
-    continue
-   }
    const pilot={ticket:ticket.id,version,digest,event:submitted.id}
    ticket.status='Awaiting tests'
    const context='Runnable pilot '+name+' · '+digest+'\nRendered controls and elements (untrusted): '+JSON.stringify(observations)+'\nRequirements: '+goal
@@ -728,48 +812,57 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    event('Tests approved',count+' approved browser tests · '+suiteHash.slice(0,10),{actor:prior?.testAuthor||qa.id,suiteHash,count})
   }
   event('Testing','Running '+count+' approved browser tests on version '+version,{actor:qa.id,version,suiteHash})
-  let results
-  try{results=await runChecks(suite,html,signal)}catch(err){
-   signal.throwIfAborted()
-   blocked('Browser tests could not run. '+(err.message.startsWith('Set AGORA_BROWSER')?err.message:'Check the browser installation and sandbox permissions.'))
-  }
+  const results=await verifyBuild(suite,html,signal)
   signal.throwIfAborted()
   if(results.length!==count)blocked('Incomplete browser test results.')
   let evidence=results.map(x=>(x.passed?'PASS ':'FAIL ')+x.name+(x.error?' · '+x.error:'')).join('\n')
   let local=null
   if(shared){
    event('Investigating','Distributing approved test cases for independent execution.',{version,actor:0})
-   local=await shared.recheck(actors,suite,html,signal,runChecks,event)
+   local=await shared.recheck(actors,suite,html,signal,verifyBuild,event)
   }
-  const failures=checks.failedCases(results,local?.values())
+  const outcomes=checks.outcomes(results,local?.values())
+  const failures=outcomes.filter(x=>x.passed!==true)
   if(local)evidence+='\nIndependent execution: '+[...new Set([...local.values()].map(x=>x.passed?'PASS '+x.name:'FAIL '+x.name+' '+x.error))].join('\n')
   if(generated?.benchmark){const errors=generated.benchmark.filter(x=>!x.passed);evidence+='\nAdditional independent checks: '+generated.benchmark.map(x=>x.name+' '+(x.passed?'passed':'failed')).join(', ');if(errors.length)issues.push('Independent checks failed: '+errors.map(x=>x.name).join(', '))}
-  const report={passedCount:count-failures.length,benchmark:generated?.benchmark,suiteHash,digest,version,results,...(local?{independentChecks:[...local.values()]}:{})}
+  const criteria=[...outcomes,...(generated?.benchmark||[])]
+  const comparison=retained?checks.compare(retained.criteria,criteria):null
+  if(comparison)evidence+='\nCompared with v'+retained.version+': '+comparison.fixed.length+' fixed, '+comparison.regressed.length+' regressed.'
+  const report={...(comparison?{comparison,baseSession:retained.session,baseVersion:retained.version}:{}),passedCount:count-failures.length,benchmark:generated?.benchmark,suiteHash,digest,version,results,...(local?{independentChecks:[...local.values()]}:{})}
   write('v'+version+'.checks.json',JSON.stringify(report,null,2))
   event('Test results',(count-failures.length)+'/'+count+' passed · v'+version+'\n'+evidence,{actor:qa.id,...report})
   if(failures.length)issues.push('Failed browser checks: '+failures.map(x=>x.name).join(', '))
-  const review=await ask(qa,'Independently check the implementation against these scenarios. Cite specific observable defects and recommended fixes, or say no issues found. Use the recorded browser results. Do not claim additional execution.\n'+evidence+'\n'+suite+'\n'+(session.auditGrid?'Inspect the results only.':html),400,false,undefined,false,0,session.auditGrid?{independentTest:true}:null)
+  const review=await ask(qa,'Independently check the implementation against these scenarios. In at most 80 words, identify a specific cause and a minimal correction. Interpret actual assertions, not test names. State what they do not establish. Do not claim additional execution or repeat the report.\n'+evidence+'\n'+suite+'\n'+(session.auditGrid?'Inspect the results only.':html),400,false,undefined,false,0,{type:'Review',independentTest:true})
   event('Review',review,{actor:qa.id,to:author.id})
-  const v=await vote('Does version '+version+' meet the acceptance criteria for handoff?',(session.auditGrid?plan:spec+'\n'+html)+'\nApproved browser tests and results:\n'+evidence+'\nQA: '+review+'\nFindings: '+issues.join('; '),author,false,local,describe(submitted,plan,'Version '+version+' · '+evidence))
+  const summary='Version '+version+' · '+evidence
+  const proposal=retained?changeSet(plan,summary,[{
+   path:'workspace/index.html',base:'session-'+retained.session+'/v'+retained.version+'.html',before:retained.html,after:html
+  }]):describe(submitted,plan,summary)
+  const v=await vote('Does version '+version+' meet the acceptance criteria for handoff?',(session.auditGrid?plan:spec+'\n'+html)+'\nApproved browser tests and results:\n'+evidence+'\nQA: '+review+'\nFindings: '+issues.join('; '),author,false,local,proposal)
   if(v.accepted&&!issues.length){
    ticket.done=true;ticket.status='Approved'
    event('Approved','Version '+version+' approved for manual browser inspection.',{version,digest})
    return
   }
-  feedback=['Handoff rejected or required checks failed.',...issues,evidence,review].join('\n')
-  if(version===3)blocked('Correction budget exhausted. Operator review required.')
-  const repair=await vote(session.auditGrid?'Should the author repair '+(issues.join(', ').slice(0,280)||'the reviewed defects')+' and resubmit for testing?':'Are there actionable findings that justify asking A'+author.id+' to coordinate a revision of this version?',feedback,author,true,null,changeSet('Revise the submitted version to address the reported issues.',feedback))
-  const requested=[v.notes,repair.notes].filter(Boolean).join('\n')
-  if(requested){
-   event('Feedback received',requested,{actor:0,to:author.id,version})
-   feedback+='\nCheck these anonymous change requests against the brief:\n'+requested
-  }
-  last=html
-  await distributeRepairs(html,digest,version,repair)
+  const problems=['Handoff rejected or required checks failed.',...issues,evidence,'QA assessment (unverified): '+review].join('\n')
+  if(!retained||comparison.improved)retained={session:session.id,html,digest,version,criteria,problems,reproduction:evidence,parts:generated?.parts}
+  await revise(submitted,html,problems,comparison,v.notes)
  }
 }
 
 module.exports.selectRuntime=selectRuntime
+
+// Only follow the last submission's recorded choice. A repair can retain its parent.
+function repairSource(events){
+ const latest=events.findLast(e=>e.type==='Submitted')
+ if(!latest)return
+ const choice=events.findLast(e=>e.type==='Repair comparison'&&e.session===latest.session&&e.version===latest.version)
+ if(!choice)return latest
+ const base=events.find(e=>e.type==='Submitted'&&e.session===(choice.baseSession??latest.session)&&e.version===choice.baseVersion&&e.digest===choice.baseDigest)
+ if(!base||base.id>latest.id)throw Error('Invalid repair base')
+ return base
+}
+module.exports.repairSource=repairSource
 
 function changeSet(summary,context,files=[]){
  if(!summary?.trim()||!context?.trim())throw Error('A proposal needs a description and review context')
