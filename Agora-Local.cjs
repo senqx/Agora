@@ -238,7 +238,7 @@ module.exports=async function develop({p,r,actors,session,emit,write,prior,signa
  async function vote(question,evidence,maker,required=false,local=null){
   const q=event('Voting',question,{question,expected:actors.length,maker:maker.id})
   const round=new AbortController()
-  const meaning=question.startsWith('Are there actionable findings')
+  const meaning=question.startsWith('Should the author repair')?'YES requests a fix and another review. NO stops this attempt without release. Decide whether to fix the problem, not whether the current version passes.':question.startsWith('Are there actionable findings')
     ? 'YES means request a revision. NO means decline another revision.'
     : 'YES affirms the exact question. NO denies it.'
   const pending=actors.map(async a=>{
@@ -579,7 +579,7 @@ module.exports=async function develop({p,r,actors,session,emit,write,prior,signa
   }
   feedback=['Handoff rejected or required checks failed.',...issues,evidence,review].join('\n')
   if(version===3)blocked('Correction budget exhausted. Operator review required.')
-  const repair=await vote('Are there actionable findings that justify asking A'+author.id+' to revise this version?',feedback,author,true)
+  const repair=await vote(session.auditGrid?'Should the author repair '+(issues.join(', ').slice(0,280)||'the reviewed defects')+' and resubmit for testing?':'Are there actionable findings that justify asking A'+author.id+' to revise this version?',feedback,author,true)
   const requested=[v.notes,repair.notes].filter(Boolean).join('\n')
   if(requested){
    event('Feedback received',requested,{actor:0,to:author.id,version})

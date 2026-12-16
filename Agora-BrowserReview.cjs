@@ -46,6 +46,7 @@ function contract(selectors){
  return selectors.join(', ')
 }
 function rubric(question){
+ if(question.startsWith('Should the author repair'))return 'Decide whether another correction is warranted. A repairable defect supports a repair. Identify the broken behavior. Neither outcome authorizes release.'
  if(question.startsWith('Is this division'))return 'Check whether responsibilities have owners, are compatible and cover the requested behavior together. Identify a missing behavior or a specific conflict if present. This is planning, code is due later.'
  if(question.startsWith('Is the scope'))return 'Check only whether this one assignment is actionable and consistent with its part of the goal.'
  if(question.startsWith('Does version'))return 'Check actual behavior against requirements. A failed mandatory check prevents handoff.'
