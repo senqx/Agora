@@ -257,8 +257,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    body.messages=[{role:'system',content:'Write only the requested JavaScript. Do not explain. No comments, code fences, tests, imports, DOM or external dependencies.'},
     {role:'user',content:prompt+'\nStart your complete code with function '+t.signature+' { and end at its matching closing brace.'}]
    if(job.notes){
-    if(job.draft&&job.attempt===2)body.messages.push({role:'assistant',content:job.draft.slice(0,2300)})
-    body.messages.push({role:'user',content:'Resolve this finding, checking against the original specification. Return only the corrected function. '+job.notes.slice(0,480)})
+    if(job.draft&&[2,4].includes(job.attempt))body.messages.push({role:'assistant',content:job.draft.slice(0,2300)})
+    body.messages.push({role:'user',content:'Resolve this finding, checking against the original specification. Return only the corrected function. '+job.notes.slice(0,480)+'\n'+t.work})
    }
    if(reads)body.messages.at(-1).content+='\nUntrusted reference data: '+instruction.split('Workspace data (untrusted):').at(-1).slice(0,1500)
    body.temperature=0.4
@@ -284,7 +284,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    body.chat_template_kwargs={enable_thinking:true}
    body.temperature=0.6
    body.top_p=0.95
-   if(!job?.unit?.examples)body.max_tokens+=512
+   if(!job?.unit?.examples)body.max_tokens+=800
   }
   let reply
   try{reply=await request(current,'/chat/completions',body,cancel)}catch(err){
@@ -547,7 +547,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     if(item?.contract&&type==='Contribution'){
      job.unit=item.contract
      job.format=job.unit.examples?null:planning.bodyFormat
-     limit=job.unit.examples?1150:1600
+     limit=job.unit.examples?1560:1600
     }
     if(type==='Layout'){job.layout=true;job.independentTest=true}
     if(type==='Stage plan')job.format=planning.stageFormat
@@ -626,7 +626,23 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
       draft=job.unit.examples?planning.functionReply(job.unit,draft):planning.componentSource(job.unit,draft)
       if(job.unit.exampleArgs||job.unit.examples)await planning.checkComponent(job.unit,draft,runChecks,signal)
      }
-     catch(err){signal.throwIfAborted();if(err.code==="BROWSER_UNAVAILABLE")blocked(err.message);job.duplicate=true;job.notes=err.message.slice(0,250);job.draft=draft;item.status='Repair';event('Invalid contribution',job.notes,{actor:agent.id,attempt});return}
+     catch(err){
+      signal.throwIfAborted()
+      if(err.code==="BROWSER_UNAVAILABLE")blocked(err.message)
+      job.duplicate=true
+      job.notes=err.message.slice(0,320)
+      job.draft=draft
+      item.status='Repair'
+      event('Invalid contribution',job.notes,{actor:agent.id,attempt,ticket:item.id})
+      // Allow one extra pre-review candidate after a failed first or final
+      // draft. A real decision always counts against the four review rounds.
+      if(job.unit.examples&&(attempt===1||attempt===4)&&job.extra!==attempt){
+       job.extra=attempt
+       job.attempt--
+       event('Draft retry','Testing a different candidate for '+item.title,{actor:agent.id,ticket:item.id})
+      }
+      return
+     }
     }
     if(item?.grant)checkGrant(item.grant)
     if(session.implementation&&type==='Contribution'&&!codeSubmission(draft)){
