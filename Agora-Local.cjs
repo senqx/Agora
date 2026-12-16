@@ -253,7 +253,11 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   if(job?.unit?.examples){
    const t=job.unit
    const examples=t.examples.map(([args,result])=>t.fn+'('+args.map(a=>JSON.stringify(a)).join(', ')+') => '+JSON.stringify(result))
-   const prompt='Implement exactly one pure function '+t.signature+'.\n'+t.work+'\nNever modify inputs. Use straightforward bounded loops, no reduce or recursion. Write at most 18 lines.\n'+examples.join('\n')
+   const api=(t.imports||[]).map(name=>{
+    const dep=interfaces.tasks.find(d=>d.fn===name)
+    return 'Call existing '+dep.signature+' returning '+dep.returns+'. Example: '+dep.fn+'('+dep.examples[0][0].map(v=>JSON.stringify(v)).join(', ')+') => '+JSON.stringify(dep.examples[0][1])
+   })
+   const prompt='Implement exactly one pure function '+t.signature+'.\n'+api.join('\n')+'\n'+t.work+'\nNever modify inputs. Use straightforward bounded loops, no reduce or recursion. Write at most 18 lines.\n'+examples.join('\n')
    body.messages=[{role:'system',content:'Write only the requested JavaScript. Do not explain. No comments, code fences, tests, imports, DOM or external dependencies.'},
     {role:'user',content:prompt+'\nStart your complete code with function '+t.signature+' { and end at its matching closing brace.'}]
    if(job.notes){
@@ -614,6 +618,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
        const header='function '+m.signature+' {\n'
        if(!updated.startsWith(header)||!updated.endsWith('\n}'))throw Error('Preserve the function signature and braces.')
        draft=planning.componentSource(m,JSON.stringify({body:updated.slice(header.length,-2)}))
+       const revised=modules.map(x=>x.fn===m.fn?{...x,source:draft}:x)
+       for(const mod of revised)if(mod.examples)await planning.checkComponent(mod,mod.source,runChecks,signal,revised)
       }else{
        job.candidate=planning.mergeRepairs(repairBase,actors,[{...item.range,output:draft}])
        checkModules(job.candidate)
@@ -624,7 +630,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     if(job.unit){
      try{
       draft=job.unit.examples?planning.functionReply(job.unit,draft):planning.componentSource(job.unit,draft)
-      if(job.unit.exampleArgs||job.unit.examples)await planning.checkComponent(job.unit,draft,runChecks,signal)
+      if(job.unit.exampleArgs||job.unit.examples)await planning.checkComponent(job.unit,draft,runChecks,signal,parts.filter(p=>p.done&&p.contract).map(p=>({...p.contract,source:p.output})))
      }
      catch(err){
       signal.throwIfAborted()
@@ -792,7 +798,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const t=add(part.title,agent.id,part.work,part.after.map(n=>parts[n-1].id))
   parts.push(t)
   if((scoped||staged)&&part.signature)t.contract=part
-  if(staged)t.contract.siblings=tasks.filter(x=>x!==part).map(x=>x.fn)
+  if(staged)t.contract.siblings=tasks.filter(x=>x!==part&&!part.imports?.includes(x.fn)).map(x=>x.fn)
   if(staged){
    t.grant=reservation(part.file,agent.id)
    if(workspace?.list().some(f=>f.name===part.file&&f.owner!==agent.id))blocked('Existing file '+part.file+' belongs to another engineer. Propose the change to its owner.')
@@ -836,14 +842,20 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   last=prior.src;feedback=prior.feedback+'\n'+diagnosis
  }
  let suiteHash,count,previousComponents,attempt,milestone,patchInfo
- function checkModules(html){changes.validateModules(html,modules)}
+ function checkModules(html){
+  changes.validateModules(html,modules)
+  for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)){
+   try{new vm.Script(script[1])}catch(e){throw Error('JavaScript syntax: '+e.message)}
+  }
+ }
  async function targeted(source){
   const [grant]=changes.reserve('index.html',source,[{owner:author.id}])
   const purpose=feedback||schedule?.update||spec
   // Show contracts where workers cannot edit. Apply to the exact unredacted base.
   let editable=source
   for(const m of modules)editable=editable.replace(changes.block(m),'<!-- Protected '+m.file+' by A'+m.owner+': '+m.signature+' -->')
-  const prompt='Apply just this change: '+purpose+'\nUser requirements: '+(fullGoal||goal)+
+  if(interfaces)editable=editable.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'<!-- style omitted -->')
+  const prompt='Apply just this change: '+purpose+'\nUser requirements: '+(interfaces?interfaces.integration:fullGoal||goal)+
    (suite||frozen?'\nFrozen tests (read only): '+(suite||frozen):'')+
    '\nBase SHA-256 '+grant.base+'. Only small edits to index.html are authorized. Return JSON {"edits":[{"before":"exact original text","after":"new text"}]}.\nOriginal source:\n'+editable
   let reason=''
@@ -1001,8 +1013,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   let html=merged??generated?.html
   if(html==null&&last&&!session.auditGrid)html=await targeted(last)
   if(html==null&&interfaces){
-   const api=modules.map(m=>m.signature+' returns '+m.returns+'. '+m.work).join('\n')
-   const prompt='Original brief: '+p.brief+'\nFor the pilot defer this work: '+interfaces.update+'\nPilot: '+interfaces.pilot+'\nLayout and controls already present: '+interfaces.layout+'\nImplementation: '+interfaces.integration+'\nApproved global functions to CALL, not redefine:\n'+api+'\nDo the wiring and rendering only. No extra features. Use the helpers and preserve the supplied interface. The following actual HTML is read-only:\n'+layout.replace(/<style[\s\S]*?<\/style>/gi,'')
+   const api=planning.entryPoints(modules).map(m=>m.signature+' returns '+m.returns).join('\n')
+   const prompt='Current task: '+interfaces.pilot+'\nLayout and controls already present: '+interfaces.layout+'\nImplementation: '+interfaces.integration+'\nApproved global functions to CALL, not redefine:\n'+api+'\nDo the wiring and rendering only. No extra features. Use the helpers and preserve the supplied interface. The following actual HTML is read-only:\n'+layout.replace(/<style[\s\S]*?<\/style>/gi,'')
    let code=await ask(author,prompt,2800,false,undefined,false,0,{type:'Implementation',independentTest:true,wiring:true})
    code=code.trim().replace(/^\x60{3}(?:javascript|js)?\s*/i,'').replace(/\s*\x60{3}$/,'').replace(/^<script>/i,'').replace(/<\/script>$/i,'')
    html=changes.embed(layout.replace(/<\/body>/i,()=>'<script>\n'+code+'\n</script>\n</body>'),modules)
@@ -1034,9 +1046,6 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   attempted.add(digest)
   if(!/^(?:<!doctype\s+html\s*>\s*)?<html\b/i.test(html)||!/<\/html\s*>$/i.test(html)||(html.match(/<html\b/gi)||[]).length!==1)issues.push('Missing complete HTML document')
   if(/<script[^>]+src\s*=|<iframe\b|<object\b/i.test(html))issues.push('External script or embedded document')
-  for(const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)){
-   try{new vm.Script(script[1])}catch(e){issues.push('JavaScript syntax: '+e.message)}
-  }
   ticket.status='Review'
   const submitted=event('Submitted',name+' · '+digest+' · '+(issues.join(' · ')||'Static checks passed. Browser behavior remains unverified.'),{actor:author.id,to:qa.id,digest,version,repeated,baseDigest:patch?.base||retained?.digest,commit,patch,draftOnly:versioned,...stageData})
   let observations

@@ -81,13 +81,19 @@ function pilotTasks(plan,eligible){
 function interfaces(raw,actors){
  if(!raw||!['pilot','update','layout','integration','qa'].every(k=>valid(raw[k],1800)))throw Error('Specify milestone and interface requirements.')
  if(!Array.isArray(raw.tasks)||!raw.tasks.length||raw.tasks.length>6)throw Error('Provide 1–6 function specifications.')
- const tasks=raw.tasks.map(({title,owner,fn,args,result,returns,work,examples})=>{
+ const tasks=raw.tasks.map(({title,owner,fn,args,result,returns,work,examples,after=[]},i)=>{
   if(!valid(title,90)||!valid(work,520)||!Array.isArray(args)||!Array.isArray(examples)||!examples.length||examples.length>8||
     examples.some(e=>!Array.isArray(e)||e.length!==2||!Array.isArray(e[0])||e[0].length!==args.length||JSON.stringify(e).length>1200))
    throw Error('Supply an interface, scope and bounded examples with one argument per parameter.')
+  if(!Array.isArray(after)||new Set(after).size!==after.length||after.some(n=>!Number.isInteger(n)||n<1||n>i))
+   throw Error('List distinct earlier task numbers in after, starting at 1.')
   return {owner,fn,args,result,returns,title,work,after:[],examples}
  })
  pilotTasks({tasks},actors)
+ for(const [i,t] of tasks.entries()){
+  t.after=raw.tasks[i].after||[]
+  t.imports=t.after.map(n=>tasks[n-1].fn)
+ }
  return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks}
 }
 module.exports.interfaces=interfaces
@@ -257,6 +263,9 @@ function componentSource(task,raw){
    throw Error('Do not implement a second named function. Return only '+task.result+'.')
   const effect=new RegExp('\\b(?:'+task.args.join('|')+')(?:\\s*(?:\\[[^\\[\\]\\n;]+\\]|\\.\\w+))*\\s*(?:\\+\\+|--|(?:[+*/%-])?=(?!=|>)|\\.(?:push|pop|splice|shift|unshift|reverse|sort|fill|copyWithin|preventDefault|stopPropagation)\\s*\\()')
   if(effect.test(body))throw Error('Inputs are read-only. Derive '+task.result+' using local values.')
+  for(const name of task.imports||[]){
+   if(!new RegExp('\\b'+name+'\\s*\\(').test(body))throw Error('Call the provided '+name+' function.')
+  }
   for(const name of task.siblings||[]){
    if(new RegExp('\\b'+name+'\\s*\\(').test(body))throw Error('The caller coordinates '+name+'. Return just '+task.result+'.')
   }
@@ -265,10 +274,26 @@ function componentSource(task,raw){
  return 'function '+task.signature+' {\n'+body.trim()+'\n}'
 }
 // Run the approved example only in the same isolated browser as the pilot.
-async function checkComponent(task,source,run,signal){
+function entryPoints(modules){
+ const internal=new Set(modules.flatMap(m=>m.imports||[]))
+ return modules.filter(m=>!internal.has(m.fn))
+}
+module.exports.entryPoints=entryPoints
+async function checkComponent(task,source,run,signal,modules=[]){
+ // Include only the transitive prerequisites, in declaration order.
+ const needed=new Set()
+ function include(name){
+  if(needed.has(name))return
+  const m=modules.find(m=>m.fn===name)
+  if(!m?.source)throw Error('Missing approved dependency '+name)
+  needed.add(name)
+  for(const child of m.imports||[])include(child)
+ }
+ for(const name of task.imports||[])include(name)
+ const prelude=modules.filter(m=>needed.has(m.fn)).map(m=>m.source).join('\n')
  const examples=task.examples||[[JSON.parse(task.exampleArgs),JSON.parse(task.expected)]]
  const data=JSON.stringify(examples).replaceAll('<','\\u003c')
- const page='<output id="result">No output</output><script>"use strict";\n'+
+ const page='<output id="result">No output</output><script>"use strict";\n'+prelude+'\n'+
   '\n;(()=>{const el=document.querySelector("#result");try{const fn=('+source+');'+
   'const encode=x=>JSON.stringify(x,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);'+
   'for(const [args,expected] of '+data+'){const before=encode(args);const actual=fn(...args);if(before!==encode(args)){el.textContent="Input mutated";return}if(encode(actual)!==encode(expected)){el.textContent="Returned "+encode(actual)+" for "+before+" expected "+encode(expected);return}}el.textContent="matched"}catch(err){el.textContent=String(err)}})()</script>'

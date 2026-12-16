@@ -1,8 +1,8 @@
 {
-  "pilot": "One working keyboard loop for the original moon puzzle, with scoring, start, restart, win and loss. Include the offline layout and the light and dark theme switch. Hold the alternate touch input for the second milestone.",
+  "pilot": "Build the keyboard-only version of Orbit Merge, a sliding moon puzzle. Use the three installed functions for movement, vacancies and win/loss. Provide start, score, restart and light/dark mode. No touch code yet.",
   "update": "Add horizontal and vertical swipes over #sky using touchstart and touchend. Map a single gesture to the existing keyboard movement routine. Preserve all working behavior and all test interfaces.",
   "layout": "Title Orbit Merge. Original orbital night-sky puzzle. Responsive centered square #sky is a CSS grid with four equal columns and rows. Leave #sky completely empty. Use CSS for future .slot children, each is a circular numbered moon. Style empty .slot[data-value=\"0\"] too. No example tiles in the markup. Required elements are #points (just a number, initial 0), button#again (restart), button#theme, and inline #notice (initially empty). Use html[data-theme=\"light\"] and html[data-theme=\"dark\"]. Start light. No network fonts, imports, images, overlays or libraries.",
-  "integration": "State uses a flat 16-number array of cells in row-major order. Empty is 0. Arrow keys are the action strings. Each visible .slot must have data-value equal to its numeric value including 0. #points is numeric only. #notice is exactly the terminal message or empty. Attach keydown on document. The theme button toggles the data-theme attribute on document.documentElement. Implement window.loadFixture({cells,score}) to synchronously restore and redraw an exact state for testers without spawning. Use real live controls for all gestures. Replace all children in #sky on every render. Each .slot has numeric text when nonempty and no text if zero. Move all four lines of the old board through the approved functions, write their values back at the same positions in a fresh board and accumulate gain. Compare all 16 old and new values before deciding whether to spawn. Spawn in a random vacant position only if changed. Ignore unrelated keys. All helper functions are already installed globally by the assembler. Do not define, alias or import them.",
+  "integration": "Keep cells (16 numbers, row-major, empty 0) and score as shared state. Implement each operation once.\n- spawn picks ONE random index returned by openSlots(cells) and places a 2 there.\n- restart resets cells to 16 zeros, score to 0, calls spawn twice, then renders. Bind button #again and start the game immediately.\n- render replaces all #sky children with 16 div.slot elements. Set each data-value to the number including zero. Display its value as text unless zero. Set #points to numeric score. Set #notice text to outcome(cells) even when empty.\n- move(key) accepts only ArrowLeft, ArrowUp, ArrowRight or ArrowDown. Pass the unmodified key to shiftBoard(cells,key). If changed is false do nothing. Otherwise assign its returned cells, add its gain to score, spawn exactly once, render. Listen for document keydown.\n- window.loadFixture({cells,score}) must overwrite both state variables, then render with no spawn.\n- Start html data-theme light. #theme toggles it between dark and light.\nAll three external functions already exist. Do not implement them.",
   "qa": "Use window.loadFixture with a JSON object holding cells (flat array of sixteen numbers) and score. Numeric score text is #points. #sky .slot has a data-value attribute, including 0 for empty. #notice is the terminal message. #again restarts, #theme toggles html data-theme. Swipe target #sky. Initial html data-theme is light. Score on a fresh board or after restart is 0. Test deterministic merges by loading a fixture with 16 cells before the action. A fixture restores exactly those cells without a spawn. Use only one action after setup and assert the score or theme.",
   "tasks": [
     {
@@ -22,48 +22,28 @@
             "ArrowLeft",
             1
           ],
-          [
-            4,
-            5,
-            6,
-            7
-          ]
+          [4,5,6,7]
         ],
         [
           [
             "ArrowRight",
             2
           ],
-          [
-            11,
-            10,
-            9,
-            8
-          ]
+          [11,10,9,8]
         ],
         [
           [
             "ArrowUp",
             2
           ],
-          [
-            2,
-            6,
-            10,
-            14
-          ]
+          [2,6,10,14]
         ],
         [
           [
             "ArrowDown",
             1
           ],
-          [
-            13,
-            9,
-            5,
-            1
-          ]
+          [13,9,5,1]
         ]
       ]
     },
@@ -80,115 +60,55 @@
       "examples": [
         [
           [
-            [
-              2,
-              0,
-              2,
-              4
-            ]
+            [2,0,2,4]
           ],
           {
-            "values": [
-              4,
-              4,
-              0,
-              0
-            ],
+            "values": [4,4,0,0],
             "gain": 4
           }
         ],
         [
           [
-            [
-              2,
-              2,
-              2,
-              2
-            ]
+            [2,2,2,2]
           ],
           {
-            "values": [
-              4,
-              4,
-              0,
-              0
-            ],
+            "values": [4,4,0,0],
             "gain": 8
           }
         ],
         [
           [
-            [
-              0,
-              0,
-              0,
-              0
-            ]
+            [0,0,0,0]
           ],
           {
-            "values": [
-              0,
-              0,
-              0,
-              0
-            ],
+            "values": [0,0,0,0],
             "gain": 0
           }
         ],
         [
           [
-            [
-              2,
-              4,
-              8,
-              16
-            ]
+            [2,4,8,16]
           ],
           {
-            "values": [
-              2,
-              4,
-              8,
-              16
-            ],
+            "values": [2,4,8,16],
             "gain": 0
           }
         ],
         [
           [
-            [
-              2,
-              2,
-              4,
-              4
-            ]
+            [2,2,4,4]
           ],
           {
-            "values": [
-              4,
-              8,
-              0,
-              0
-            ],
+            "values": [4,8,0,0],
             "gain": 12
           }
         ],
         [
           [
-            [
-              0,
-              2,
-              2,
-              2
-            ]
+            [0,2,2,2]
           ],
           {
-            "values": [
-              4,
-              2,
-              0,
-              0
-            ],
+            "values": [4,2,0,0],
             "gain": 4
           }
         ]
@@ -207,12 +127,7 @@
       "examples": [
         [
           [
-            [
-              2,
-              0,
-              4,
-              0
-            ]
+            [2,0,4,0]
           ],
           [
             1,
@@ -255,164 +170,118 @@
       "examples": [
         [
           [
-            [
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0
-            ]
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
           ],
           ""
         ],
         [
           [
-            [
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2,
-              2
-            ]
+            [2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2]
           ],
           ""
         ],
         [
           [
-            [
-              2,
-              4,
-              2,
-              4,
-              4,
-              2,
-              4,
-              2,
-              2,
-              4,
-              2,
-              4,
-              4,
-              2,
-              4,
-              2
-            ]
+            [2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,2]
           ],
           "Game over"
         ],
         [
           [
-            [
-              2048,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0
-            ]
+            [2048,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
           ],
           "You win"
         ],
         [
           [
-            [
-              2,
-              4,
-              2,
-              4,
-              4,
-              2,
-              4,
-              2,
-              2,
-              4,
-              2,
-              4,
-              4,
-              2,
-              4,
-              0
-            ]
+            [2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,0]
           ],
           ""
         ],
         [
           [
-            [
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              2048,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0
-            ]
+            [0,0,0,0,0,0,2048,0,0,0,0,0,0,0,0,0]
           ],
           "You win"
         ],
         [
           [
-            [
-              2,
-              4,
-              2,
-              4,
-              4,
-              2,
-              4,
-              2,
-              2,
-              4,
-              2,
-              4,
-              4,
-              2,
-              4,
-              4
-            ]
+            [2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,4]
           ],
           ""
+        ]
+      ]
+    },
+    {
+      "owner": 4,
+      "title": "Board movement",
+      "after": [
+        1,
+        2
+      ],
+      "fn": "shiftBoard",
+      "args": [
+        "cells",
+        "key"
+      ],
+      "result": "slide",
+      "returns": "object {cells: new flat array of 16 numbers, gain: total new points, changed: boolean}",
+      "work": "Apply one Arrow key to the whole 4 by 4 board. For each line number 0,1,2,3 get four indices from lineIndices(key,line). Gather cells at those four indices in order, call mergeLine once, and write its four values back to corresponding indices in a new array. Sum gain over four lines. changed means any final cell differs from its original value. Do not spawn.",
+      "examples": [
+        [
+          [
+            [0,4,4,0,0,8,0,8,0,0,0,0,0,0,0,0],
+            "ArrowLeft"
+          ],
+          {
+            "cells": [8,0,0,0,16,0,0,0,0,0,0,0,0,0,0,0],
+            "gain": 24,
+            "changed": true
+          }
+        ],
+        [
+          [
+            [2,4,8,16,0,0,0,0,0,0,0,0,0,0,0,0],
+            "ArrowLeft"
+          ],
+          {
+            "cells": [2,4,8,16,0,0,0,0,0,0,0,0,0,0,0,0],
+            "gain": 0,
+            "changed": false
+          }
+        ],
+        [
+          [
+            [0,2,0,0,0,2,0,4,0,0,0,2,0,0,0,0],
+            "ArrowDown"
+          ],
+          {
+            "cells": [0,0,0,0,0,0,0,0,0,0,0,4,0,4,0,2],
+            "gain": 4,
+            "changed": true
+          }
+        ],
+        [
+          [
+            [0,0,0,0,0,8,0,0,0,8,0,0,16,0,0,0],
+            "ArrowUp"
+          ],
+          {
+            "cells": [16,16,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            "gain": 16,
+            "changed": true
+          }
+        ],
+        [
+          [
+            [4,4,8,8,0,0,0,0,0,0,0,0,0,0,0,0],
+            "ArrowRight"
+          ],
+          {
+            "cells": [0,0,8,16,0,0,0,0,0,0,0,0,0,0,0,0],
+            "gain": 24,
+            "changed": true
+          }
         ]
       ]
     }

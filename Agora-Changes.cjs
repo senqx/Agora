@@ -86,10 +86,12 @@ function validateModules(html,modules){
   region(page,m)
   page=page.replace(block(m),'')
  }
+ const roots=new Set(require('./Agora-Plan.cjs').entryPoints(modules))
  for(const m of modules){
   const call=new RegExp('\\b'+m.fn+'\\s*\\(')
   const shadow=new RegExp('\\b(?:function|const|let|var|class)\\s+'+m.fn+'\\b')
-  check(!shadow.test(page)&&call.test(page),'Call the supplied '+m.signature+' without redeclaring it.')
+  check(!shadow.test(page),'Remove the duplicate declaration of '+m.signature+'. Use its provided implementation without redeclaring it.')
+  check(!roots.has(m)||call.test(page),'Call the supplied '+m.signature+' without redeclaring it.')
  }
 }
 // The repository is a local projection of reviewed files. No model text is a command,

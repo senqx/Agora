@@ -266,8 +266,34 @@ test('Data-only interface contracts separate layout, behavior and integration wi
  assert.match(plan.functionReply(fn,wrap('let x=key[0], a=[]; a[0]=x; return a')),/^function /)
  for(const bad of [wrap('return 0')+'; sideEffect()',wrap('return 0')+wrap('return 1'),wrap('key[0]=0; return key'),wrap('return 0').replace(fn.fn,'other')])assert.throws(()=>plan.functionReply(fn,bad))
  assert.equal(contractData.tasks.length,new Set(contractData.tasks.map(t=>t.owner)).size)
+ const child=contractData.tasks.at(-1)
+ assert.deepEqual(child.after,[1,2])
+ assert.deepEqual(child.imports,contractData.tasks.slice(0,2).map(t=>t.fn))
+ assert(!plan.entryPoints(contractData.tasks).includes(fn))
+ assert.throws(()=>plan.functionReply(child,'function '+child.signature+' {return 0}'),/provided/)
+ for(const after of [[1,1],[5],[0],['1']])assert.throws(()=>plan.interfaces({...spec,tasks:[...spec.tasks.slice(0,-1),{...spec.tasks.at(-1),after}]},actors),/earlier task/)
  assert.throws(()=>plan.interfaces({...spec,tasks:[{...spec.tasks[0],examples:[[['x'],2]]}]},actors),/examples/)
  assert.throws(()=>plan.interfaces(spec,[{id:9}]),/owner/)
+})
+test('Agent browser cases can address document or window key handlers without creating fake DOM elements',async()=>{
+ const checks=require('./Agora-Checks.cjs')
+ const page='<output>untouched</output><script>for(const t of [window,document])t.addEventListener("keydown",e=>{if(e.target===t)document.querySelector("output").textContent=e.key})</script>'
+ const tests=['document','window','missing'].map(name=>({name,steps:[['key',name,'x'],['text','output','x']]}))
+ const result=await checks.run(JSON.stringify(tests),page)
+ assert.deepEqual(result.map(r=>r.passed),[true,true,false])
+ assert.match(result[2].error,/Missing/)
+})
+test('Composed modules call approved prerequisites inside the isolated browser',async()=>{
+ const plan=require('./Agora-Plan.cjs'),checks=require('./Agora-Checks.cjs'),changes=require('./Agora-Changes.cjs')
+ const parent={fn:'double',signature:'double(x)',file:'double.js',source:'function double(x){return 2*x}'}
+ const child={fn:'sum',file:'sum.js',signature:'sum(x)',imports:['double'],source:'function sum(x){return double(x)+1}',examples:[[[3],7]]}
+ const modules=[parent,child]
+ const page=changes.embed('<script>sum(8)</script>',modules)
+ changes.validateModules(page,modules)
+ assert.throws(()=>changes.validateModules(page.replace('sum(8)','double(8)'),modules))
+ await assert.rejects(plan.checkComponent(child,child.source,checks.run),/Missing approved/)
+ await plan.checkComponent(child,child.source,checks.run,undefined,modules)
+ await assert.rejects(plan.checkComponent(child,child.source,checks.run,undefined,[{...parent,source:'function double(x){return x}'}]),/example failed/)
 })
 test('Staged delivery freezes smoke cases, blocks a regression despite YES votes and retests before handoff',async()=>{
  const {events,error,files}=await contract('stageRecovery')
