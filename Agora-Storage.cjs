@@ -171,3 +171,13 @@ function ledger(p,r,validate=true){
  return chain
 }
 Object.assign(module.exports,{ledger,verify,milestone})
+
+module.exports.profiles=view=>{
+ const result={}
+ for(const id of [0,...view.people.map(a=>a.id)]){
+  const file=safe('library','team-'+view.id,'agents','A'+String(id).padStart(2,'0'),'init.md')
+  const stat=fs.lstatSync(file,{throwIfNoEntry:false})
+  if(stat?.isFile()&&stat.nlink===1&&stat.size<=256000)result[id]=fs.readFileSync(file,'utf8')
+ }
+ return result
+}

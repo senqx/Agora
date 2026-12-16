@@ -75,3 +75,11 @@ After the session ends, Team activity and the CLI status JSON expose utilization
 * Combined slot wait is cumulative agent time waiting for local model slots. It may exceed elapsed time. It excludes server-internal queues, which are indistinguishable from network and inference latency at this boundary.
 
 This is service utilization, including voting, rework, failed calls and network time. It does not estimate processor load, inference quality or time spent exclusively on accepted work. Legacy sessions lack interval data. Checkpoints in the visual chain use one-based positions. The underlying archive keeps its existing zero-based block indices.
+
+### Team navigation
+
+The workspace header links to Team Hub, Projects and Models. Hub settings are below the main navigation. The iris animates during an active project and delayed loads, respecting reduced motion. Team library, Groups, Settings and Project files have a Workspace return link. Links from a selected project preserve its ID. Project files uses a full page with folder and revision navigation.
+
+Tasks lists open work. Journal tickets appear after assignment in the current session, and disappear on completion. Select a card for its description, creator, assignee and outstanding dependencies. Review pending proposals and closed work in Team activity. The journal remains the authoritative task directory.
+
+Team library displays the latest revision of each shared Markdown file by project. It reads from the project file index without copying content into unrelated runs. Project skills remain project-scoped. Use Agent profiles to inspect the read-only init.md snapshots. Published team skills retain their existing assignment controls.
