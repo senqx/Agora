@@ -45,32 +45,52 @@ function stages(source){
  const {pilot,initial,action,expected,update}=data
  return {pilot,initial,action,expected,update}
 }
-const helperBrief='Assign one small pure JavaScript function per task. Each has owner, title, work, after: [], fn (unique camelCase name), args (one to four simple parameter names) and returns (one output and its data shape). Avoid whole applications, classes and stateful tasks. Separate transformations from queries. Do not duplicate behavior. The integrator owns state, event handlers and page layout.'
+const helperBrief='Assign one small pure JavaScript function per task. Each has owner, title, work, after: [], fn (unique camelCase name), args (one to four simple parameter names), result (a unique camelCase output name), and returns (the type and meaning of just that output). All parameters are read-only. Never pass an output as a writable parameter. One function owns a state transition. Other helpers derive distinct values such as a command, a score or a boolean. Shared reads are fine. Combine tasks if they produce the same state. Avoid classes and stateful tasks. Do not duplicate behavior. The integrator owns state, event handlers and page layout.'
 function helperPlan(schema,owners){
  const tasks=schema.json_schema.schema.properties.tasks
  const id={type:'string',pattern:'^[a-z][A-Za-z0-9]{0,36}$'}
  tasks.maxItems=Math.min(owners.length,3)
- tasks.items=record({owner:member(owners),title:field(76),work:field(310),after:list({type:'integer'},0,0),fn:id,args:list(id,1,4),returns:field(150)})
+ tasks.items=record({owner:member(owners),title:field(76),work:field(310),after:list({type:'integer'},0,0),fn:id,args:list(id,1,4),result:id,returns:field(150)})
  return schema
 }
 function pilotTasks(plan,eligible){
- const owners=new Set(),names=new Set(),outputs=new Set()
+ const owners=new Set(),names=new Set(),outputs=new Set(),writers=new Map()
  const norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'')
  for(const t of plan.tasks){
-  if(!eligible.some(a=>a.id===t.owner)||owners.has(t.owner)||t.after.length||plan.tasks.length>3)
-   throw Error('Use at most three disjoint helper files with different owners and no prerequisites.')
+  if(!eligible.some(a=>a.id===t.owner)||owners.has(t.owner)||t.after.length||plan.tasks.length>6)
+   throw Error('Use at most six disjoint helper files with different owners and no prerequisites.')
   if(!Array.isArray(t.args)||!t.args.length||t.args.length>4||![t.fn,...t.args].every(n=>typeof n==='string'&&/^[a-z][A-Za-z0-9]{0,36}$/.test(n))||!valid(t.returns,150))
    throw Error('Use a simple camelCase fn, one to four parameter names in args and a single output in returns.')
   require('node:vm').compileFunction('"use strict";',t.args)
   new (require('node:vm').Script)('function '+t.fn+'(){}')
+  if(typeof t.result!=='string'||!/^[a-z][A-Za-z0-9]{0,36}$/.test(t.result))throw Error('Name the one result each function produces.')
+  const result=norm(t.result)
+  if(writers.has(result))throw Error(t.result+' is already assigned to '+writers.get(result)+'. Merge the tasks or assign a different output.')
+  if(t.args.some(a=>norm(a)===result))throw Error('Remove '+t.result+' from args. Return a new value instead of mutating the caller’s output.')
+  writers.set(result,t.fn)
   if(names.has(norm(t.fn))||outputs.has(norm(t.work))||outputs.has(norm(t.title)))throw Error('Overlapping helper names or duties. Give each function one unique responsibility.')
   names.add(norm(t.fn));outputs.add(norm(t.work));outputs.add(norm(t.title))
   owners.add(t.owner)
   t.signature=t.fn+'('+t.args.join(', ')+')'
   t.file=t.fn.replace(/[A-Z]/g,c=>'-'+c.toLowerCase())+'.js'
-  t.work=t.file+' is yours alone. '+t.signature+' returns '+t.returns+'. '+t.work
+  if(/^(?:aux|nul|con|prn|com[1-9]|lpt[1-9])\.js$/.test(t.file))throw Error('Use a portable helper name.')
+  t.work=t.file+' is yours alone. '+t.signature+' produces '+t.result+' ('+t.returns+'). '+t.work
  }
 }
+// Optional, data-only acceptance contract. The model still writes all product code.
+function interfaces(raw,actors){
+ if(!raw||!['pilot','update','layout','integration','qa'].every(k=>valid(raw[k],1800)))throw Error('Specify milestone and interface requirements.')
+ if(!Array.isArray(raw.tasks)||!raw.tasks.length||raw.tasks.length>6)throw Error('Provide 1–6 function specifications.')
+ const tasks=raw.tasks.map(({title,owner,fn,args,result,returns,work,examples})=>{
+  if(!valid(title,90)||!valid(work,520)||!Array.isArray(args)||!Array.isArray(examples)||!examples.length||examples.length>8||
+    examples.some(e=>!Array.isArray(e)||e.length!==2||!Array.isArray(e[0])||e[0].length!==args.length||JSON.stringify(e).length>1200))
+   throw Error('Supply an interface, scope and bounded examples with one argument per parameter.')
+  return {owner,fn,args,result,returns,title,work,after:[],examples}
+ })
+ pilotTasks({tasks},actors)
+ return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks}
+}
+module.exports.interfaces=interfaces
 async function schedule(manager,goal,prompt,ask){
  return request(ask,manager,goal+'\n'+prompt,stageFormat,data=>stages(JSON.stringify(data)),650)
 }
@@ -221,17 +241,27 @@ const bodyFormat=format('function_body',record({body:field(2200)}))
 function componentSource(task,raw){
  const {body}=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''))
  if(!valid(body,2200)||/<\/?(?:script|html|body|style)\b|\x60{3}|\b(?:function|class|this|document|window|globalThis|localStorage|eval|Function|import|fetch|require)\b/i.test(body)||!/\breturn\b/.test(body))throw Error('Return only a short pure function body with a return statement. No wrapper, document, or additional functions.')
+ if(task.file){
+  // Named nested functions often hide a second assignment. Array callbacks are allowed.
+  if(/\b(?:const|let|var)\s+\w+\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>/.test(body))
+   throw Error('Do not implement a second named function. Return only '+task.result+'.')
+  const effect=new RegExp('\\b(?:'+task.args.join('|')+')(?:\\s*(?:\\[[^\\n;]+?\\]|\\.\\w+))*\\s*(?:\\+\\+|--|(?:[+*/%-])?=(?!=|>)|\\.(?:push|pop|splice|shift|unshift|reverse|sort|fill|copyWithin|preventDefault|stopPropagation)\\s*\\()')
+  if(effect.test(body))throw Error('Inputs are read-only. Derive '+task.result+' using local values.')
+  for(const name of task.siblings||[]){
+   if(new RegExp('\\b'+name+'\\s*\\(').test(body))throw Error('The caller coordinates '+name+'. Return just '+task.result+'.')
+  }
+ }
  require('node:vm').compileFunction('"use strict";\n'+body,task.args)
  return 'function '+task.signature+' {\n'+body.trim()+'\n}'
 }
 // Run the approved example only in the same isolated browser as the pilot.
 async function checkComponent(task,source,run,signal){
- const args=JSON.stringify(JSON.parse(task.exampleArgs)).replaceAll('<','\\u003c')
- const expected=JSON.stringify(JSON.parse(task.expected)).replaceAll('<','\\u003c')
+ const examples=task.examples||[[JSON.parse(task.exampleArgs),JSON.parse(task.expected)]]
+ const data=JSON.stringify(examples).replaceAll('<','\\u003c')
  const page='<output id="result">No output</output><script>"use strict";\n'+
-  '\n;(()=>{const el=document.querySelector("#result");try{const actual=('+source+')(...'+args+');'+
+  '\n;(()=>{const el=document.querySelector("#result");try{const fn=('+source+');'+
   'const encode=x=>JSON.stringify(x,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);'+
-  'el.textContent=encode(actual)===encode('+expected+')?"matched":"Returned "+encode(actual)}catch(err){el.textContent=String(err)}})()</script>'
+  'for(const [args,expected] of '+data+'){const before=encode(args);const actual=fn(...args);if(before!==encode(args)){el.textContent="Input mutated";return}if(encode(actual)!==encode(expected)){el.textContent="Returned "+encode(actual)+" for "+before+" expected "+encode(expected);return}}el.textContent="matched"}catch(err){el.textContent=String(err)}})()</script>'
  const [result]=await run(JSON.stringify([{name:task.fn,steps:[['text','#result','matched']]}]),page,signal)
  if(result?.passed!==true)throw Error('Contract example failed for '+task.signature+': '+(result?.error||'No result'))
 }

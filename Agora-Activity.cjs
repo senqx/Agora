@@ -31,7 +31,7 @@ function transition(r,e){
   case 'Submitted':case 'Pilot inspection':wait([0],'Checking submitted build');break
   case 'Consultation':case 'Plan ready':wait([0],'Orchestrator preparing the plan');break
   case 'Plan feedback':set(e.actor,'Waiting for input','Team feedback',[0]);break
-  case 'Stage plan':case 'Test drafted':case 'Task revision':case 'Patch':case 'Contribution':case 'Proposal':case 'Design':case 'Acceptance scenarios':case 'Review':case 'Diagnosis':
+  case 'Layout':case 'Stage plan':case 'Test drafted':case 'Task revision':case 'Patch':case 'Contribution':case 'Proposal':case 'Design':case 'Acceptance scenarios':case 'Review':case 'Diagnosis':
    for(const state of Object.values(states)){
     state.waitingFor=state.waitingFor.filter(id=>id!==e.actor)
     if(state.status==='Waiting for input'&&!state.waitingFor.length)state.reason='Next decision'
@@ -92,13 +92,13 @@ function voteScore(events,id){
 
 // Also embedded in the workspace. Keep this independent of Node and the DOM.
 function chainHead(events,running){
- const labels={'Stage plan':'Development plan','Stage started':'Stage started','Stage approved':'Stage approved','Exploration':'Agent exploration','Action plan':'Action plan','Consultation':'Team feedback','Plan ready':'Plan ready','Skill proposal':'Project skill','Plan rationale':'Plan revised','Pilot failed':'Pilot failed','Repair comparison':'Repair comparison','Baseline checks':'Baseline checks','Candidate checks':'Candidate checks','Test drafted':'Test drafted','Invalid plan':'Invalid plan','Unchanged draft':'Unchanged draft','Invalid tests':'Invalid tests','Feedback delivered':'Changes proposed','Task revision':'Task revised','Task completed':'Task completed',Patch:'Correction ready',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
+ const labels={Layout:'Layout ready','Stage plan':'Development plan','Stage started':'Stage started','Stage approved':'Stage approved','Exploration':'Agent exploration','Action plan':'Action plan','Consultation':'Team feedback','Plan ready':'Plan ready','Skill proposal':'Project skill','Plan rationale':'Plan revised','Pilot failed':'Pilot failed','Repair comparison':'Repair comparison','Baseline checks':'Baseline checks','Candidate checks':'Candidate checks','Test drafted':'Test drafted','Invalid plan':'Invalid plan','Unchanged draft':'Unchanged draft','Invalid tests':'Invalid tests','Feedback delivered':'Changes proposed','Task revision':'Task revised','Task completed':'Task completed',Patch:'Correction ready',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
  const checkpoints=[],active=new Map()
  let work='',round=null,received=0
  const add=(e,title)=>{checkpoints.push({id:e.id,title});work='';round=null}
  for(const e of events){
   if(e.type==='Preparing')active.set(e.actor,e.stage)
-  if(['Stage plan','Test drafted','Design','Acceptance scenarios','Contribution','Patch','Task revision','Invalid tests','Unchanged draft','Waiting for input'].includes(e.type))active.delete(e.actor)
+  if(['Layout','Stage plan','Test drafted','Design','Acceptance scenarios','Contribution','Patch','Task revision','Invalid tests','Unchanged draft','Waiting for input'].includes(e.type))active.delete(e.actor)
   if(e.type==='Voting'||e.type==='Dependencies')active.clear()
   if(e.type==='Decision'){add(e,e.yes?'Accepted':'Rejected');continue}
   if(labels[e.type]){add(e,e.type==='Task completed'?e.text:labels[e.type]);if(e.type==='Submitted')work='Checking version '+e.version;else if(e.type==='Test results')work='Reviewing results';continue}

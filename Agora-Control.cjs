@@ -1034,6 +1034,11 @@ function projectRuntime(c){
  if(session.resume)requireThat(r.sessions.length&&!r.sessions.at(-1).staged,'Start a new staged session. Legacy integration resume cannot restore a staged run.')
  session.distributed=c.distributed===true||c.distributed===undefined&&c.registry===true&&config.providers.some(x=>x.managed&&x.name===registry.resolve(p.team,null,config).provider)
  session.staged=session.distributed&&!session.auditGrid&&!session.resume&&c.op!=='repair'
+ if(c.interfaces!==undefined){
+  requireThat(session.staged&&session.implementation,'A component contract requires distributed mode and an implementation model.')
+  const engineers=actors.filter(a=>/engineer|develop|programmer/i.test(a.role))
+  session.interfaces=require('./Agora-Plan.cjs').interfaces(c.interfaces,engineers.slice(1))
+ }
  session.assignments=[null,...actors].map(a=>({actor:a?.id||0,...(c.registry?registry.resolve(p.team,a,config):{model:c.model,endpoint:session.endpoint,provider:'local'})}))
  if(c.direction)session.direction=c.direction
  session.model=session.assignments[0].model;session.endpoint=session.assignments[0].endpoint
@@ -1060,7 +1065,7 @@ function projectRuntime(c){
  storage.ledger(p,r)
  const save=()=>{storage.ledger(p,r,false);atomic(file,r);remember(r)}
  const emit=(type,text,data={})=>{
-  const e={id:r.events.length+1,session:session.id,time:new Date().toISOString(),type,text,...data};if(data.actor!=null)e.model=session.implementation&&['Contribution','Patch','Submitted','Acceptance scenarios','Working','Repair'].includes(type)?session.implementation.model:session.assignments.find(x=>x.actor===data.actor)?.model
+  const e={id:r.events.length+1,session:session.id,time:new Date().toISOString(),type,text,...data};if(data.actor!=null)e.model=session.implementation&&['Contribution','Patch','Submitted','Acceptance scenarios','Working','Repair','Layout'].includes(type)?session.implementation.model:session.assignments.find(x=>x.actor===data.actor)?.model
   if(type==='Considering')e.via=activity.route(session.mesh,0,e.actor)
   else if(type==='Ballot')e.via=activity.route(session.mesh,e.actor,0)
   else if(e.actor!=null&&e.to!=null)e.via=activity.route(session.mesh,e.actor,e.to)
@@ -1241,7 +1246,7 @@ async function hubRoute(req,res){
    }
    if(req.url==='/local'&&req.method==='POST'){
     requireThat(req.headers.origin==='http://'+host,'Local panel only')
-    const c=await localBody(req);requireThat((['stop','input'].includes(c.op)||c.registry===true)&&['start','repair','pause','resume','stop','input'].includes(c.op),'Invalid command')
+    const c=await localBody(req,65536);requireThat((['stop','input'].includes(c.op)||c.registry===true)&&['start','repair','pause','resume','stop','input'].includes(c.op),'Invalid command')
     return send(projectRuntime(c))
    }
    const blocks=req.url.match(/^\/chain\/(\d+)$/)

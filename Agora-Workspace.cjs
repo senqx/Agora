@@ -2,10 +2,10 @@
 // Project output only. Never put a ballot, model configuration or private message in this tree.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const storage=require('./Agora-Storage.cjs')
-const types={'Stage plan':'schedule',Patch:'patch','Action plan':'action-plan','Plan feedback':'feedback','Plan rationale':'rationale','Plan ready':'roadmap','Skill proposal':'skill','Shared knowledge':'knowledge','Incomplete section':'incomplete',Objective:'objective',Proposal:'plan',Design:'design',Contribution:'component','Test drafted':'test','Acceptance scenarios':'suite','Task revision':'revision',Review:'review',Diagnosis:'diagnosis','Test results':'checks',Submitted:'game','Operator finding':'finding'}
+const types={Layout:'layout','Stage plan':'schedule',Patch:'patch','Action plan':'action-plan','Plan feedback':'feedback','Plan rationale':'rationale','Plan ready':'roadmap','Skill proposal':'skill','Shared knowledge':'knowledge','Incomplete section':'incomplete',Objective:'objective',Proposal:'plan',Design:'design',Contribution:'component','Test drafted':'test','Acceptance scenarios':'suite','Task revision':'revision',Review:'review',Diagnosis:'diagnosis','Test results':'checks',Submitted:'game','Operator finding':'finding'}
 const digest=s=>crypto.createHash('sha256').update(s).digest('hex')
 function filename(row){
- const names={schedule:'stages.json',objective:'brief.md',plan:'plan.json',design:'design.md',game:'index.html',review:'review.md',diagnosis:'diagnosis.md',suite:'acceptance.json',finding:'issue.md',checks:'test-results.md','action-plan':'action-plan.md',rationale:'decisions.md',roadmap:'roadmap.md'}
+ const names={layout:'layout.html',schedule:'stages.json',objective:'brief.md',plan:'plan.json',design:'design.md',game:'index.html',review:'review.md',diagnosis:'diagnosis.md',suite:'acceptance.json',finding:'issue.md',checks:'test-results.md','action-plan':'action-plan.md',rationale:'decisions.md',roadmap:'roadmap.md'}
  if(names[row.kind])return names[row.kind]
  if(row.kind==='proposal')return 'change-request-'+row.sequence+'.json'
  if(row.section)return row.section.replace(/[^a-z0-9-]/gi,'-').toLowerCase()+'.'+row.ext

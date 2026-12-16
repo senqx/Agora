@@ -30,7 +30,7 @@ const editFormat={type:'json_schema',json_schema:{name:'changes',strict:true,sch
    before:{type:'string',minLength:1,maxLength:2000},after:{type:'string',maxLength:4000}
   }
  }}}}}}
-function apply(source,grant,actor,raw){
+function apply(source,grant,actor,raw,file='index.html'){
  const {edits}=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''))
  check(Array.isArray(edits)&&edits.length&&edits.length<=8,'Supply one to eight edits')
  const spans=edits.map(({before,after})=>{
@@ -39,7 +39,7 @@ function apply(source,grant,actor,raw){
   check(at>=0&&at===source.lastIndexOf(before),'Each before string must match exactly once. Include a short unique neighbor.')
   const start=source.slice(0,at).split('\n').length
   const end=start+before.split('\n').length-1
-  permits(grant,'index.html',source,actor,start,end)
+  permits(grant,file,source,actor,start,end)
   check(before.trim()!==after.trim()&&!/<!doctype|<\/?html\b|^\s*\x60{3}/i.test(after),'Expected a local change, without a document wrapper')
   return {at,start,end,before,after}
  }).sort((a,b)=>b.at-a.at)
@@ -66,18 +66,25 @@ function bounded(source,changes){
  check(total<=source.length/2,'Too much source selected')
 }
 // Only the assembler may insert approved modules into the standalone document.
+const block=m=>'<script data-agora="'+m.file+'">\n'+m.source+'\n</script>'
+function region(html,m){
+ const tag=block(m),index=html.indexOf(tag)
+ check(index>=0&&html.lastIndexOf(tag)===index,'Missing or duplicated module '+m.file)
+ const start=html.slice(0,index).split('\n').length
+ return {start,end:start+tag.split('\n').length-1}
+}
 function embed(html,modules){
  if(!modules.length)return html
- const definitions=modules.map(m=>'<script data-agora="'+m.file+'">\n'+m.source+'\n</script>').join('\n')
+ const definitions=modules.map(block).join('\n')
  const at=html.search(/<script\b|<\/body>|<\/html>/i)
  return at<0?html:html.slice(0,at)+definitions+'\n'+html.slice(at)
 }
 function validateModules(html,modules){
  let page=html
  for(const m of modules){
-  const block='<script data-agora="'+m.file+'">\n'+m.source+'\n</script>'
-  check(page.includes(block),'Reserved module '+m.file+' must stay identical. Route changes to A'+m.owner+'.')
-  page=page.replace(block,'')
+  check(page.includes(block(m)),'Reserved module '+m.file+' must stay identical. Route changes to A'+m.owner+'.')
+  region(page,m)
+  page=page.replace(block(m),'')
  }
  for(const m of modules){
   const call=new RegExp('\\b'+m.fn+'\\s*\\(')
@@ -130,4 +137,4 @@ function repository(project,session){
  }
  return {commit}
 }
-module.exports={reserve,permits,editFormat,apply,bounded,embed,validateModules,repository}
+module.exports={reserve,permits,editFormat,apply,bounded,block,region,embed,validateModules,repository}

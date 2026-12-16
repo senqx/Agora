@@ -85,8 +85,10 @@ async function contract(mode,project){
    if(cmd.includes('Write executable'))content='{"cases":[{"name":"Load","actions":[],"assertion":{"kind":"count","selector":"body","expected":"1"}}]}'
    if(cmd.includes('Return only a complete standalone'))content='<html><body>Widget</body></html>'
    if(staged){
-    if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Increment a number',tasks:[{owner:4,title:'Increment',work:'Add one',after:[],fn:'increment',args:['n'],returns:'number'}]})
+    if(cmd.includes('As Planner'))content=JSON.stringify({plan:'Increment a number',tasks:[{owner:4,title:'Increment',work:'Add one',after:[],fn:'increment',args:['n'],result:'nextNumber',returns:'number'}]})
     if(cmd.startsWith('Write the body inside function increment'))content=JSON.stringify({body:'return n+1'})
+    if(input[0].content.includes('Create ONLY the static HTML'))content='<html><body><button>Go</button><output>Widget 1</output></body></html>'
+    if(input[0].content.includes('Write ONLY classic JavaScript'))content='const answer=increment(1)'
     if(cmd.includes('Split the brief into two'))content=JSON.stringify({pilot:'One click to increment.',initial:'0',action:'Click increment',expected:'1',update:'Add reset.'})
     if(cmd.includes('Return only a complete standalone')){
      content='<html>\n'+(mode==='stageDuplicate'||mode==='stageStartup'?'bad startup':'Widget 1')+'\n<script>increment(0)</script></html>'
@@ -110,6 +112,7 @@ async function contract(mode,project){
    }
    if(input[0].content.includes('independent reviewer'))content='{"vote":"YES","reason":"Matches spec.","excerpt":""}'
   }
+  if(mode==='stageOwner'&&cmd.startsWith('Correct only the reported defect.'))content=JSON.stringify({edits:[{before:'n+1',after:'n + 2'}]})
   if(cmd.startsWith('Apply just this change:')){
    const original=cmd.split('Original source:\n').at(-1)
    const before=original.match(/Protocol \d|Widget \d|bad startup|good fix|previous content|broken/)?.[0]
@@ -125,6 +128,10 @@ async function contract(mode,project){
  if(mode!=='consult')actors[mode==='clean'?10:2].role='Planner'
  const session={id:1,assignments:[null,...actors].map(a=>({actor:a?.id||0,model:mode==='missing'?'unknown':'fixture',provider:'local',endpoint:'http://127.0.0.1:'+service.address().port+'/v1'}))}
  if(staged)session.staged=true
+ if(mode==='stageInterfaces')session.interfaces=require('./Agora-Plan.cjs').interfaces({
+  pilot:'Add one',update:'Reset',layout:'Button and output',integration:'Increment the number',qa:'Verify increment',
+  tasks:[{owner:4,title:'Increment',fn:'increment',args:['n'],result:'nextNumber',returns:'Number',work:'Add one',examples:[[[1],2],[[2],3]]}]
+ },[actors[3]])
  if(assisted){session.distributed=true;session.implementation=session.assignments[1]}
  const events=[],files=[],r={tickets:[],events}
  let resume,answered=false
@@ -134,6 +141,7 @@ async function contract(mode,project){
  let error
  const runChecks=async(s,h,signal,inspect)=>{
   if(mode==='alternatives')return JSON.parse(s).map(t=>({name:t.name,passed:!!inspect||h.includes('good')}))
+  if(mode==='stageOwner'&&inspect&&h.includes('n+1'))return JSON.parse(s).map(t=>({name:t.name,passed:false,error:'Error at document line 5'}))
   if(staged&&inspect&&h.includes('bad'))return JSON.parse(s).map((t,i)=>({name:t.name,passed:i!==1,error:'Fault at document line 1'}))
   if(staged)return JSON.parse(s).map(t=>({name:t.name,passed:inspect||!(mode==='stageBroken'&&t.name==='add'||mode==='stageRecovery'&&h.includes('Widget 2')&&t.name==='add')}))
   if(assisted)return JSON.parse(s).map(t=>({name:t.name,passed:true}))
@@ -164,11 +172,14 @@ test('A reservation pins file, base, actor and disjoint ranges',()=>{
 })
 test('Pilot helper contracts reject duplicate scopes, classes and copied module definitions',()=>{
  const plan=require('./Agora-Plan.cjs'),changes=require('./Agora-Changes.cjs')
- const task={title:'Increase',owner:2,work:'Increment a number',after:[],args:['x'],fn:'increment',returns:'number'}
+ const task={title:'Increase',owner:2,work:'Increment a number',after:[],args:['x'],fn:'increment',result:'nextNumber',returns:'number'}
  for(const clash of [{fn:'increment'},{work:'Increment a number'},{title:'Increase'}]){
-  assert.throws(()=>plan.pilotTasks({tasks:[{...task},{...task,title:'Another',work:'Another task',owner:3,fn:'other',...clash}]},[{id:2},{id:3}]),/Overlapping/)
+  assert.throws(()=>plan.pilotTasks({tasks:[{...task},{...task,title:'Another',work:'Another task',owner:3,fn:'other',result:'separate',...clash}]},[{id:2},{id:3}]),/Overlapping/)
  }
+ assert.throws(()=>plan.pilotTasks({tasks:[{...task},{...task,fn:'again',title:'Another',work:'Separate',owner:3}]},[{id:2},{id:3}]),/already assigned/)
+ assert.throws(()=>plan.pilotTasks({tasks:[{...task,result:'x'}]},[{id:2}]),/Remove/)
  plan.pilotTasks({tasks:[task]},[{id:2}])
+ for(const body of ['x[0][1]=2; return x','x.sort();return x','const move=dir=>dir;return move(x)'])assert.throws(()=>plan.componentSource(task,JSON.stringify({body})))
  assert.throws(()=>plan.componentSource(task,JSON.stringify({body:'class CompleteApp {} return x'})))
  const modules=[{...task,source:plan.componentSource(task,JSON.stringify({body:'return x+1'}))}]
  const html=changes.embed('<html><script>increment(1)</script></html>',modules)
@@ -229,7 +240,7 @@ test('Versioned workflow promotes only accepted source, keeps candidate diffs an
 })
 test('Stage plans need concrete scopes and a complete example before voting',()=>{
  const {stages,pilotTasks}=require('./Agora-Plan.cjs')
- const task={owner:1,after:[],fn:'increment',args:['n'],returns:'count',title:'Increment',work:'Increment a number'}
+ const task={owner:1,after:[],fn:'increment',args:['n'],result:'nextNumber',returns:'count',title:'Increment',work:'Increment a number'}
  assert.throws(()=>pilotTasks({tasks:[task,task]},[{id:1}]))
  assert.throws(()=>pilotTasks({tasks:[task]},[{id:2}]))
  assert.doesNotThrow(()=>pilotTasks({tasks:[task]},[{id:1}]))
@@ -237,6 +248,21 @@ test('Stage plans need concrete scopes and a complete example before voting',()=
  for(const key of Object.keys(fields))assert.throws(()=>stages(JSON.stringify({...fields,[key]:''})))
  assert.throws(()=>stages(JSON.stringify({...fields,pilot:'version: 1.0'})))
  assert.deepEqual(stages(JSON.stringify(fields)),fields)
+})
+test('Data-only interface contracts separate layout, behavior and integration without full document generation',async()=>{
+ const c=await contract('stageInterfaces')
+ assert.ifError(c.error)
+ assert(c.events.some(e=>e.type==='File accepted'&&e.filename==='increment.js'))
+ assert(c.events.some(e=>e.type==='Layout'&&e.actor!==1))
+ assert(c.events.some(e=>e.type==='Approved'&&e.version===2))
+ assert(!c.messages.some(m=>m.includes('Return only a complete standalone')))
+ const plan=require('./Agora-Plan.cjs')
+ const spec=require('./Orbit-benchmark/interfaces.json')
+ const actors=Array.from({length:5},(_,i)=>({id:i+2}))
+ const contractData=plan.interfaces(spec,actors)
+ assert.equal(contractData.tasks.length,new Set(contractData.tasks.map(t=>t.owner)).size)
+ assert.throws(()=>plan.interfaces({...spec,tasks:[{...spec.tasks[0],examples:[[['x'],2]]}]},actors),/examples/)
+ assert.throws(()=>plan.interfaces(spec,[{id:9}]),/owner/)
 })
 test('Staged delivery freezes smoke cases, blocks a regression despite YES votes and retests before handoff',async()=>{
  const {events,error,files}=await contract('stageRecovery')
@@ -273,6 +299,18 @@ test('Duplicate preflight failures retain the original browser error and do not 
  assert.equal(events.filter(e=>e.type==='Submitted').length,1)
  assert(events.find(e=>e.type==='Pilot failed').text.includes('Fault at document line 1'))
  assert(!events.some(e=>e.type==='Acceptance scenarios'))
+})
+test('A fault inside an embedded helper goes back to the owning engineer as a voted patch',async()=>{
+ const {error,events}=await contract('stageOwner')
+ assert.ifError(error)
+ const approved=events.filter(e=>e.type==='File accepted')
+ assert.equal(approved.length,2)
+ assert(approved.every(e=>e.actor===4&&e.filename==='increment.js'))
+ assert.match(approved.at(-1).text,/return n \+ 2/)
+ const patch=events.find(e=>e.type==='Submitted'&&e.version===2).patch
+ assert.deepEqual(patch.owners,[4])
+ assert.equal(patch.file,'increment.js')
+ assert(events.some(e=>e.type==='Decision'&&e.yes&&e.question.includes('increment.js')))
 })
 test('A broken pilot stops after three attempts without assigning updates or releasing',async()=>{
  const {events,error,files}=await contract('stageBroken')
