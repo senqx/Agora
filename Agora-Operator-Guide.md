@@ -122,6 +122,14 @@ Wait for Ready before assigning work. The first local model supplies the global 
 
 Stop an idle model with `node agora.cjs public stop qwen08`. Stop preserves bindings and weights, so callers need to wait for another start. Exiting the service closes its managed inference children. Active installations with cached weights resume on startup. Independently hosted providers stay under their owner's control. Avoid stopping the service during work.
 
+### Reading the smoke score
+
+**Agora accuracy** is the percentage of labeled cases where the final team decision is correct. Every case has equal weight. A complete decision requires all ballots and a strict majority. An incomplete decision stays in the denominator and earns zero credit. Report incomplete cases separately from wrong answers. When pooling runs, divide the sum of correct decisions by the sum of case counts. Repeated questions do not become independent observations.
+
+The first ballot stays private. Each NO triggers a private follow-up with that voter to name the requirement and the specific failure. Agora retries an unusable explanation once. A missing reason leaves the ballot incomplete. Open Reviewed examples and expand Rejection feedback to inspect objections, including those from minority voters. This is a format and content screen. A model can still make a false claim. Check it against the proposal. Earlier test records may have no reasons.
+
+The smoke CLI returns agoraAccuracy and results. Each voter has parallel arrays indexed by case. The initial array stores the first private choice, answers stores counted ballots, and reasons contains requirement, failure and attempt for each recorded rejection. Missing values are null. No other voter receives these data. Live projects use their own ballot with an inline reason and send objections to the decision maker after voting closes.
+
 ### Before launch
 
 Initialize every member, then open Team smoke test on the final setup screen. Existing teams can use Settings. Check the team goal and models. Draft teams can set a team default, which takes precedence over global assignments. Individual and role assignments for this team still win.

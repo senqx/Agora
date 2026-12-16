@@ -81,9 +81,9 @@ function parsePlan(choice,allowed){
   default:return {action}
  }
 }
-async function complete(model,messages,limit){
+async function complete(model,messages,limit,format){
  const token=registry.auth(model.provider)
-  const response=await fetch(model.endpoint+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},redirect:'error',signal:AbortSignal.timeout(90000),body:JSON.stringify({model:model.model,temperature:0,max_tokens:limit,messages})}).catch(()=>{throw Error('The orchestrator could not reach its model. Check Models and try again.')})
+  const response=await fetch(model.endpoint+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},redirect:'error',signal:AbortSignal.timeout(90000),body:JSON.stringify({model:model.model,temperature:0,max_tokens:limit,messages,...(format?{response_format:format}:{})})}).catch(()=>{throw Error('The orchestrator could not reach its model. Check Models and try again.')})
   check(response.ok,'The orchestrator model returned HTTP '+response.status+'. Check Models and context limits.')
   const data=await response.json()
  return data.choices?.[0]
