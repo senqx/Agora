@@ -296,7 +296,11 @@ function failedCases(results,independent=[]){
 }
 // Compare against the last retained build, never against a discarded rewrite.
 // Test names are labels. Positions identify distinct cases, even with duplicate labels.
-function validateFixtures(cases,model){
+function validateFixtures(cases,model,fixtureBefore=[]){
+ for(const {name,steps} of cases){
+  const action=steps.find(([op])=>fixtureBefore.includes(op))
+  if(action&&steps[0][0]!=='fixture')throw Error((name||'Test')+' needs a deterministic fixture before '+action[0]+'. Set the initial state explicitly, then apply the action and check its result.')
+ }
  if(!model)return
  for(const {steps} of cases)for(const [op,,value] of steps){
   if(op!=='fixture')continue

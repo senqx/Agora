@@ -11,7 +11,8 @@ assert(!roster.has(0)&&roster.size%2===1,'Voting roster must be odd and exclude 
 const rounds=new Map(),files=[],sessions=[],issues=[]
 function verifyMessage(e,q,discussion=false){
  assert(!e.truncated&&!e.defaulted&&e.raw&&q.cards[e.evidence],'Invalid private response')
- const parsed=voting.parse(e.raw,Object.keys(q.cards),discussion)
+ const parsed=q.protocol===voting.protocol?voting.classify(e.raw,q.cards,q.tests,discussion,q.submission):voting.parse(e.raw,Object.keys(q.cards),discussion)
+ if(q.protocol===voting.protocol)assert.equal(parsed.nonblocking,e.nonblocking)
  for(const [k,v] of Object.entries(parsed))assert.equal(e[k],v,'Response differs from raw message at event '+e.id)
 }
 for(const [i,e] of r.events.entries()){
@@ -22,10 +23,10 @@ for(const [i,e] of r.events.entries()){
   assert(typeof e.question==='string'&&/\S\?(?:\s|$)/.test(e.question),'Decision missing a question')
   assert.equal(e.expected,roster.size)
   assert.equal(e.protocol,r.sessions.find(s=>s.id===e.session)?.votingProtocol,'Protocol mismatch')
-  rounds.set(e.id,{id:e.id,session:e.session,question:e.question,voters:new Map(),maker:e.maker,start:e.time,protocol:e.protocol,check:e.check,cards:e.cards,phase:'initial',initial:new Map(),discussion:new Set()})
+  rounds.set(e.id,{id:e.id,session:e.session,question:e.question,voters:new Map(),maker:e.maker,start:e.time,protocol:e.protocol,check:e.check,cards:e.cards,tests:e.tests,submission:e.submission,phase:'initial',initial:new Map(),discussion:new Set()})
  }else if(['Initial ballot','Discussion','Assessment','Final voting'].includes(e.type)){
   const q=rounds.get(e.decision)
-  assert(q?.protocol===voting.protocol&&!q.end&&q.session===e.session&&q.question===e.question,'Wrong deliberation')
+  assert([voting.protocol,'deliberation-v1'].includes(q?.protocol)&&!q.end&&q.session===e.session&&q.question===e.question,'Wrong deliberation')
   if(e.type==='Discussion'){
    assert(q.phase==='initial'&&q.initial.size===roster.size&&e.claims.length,'Missing initial responses or repeated discussion')
    q.phase='discussion'
@@ -63,9 +64,9 @@ for(const [i,e] of r.events.entries()){
    if(q.protocol){
     for(const b of e.ballots){
      const response=q.voters.get(b.actor)
-     for(const field of ['model','reason','correction','evidence'])assert.equal(response[field],b[field])
+     for(const field of ['model','reason','correction','evidence','nonblocking','originalVote','kind','required','observed','proof','disposition'])assert.equal(response[field],b[field])
     }
-    q.comparison=voting.compare([...q.initial.values()],e.ballots,q.check)
+    q.comparison=voting.compare([...q.initial.values()],e.ballots,q.check,q.protocol)
     assert.deepEqual(e.comparison,q.comparison)
     assert.equal(q.comparison.accepted,e.yes,'Effective decision mismatch')
    }else assert.equal(e.yes,q.yes>roster.size/2,'Majority mismatch')
@@ -114,7 +115,7 @@ for(const session of r.sessions){
   const defaultApprovals=round.filter(e=>e.type==='Ballot'&&e.yes&&e.defaulted).length
   const complete=new Set(dispatched.map(e=>e.actor)).size===roster.size
   if(session.end&&q.comments)assert(q.delivered,'Feedback delivery missing')
-  return {question:q.question,comparison:q.comparison,author:q.maker,comments:q.comments,feedbackDelivered:q.delivered,yes:q.yes,explicitApprovals:q.yes-defaultApprovals,defaultApprovals,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
+  return {question:q.question,comparison:q.comparison,author:q.maker,comments:q.comments,feedbackDelivered:q.delivered,yes:q.yes,explicitApprovals:q.yes-defaultApprovals-(q.comparison?.raw?.finalUnsupported||0),unverified:q.comparison?.raw?.finalUnsupported||0,defaultApprovals,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
    dispatchMilliseconds:complete?Date.parse(dispatched.at(-1).time)-Date.parse(dispatched[0].time):null,
    allDispatchedBeforeFirstBallot:complete&&dispatched.at(-1).id<first.id}
  })})

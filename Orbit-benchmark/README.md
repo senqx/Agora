@@ -44,23 +44,34 @@ Use `node agora.cjs chain PROJECT` for the milestone JSON. Instructions are bloc
 
 Use `node agora.cjs history PROJECT` to list checkpoints and `node agora.cjs history PROJECT KEY` to inspect a compressed snapshot. This operator-only export also contains the technical journal, including individual ballots. Do not pass it to agents. The chain is reconstructed for legacy snapshots. New snapshots verify their chain against the milestone records on load. Finishing or archiving creates a separate snapshot. Project deletion removes its in-project history.
 
+## Reproducible input checks
+
+The optional `fixtureBefore` list in an interface contract specifies which browser actions require a fixed initial state. The Orbit fixture lists `key` and `swipe` because a fresh board has random positions. If a submitted test omits setup, Agora returns it to QA before voting. The same check applies to public cases. Fresh-load, theme and restart checks can still run without a fixture. This precondition does not guarantee deterministic outcomes if a later action also introduces randomness.
+
+## Confirming assignments
+
+Before starting a delegated planning, component, layout, integration, patch or test assignment, the assignee describes its plan and answers a small question. For a component with multiple distinct example outputs, the question shows arguments and asks which output to expect. Other assignments check the type of deliverable. The answer is checked against the contract. The orchestrator returns the mismatch and the expected answer on each miss. The next attempt uses the next example when available.
+
+The assignment keeps the three-attempt budget. A matching answer ends the exchange. After three misses the same agent proceeds with an unconfirmed flag, and the reviewers see the missed probes. A missed probe cannot block a change by itself or create another ticket. Normal votes and mandatory tests still apply. A provider outage remains a runtime error. The cap bounds the number of attempts, without guaranteeing understanding or a fixed wall time.
+
+Look for `Read-back` and `Read-back result` in the operator journal. The discussion summary in `node agora.cjs status PROJECT` and `node Agora-audit.cjs PROJECT` includes the number confirmed on attempts 1, 2 and 3, and assignment details for unresolved cases. A successful answer can come from guessing. Use subsequent work and tests to evaluate real understanding.
+
 ## Two private votes and one discussion
 
-New project runs record `deliberation-v1` in the session. Keep the same question, artifact and evidence for both votes. A vote to attempt repair means that another attempt is warranted. It never authorizes shipment.
+New projects record `deliberation-v2`. Both votes use the same question, submission and evidence. A vote to attempt repair authorizes another attempt only.
 
-1. Each voter gets the operator's scope (E1), current submission (E2) and, where available, executed checks (E3). Cards can be excerpts. A reviewer with an isolated test also gets that observation. Each voter independently submits a JSON ballot. A rejection includes an actionable correction. An approval uses an empty correction string.
-2. Agora removes voting metadata, masks common identifiers, deduplicates identical arguments and shuffles them. Each voter investigates one anonymous argument and returns only `evidence` and `reason`. Short packets keep every distinct argument represented, so some text can be truncated. Agents never receive the operator journal or a peer tally. Free text can still reveal the likely view of its author.
-3. Everybody votes privately once more with the arguments and assessments. The final majority decides, subject to mandatory checks. An executable failure still blocks approval. Only final ballots count for agent agreement. Corrections go back to the owner on the original work item. No automatic follow-up tickets are created.
+1. E1 describes the current scope. E2 contains the submitted item. E3 summarizes available results. These cards may use excerpts. E4 lists executable actions and assertions for the selected checkpoint, component examples, QA proposal or integrated build when applicable. Each T identifier is local to that question. PLANNED cases have no observed result. PASS and FAIL describe actual executions. A reviewer also receives its own isolated observation when available.
+2. Each voter privately returns JSON. YES has kind `approve`, `clarify` or `suggest`. Questions and suggestions remain advisory. NO requires a reason, a proposed correction and supporting evidence. A failure must name an actually failed T identifier. A requirement conflict needs two complete, verbatim clauses from the current scope and proposed change. The validator recognizes opposite predicates and unequal values for the same numeric or boolean setting. It cannot resolve arbitrary natural-language contradictions.
+3. Agora removes ballot metadata, masks common identifiers, deduplicates and shuffles arguments. Each voter investigates one claim and returns evidence and a reason. A bounded digest can shorten individual arguments. Free text may imply a view. No model receives the operator journal or a vote count.
+4. Every voter submits a final private response. A verified rejection reaches the owner on the original work item. Questions and suggestions are recorded separately. Unsupported objections remain visible as unverified, retain their original NO and count on the nonblocking side of the policy tally. They receive no individual agreement credit. This policy can allow a raw negative majority to proceed. Mandatory test failures always veto release. Malformed replies get one format retry. A second failure leaves the decision incomplete.
 
-For example, when E3 reports a failed row count, a voter could submit
+For example, a voter who sees T1 fail could submit
 
 ```json
-{"vote":"NO","evidence":"E3","reason":"Two rows are visible and the spec requires three.","correction":"Render the third row too."}
+{"vote":"NO","kind":"failure","evidence":"E4","required":"T1","observed":"FAIL","reason":"Two rows are visible and three are required.","correction":"Render all three rows."}
 ```
 
-A valid evidence ID proves only that the referenced card exists. It cannot establish the truth of the reason. A malformed message is retained with its validation error and retried once. A second failure leaves the decision incomplete. No invalid response becomes a yes vote. Treat raw project journals as operator-private. The standalone smoke calibration and historic journals use their own scoring rules.
-
-Use `node agora.cjs status PROJECT` for live totals and `node Agora-audit.cjs PROJECT` in the installation folder for the recorded comparison. In Workspace open a decision to see how the tally changed. `switched` counts individual changes across all paired votes. `changed` counts majority reversals. `improved` and `worsened` compare reversals with the result of the linked checks, before applying any veto. Report an unscored reversal separately when a question has no executable target. Passing examples do not prove full correctness. A reversal alone does not establish a causal benefit from discussion.
+In Workspace, open a proposal for executable checks and the decision for the tally. In the audit, `comparison.raw` counts original model choices and unverified objections. The outer comparison includes policy adjustments. `switched` counts individual changes, `changed` identifies majority reversals, and `improved` or `worsened` describe agreement with linked tests before a veto. Decisions without an executable target are unscored. A passing suite may miss defects. Keep raw journals private. Earlier versions and the standalone smoke calibration use different scoring rules.
 
 ## When each role starts
 

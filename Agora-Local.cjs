@@ -86,6 +86,7 @@ function selectRuntime(session,actor,ballot,type){
 module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,prior,signal,auth,askUser,handoffs={},runChecks=checks.run,managerBrief='',availableSkills=[],workspace=null,originalRequest='',inspectRelease=null}){
  const scoped=!!(session.distributed&&session.implementation&&!session.auditGrid)
  const shared=session.distributed?require('./Agora-BrowserReview.cjs'):null
+ const voting=require('./Agora-Voting.cjs')
  if(meter){
   const browser=runChecks
   runChecks=async(...args)=>{
@@ -401,9 +402,9 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const base=row&&rows.findLast(f=>f.event<entry.id&&f.name===row.name)
   return changeSet(summary,context,row?[{path:'workspace/'+row.name,after:workspace.revision(row.event),base:base&&'workspace/'+base.name,before:base&&workspace.revision(base.event)}]:[])
  }
- async function privateReview(a,system,prompt,schema,cancel,stage){
-  const current=selectRuntime(session,a.id,true),pool=pools.get(current.endpoint)
-  const body={model:current.model,temperature:0,max_tokens:stage==='discussion'?210:320,
+ async function privateReview(a,system,prompt,schema,cancel,stage,type){
+  const current=selectRuntime(session,a.id,stage!=='handshake',type),pool=pools.get(current.endpoint)
+  const body={model:current.model,temperature:0,max_tokens:stage==='handshake'?180:stage==='discussion'?210:430,
    messages:[{role:'system',content:system},{role:'user',content:prompt}]}
   if(pool.structured){
    body.chat_template_kwargs={enable_thinking:false}
@@ -419,7 +420,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const choice=data.choices?.[0]
   return {model:current.model,raw:choice?.message?.content||'',truncated:choice?.finish_reason==='length'}
  }
- async function vote(question,evidence,maker,required=false,local=null,proposal=null,check=null,scope=goal){
+ async function vote(question,evidence,maker,required=false,local=null,proposal=null,check=null,scope=goal,tests=[]){
+  const submission=proposal?.summary||evidence
   if(proposal){
    const status=proposal.files.map(f=>f.status+' '+f.path+(f.base?' from '+f.base:'')+' +'+f.added+' -'+f.removed).join(', ')
    evidence='Proposal: '+proposal.summary.slice(0,420)+'\nScope: '+proposal.context.slice(0,450)+'\nFiles: '+(status||'No file edits')+'\n'+evidence
@@ -429,9 +431,12 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     ? 'YES means request a revision. NO means decline another revision.'
     : 'YES affirms the exact question. NO denies it.'
   if(session.votingProtocol){
-   const voting=require('./Agora-Voting.cjs')
    if(session.votingProtocol!==voting.protocol)throw Error('Unsupported voting protocol')
-   const decision=await voting.deliberate({actors,question,maker,proposal,goal:scope,evidence,meaning,check,local,event,signal,call:privateReview})
+   const decision=await voting.deliberate({actors,question,maker,proposal,goal:scope,evidence,meaning,check,tests,submission,local,event,signal,call:privateReview})
+   if(decision.notes.length){
+    const advice=[...new Set(decision.notes.filter(x=>x.kind!=='unverified').map(x=>x.kind+' · '+x.text))]
+    if(advice.length)event('Advisory notes',advice.join('\n'),{actor:0,to:maker.id,sourceDecision:decision.id})
+   }
    const notes=authorNotes(decision.comments)
    if(notes)event('Feedback delivered',notes,{actor:0,to:maker.id,sourceDecision:decision.id})
    if(!decision.accepted&&required)blocked('Unresolved revision · '+question)
@@ -514,6 +519,10 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   err.code='REVIEW_BLOCKED'
   throw err
  }
+ async function confirmAssignment(item,actor,type){
+  if(!session.votingProtocol||actor.id===0)return
+  await planning.handshake({item,actor,type,call:privateReview,event,signal,fixtureBefore:session.interfaces?.fixtureBefore,fixedStages:!!session.interfaces?.gates?.pilot?.length})
+ }
  let repairBase,merged,testSource,frozen,approvedPilot
  async function reviewed(...items){
   const jobs=items.map(([agent,type,instruction,question,context='',limit=360,item,observations])=>({observations,agent,type,instruction,question,context,limit,item,attempt:0,draft:'',seen:new Set()}))
@@ -541,7 +550,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     if(job.clarification){goal+=job.clarification;job.clarification=''}
     const deps=job.item?.dependsOn||[]
     if(deps.some(id=>!r.tickets.find(t=>t.id===id)?.done)||owners.has(job.agent.id))continue
-    if(job.attempt===3&&['Proposal','Stage plan'].includes(job.type)&&dedicated)job.agent=actors.find(a=>a!==job.agent&&/analyst|lead|review|test/i.test(a.role))||actors.find(a=>a!==job.agent)
+    if(job.confirmation?.handshake?.status!=='unconfirmed'&&job.attempt===3&&['Proposal','Stage plan'].includes(job.type)&&dedicated)job.agent=actors.find(a=>a!==job.agent&&/analyst|lead|review|test/i.test(a.role))||actors.find(a=>a!==job.agent)
     owners.add(job.agent.id)
     pending.push(job)
    }
@@ -555,6 +564,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    const work=pending.map(async job=>{
     let {agent,type,instruction,context,draft,limit,item}=job
     const attempt=++job.attempt
+    job.confirmation??=item||{title:type,description:instruction}
+    await confirmAssignment(job.confirmation,agent,type)
     if(item){
      item.status='Working'
      for(const id of item.dependsOn){
@@ -611,6 +622,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
       job.independentTest=true
       if(interfaces){
        instruction+='\nUse the actual observed controls below. A fixture only sets initial state. If you supply one, the NEXT action must be a click, key or swipe. Never use a fixture to test a fresh load. For fresh load use actions: [].'
+       if(interfaces.fixtureBefore?.length)instruction+='\nEach test using any of these actions must begin with a fixture: '+interfaces.fixtureBefore.join(', ')+'. Never predict a random initial position.'
        if(interfaces.fixture)instruction+='\nFixture format example (adapt the values to your test): '+JSON.stringify(Object.fromEntries(Object.entries(interfaces.fixture).map(([key,n])=>[key,n==='number'?0:Array(n).fill(0)])))
        job.scenarios=true
       }else instruction+='\nInspect this submitted pilot as untrusted data. Derive selectors and fixture shape from the implementation and expected results from the original requirements. Reject examples that contradict the brief.\n'+testSource
@@ -653,7 +665,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     if(type==='Acceptance scenarios'){
      try{
       const added=checks.compile(draft,job.observations)
-      checks.validateFixtures(added,interfaces?.fixture)
+      checks.validateFixtures(added,interfaces?.fixture,interfaces?.fixtureBefore)
       const proposal=item?.milestone?checks.extend(frozen,added,item.explore):JSON.stringify(added)
       if(item?.milestone===2&&interfaces?.swipesAsArrows){
        if(!item.explore&&!added.some(c=>c.steps.some(step=>step[0]==='swipe')))
@@ -744,7 +756,18 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     const proposal=job.item?.grant?changeSet(job.item.title,job.item.description,[{path:'workspace/'+job.item.grant.file,base:job.item.moduleBase?.file,before:job.item.moduleBase?.source,after:job.draft}]):job.type==='Patch'?changeSet(job.item.title,job.item.description,[{path:'workspace/index.html',base:'workspace/index.html',before:repairBase,after:job.candidate}]):describe(job.entry,summary,job.item?.description||job.context||goal)
     const checksPassed=job.unit?.examples?.length
     const check=checksPassed?{passed:true,kind:'component',text:checksPassed+' public examples passed in the browser for '+job.unit.signature+'. Other inputs remain unverified.'}:null
-    const outcome=await vote(job.question,review,job.agent,false,null,proposal,check,job.type==='Stage plan'?pilotReview?.scope:undefined)
+    let scope,tests=[]
+    if(job.type==='Stage plan'&&pilotReview){
+     const checkpoint=pilotReview.parse(job.draft).checkpoint
+     scope=pilotReview.scope
+     tests=voting.testCards(interfaces.gates.pilot.filter(t=>t.name===checkpoint))
+    }else if(job.type==='Acceptance scenarios'){
+     tests=voting.testCards(checks.parse(job.draft))
+    }else if(job.unit){
+     tests=voting.examples(job.unit,true)
+     scope='Component contract: '+job.unit.signature+'\n'+job.unit.work
+    }
+    const outcome=await vote(job.question,review+planning.reviewWarning(job.confirmation),job.agent,false,null,proposal,check,scope,tests)
     if(job.item){
      const t=job.item
      t.status=outcome.accepted?'Approved':'Repair'
@@ -859,7 +882,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
  if(!restored)for(const [i,part] of tasks.entries()){
   const agent=actors.find(a=>a.id===part.owner)
   const question=shared?'Is the scope of '+part.title+' appropriate for this component? Other components are separate.':'Create task '+(i+1)+' for A'+agent.id+' · '+part.title+'?'
-  const result=saved?{accepted:true}:await vote(question,plan+'\nRelated responsibilities: '+tasks.map(t=>'A'+t.owner+' '+t.title).join(', ')+'\nComponent under review: '+JSON.stringify(part),actors.find(a=>a.id===task.creator)||agent,false,null,changeSet(part.work,plan))
+  const result=saved?{accepted:true}:await vote(question,plan+'\nRelated responsibilities: '+tasks.map(t=>'A'+t.owner+' '+t.title).join(', ')+'\nComponent under review: '+JSON.stringify(part),actors.find(a=>a.id===task.creator)||agent,false,null,changeSet(part.work,plan),null,undefined,voting.examples(part))
   if(!result.accepted){
    const [revised]=await reviewed([actors.find(a=>a.id===task.creator)||agent,'Task revision',
     'Revise this task description based on the feedback. Keep the same owner, title and prerequisites. Return only the actionable description.',
@@ -1107,6 +1130,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
  for(milestone=1;milestone<=stageCount;milestone++){
   const pilot=milestone<stageCount
   const stageData=staged?{milestone}:{}
+  await confirmAssignment(ticket,author,'Implementation')
   for(attempt=1;attempt<=3;attempt++){
   version++
   event('Dependencies','Waiting for the submitted build from A'+author.id,{agents:[author.id]})
@@ -1269,8 +1293,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const reviewMaterial=interfaces&&findings.length
    ?'Required browser checks on the exact submitted build. Any failed check prevents approval. Identify a failure by its case name.\n'+evidence
    :(session.auditGrid?plan:staged?goal+'\n'+html:spec+'\n'+html)+'\nApproved browser tests and results:\n'+evidence+'\nQA: '+review+'\nFindings: '+issues.join('; ')
-  const v=await vote(pilot?'Does version '+version+' meet the pilot criteria to begin the update?':'Does version '+version+' meet the acceptance criteria for handoff?',reviewMaterial,author,false,local,proposal,
-   {kind:'browser',passed:criteria.length>0&&criteria.every(x=>x.passed===true),text:evidence,version,digest})
+  const v=await vote(pilot?'Does version '+version+' meet the pilot criteria to begin the update?':'Does version '+version+' meet the acceptance criteria for handoff?',reviewMaterial+planning.reviewWarning(ticket),author,false,local,proposal,
+   {kind:'browser',passed:criteria.length>0&&criteria.every(x=>x.passed===true),text:evidence,version,digest},undefined,[...voting.testCards(checks.parse(suite),outcomes),...voting.testCards(gates,gates.length?benchmark:[]).map((t,i)=>({...t,id:'T'+(outcomes.length+i+1)}))])
   if(v.accepted&&!issues.length){
    if(versioned){
     checkGrant(pageGrant)

@@ -7,6 +7,7 @@ function privatePanel(call,events){
  const actors=[1,2,3].map(id=>({id,role:'Engineer'}))
  return deliberation.deliberate({actors,question:'Is the update correct?',maker:actors[1],goal:'Show all records',
   evidence:'A row is absent.',meaning:'Judge the change.',check:{passed:false,text:'One record missing.'},
+  tests:deliberation.testCards([{name:'Rows',steps:[['count','tr',3]]}],[{name:'Rows',passed:false}]),
   signal:new AbortController().signal,call,event(type,text,data){
    const e={type,text,id:events.length+1,...data};events.push(e);return e
   }})
@@ -15,18 +16,22 @@ test('One anonymous exchange, a sealed revote and a correction to the owner',asy
  const events=[],prompts=[],counts={initial:0,discussion:0,final:0}
  const v=await privatePanel(async(a,system,prompt,schema,signal,stage)=>{
   counts[stage]++
+  if(stage!=='discussion'){
+   const failed=schema.json_schema.schema.anyOf.find(s=>s.properties.kind.enum.includes('failure'))
+   assert.deepEqual(failed.properties.required.enum,['T1'])
+  }
   if(stage!=='initial')assert.equal(counts[stage==='discussion'?'initial':'discussion'],3)
   prompts.push(prompt)
   await new Promise(resolve=>setImmediate(resolve))
   const yes=stage==='initial'?a.id!==3:a.id===1
   const result={reason:yes?'A01 voted yes. A row is shown.':'One row is missing.',evidence:'E3'}
-  if(stage!=='discussion')Object.assign(result,{vote:yes?'YES':'NO',correction:yes?'':'Show every row.'})
+  if(stage!=='discussion')Object.assign(result,yes?{vote:'YES',kind:'approve',correction:''}:{vote:'NO',kind:'failure',required:'T1',observed:'FAIL',correction:'Show every row.'})
   return {model:'test',raw:JSON.stringify(result)}
  },events)
  assert.deepEqual(counts,{initial:3,discussion:3,final:3})
  assert.equal(events.filter(x=>x.type==='Discussion').length,1)
  assert.equal(events.filter(x=>x.type==='Assessment'&&x.yes===undefined).length,3)
- for(const prompt of prompts)assert.doesNotMatch(prompt,/A01|voted yes|2–1/i)
+ for(const prompt of prompts){assert.doesNotMatch(prompt,/A01|voted yes|2–1/i);assert.ok(prompt.includes('T1 FAIL Rows [["count","tr",3]]'))}
  for(const prompt of prompts.slice(-3)){assert.match(prompt,/A row is shown/);assert.match(prompt,/One row is missing/)}
  assert.equal(v.accepted,false)
  assert.equal(v.comparison.verdict,'improved')
@@ -34,6 +39,60 @@ test('One anonymous exchange, a sealed revote and a correction to the owner',asy
  assert.equal(v.comments.length,2)
  assert.ok(v.comments.every(c=>c.to===2&&c.text.includes('Show every row')))
  assert.equal(deliberation.summary(events).changed,1)
+})
+test('Three missed read-backs keep the same assignment runnable with a review warning',async()=>{
+ const plan=require('./Agora-Plan.cjs'),events=[],actor={id:2},item={id:5,title:'Sum',description:'Sum two numbers.',contract:{fn:'sum',examples:[[[1,2],3],[[2,2],4]]}}
+ const args={actor,item,type:'Contribution',event:(type,text,data)=>events.push({type,text,...data}),signal:new AbortController().signal,
+  call:async()=>({raw:JSON.stringify({plan:'Calculate the total.',answer:'wrong'})})}
+ const state=await plan.handshake(args)
+ assert.equal(state.status,'unconfirmed')
+ assert.equal(state.attempts,3)
+ assert.match(plan.reviewWarning(item),/Expected 3/)
+ await plan.handshake({...args,actor:{id:9}})
+ assert.equal(events.length,6)
+ assert.ok(events.every(e=>e.actor===2))
+ const item2={title:'Layout',description:'Deliver static layout.'}
+ let calls=0
+ const result=await plan.handshake({...args,item:item2,type:'Layout',call:async(a,s,prompt)=>{
+  if(calls++)assert.match(prompt,/Orchestrator correction/)
+  return {raw:JSON.stringify({plan:'I will build the layout.',answer:calls===1?'design advice':'static layout'})}
+ }})
+ assert.equal(result.status,'confirmed')
+ assert.equal(result.attempts,2)
+ assert.equal(plan.reviewWarning(item2),'')
+ const qa=await plan.handshake({...args,item:{title:'Smoke',description:'Test a move'},type:'Acceptance scenarios',fixtureBefore:['key'],call:async(a,s,prompt)=>{
+  assert.match(prompt,/fixture before key/)
+  return {raw:JSON.stringify({plan:'Set up a board first.',answer:'fixture'})}
+ }})
+ assert.equal(qa.attempts,1)
+ assert.equal(qa.status,'confirmed')
+})
+test('Reviewers cannot invent outcomes, conflate separate cases or block on optional improvements',()=>{
+ const cards={E1:'No touch code yet. On launch display two moons. Port must be 80.',E2:'Use keyboard input. Touch code. Port is 81.'}
+ const no={vote:'NO',kind:'conflict',evidence:'E1',reason:'Incompatible requirement.',correction:'Use the specified value.'}
+ const ballot=(data,tests=[])=>deliberation.classify(JSON.stringify({...no,...data}),cards,tests)
+ assert.equal(ballot({required:'Port must be 80',observed:'Port is 81'}).yes,false)
+ assert.equal(ballot({required:'No touch code yet',observed:'Touch code'}).yes,false)
+ for(const [required,observed] of [['No touch code yet','Use keyboard input'],['On launch display two moons','Full fixture'],['Port must be 80','Port is 88']]){
+  const b=ballot({required,observed})
+  assert.ok(b.nonblocking&&b.originalVote==='NO'&&b.yes)
+ }
+ for(const passed of [null,true,false]){
+  const tests=deliberation.testCards([{name:'Load',steps:[['count','tr',3]]}],passed===null?[]:[{name:'Load',passed}])
+  const match=ballot({kind:'failure',required:'T1',observed:'FAIL'},tests)
+  assert.equal(match.yes,passed!==false)
+  assert.ok(ballot({kind:'failure',required:'T2',observed:'FAIL'},tests).nonblocking)
+ }
+ for(const kind of ['suggest','clarify'])assert.ok(ballot({vote:'YES',kind,correction:''}).yes)
+ assert.throws(()=>deliberation.testCards([{name:'Load'}],[{name:'Other',passed:false}]))
+})
+test('Executable instructions survive long context without being reported as executed',()=>{
+ const test={name:'Key',steps:[['fixture','body','{"cells":[1,1]}'],['key','body','ArrowUp'],['text','#points','2']]}
+ const cards=deliberation.packet('scope','x'.repeat(5000),null,deliberation.testCards([test]))
+ assert.ok(cards.E4.includes(JSON.stringify(test.steps))&&cards.E4.includes('PLANNED'))
+ const unit={fn:'sum',examples:[[[1,2],3]]}
+ assert.equal(deliberation.examples(unit)[0].passed,null)
+ assert.deepEqual(deliberation.examples(unit,true)[0].steps,[['call','sum',[1,2]],['equals',3]])
 })
 test('Invalid reviews get a single format retry, remain auditable and never become approvals',async()=>{
  const events=[]
@@ -290,7 +349,7 @@ test('Versioned workflow promotes only accepted source, keeps candidate diffs an
  const path=require('node:path')
  const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
- for(const file of ['Changes','Local','Checks','Plan','Workspace','Storage','BrowserReview']){
+ for(const file of ['Changes','Local','Checks','Plan','Workspace','Storage','BrowserReview','Voting']){
   const name='Agora-'+file+'.cjs'
   fs.copyFileSync(path.join(__dirname,name),path.join(root,name))
  }
@@ -335,6 +394,12 @@ test('Data-only interface contracts separate layout, behavior and integration wi
  const spec=require('./Orbit-benchmark/interfaces.json')
  const actors=Array.from({length:5},(_,i)=>({id:i+2}))
  const contractData=plan.interfaces(spec,actors)
+ const {validateFixtures}=require('./Agora-Checks.cjs')
+ const random=[{name:'Keyboard merge horizontal',steps:[['key','body','ArrowRight'],['text','#points','4']]}]
+ assert.throws(()=>validateFixtures(random,contractData.fixture,contractData.fixtureBefore),/deterministic fixture before key/)
+ assert.doesNotThrow(()=>validateFixtures(random,contractData.fixture))
+ assert.throws(()=>plan.interfaces({...spec,fixtureBefore:['unknown']},actors),/fixtureBefore/)
+ assert.throws(()=>plan.interfaces({...spec,gates:{pilot:random}},actors),/deterministic fixture/)
  const fn=contractData.tasks[0]
  const wrap=code=>'function '+fn.signature+' {'+code+'}'
  assert.match(plan.functionReply(fn,wrap('let x=key[0], a=[]; a[0]=x; return a')),/^function /)

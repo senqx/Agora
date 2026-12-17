@@ -21,7 +21,7 @@ function transition(r,e){
    }
    for(const id of e.waiting||[])set(id,'Waiting for input','Operator response',['user'])
    break
-  case 'Preparing':case 'Planning':case 'Investigating':case 'Working':case 'Repair':
+  case 'Read-back':case 'Preparing':case 'Planning':case 'Investigating':case 'Working':case 'Repair':
    if(['Working','Repair'].includes(e.type))wait([e.actor],'Implementation')
    set(e.actor,'Working',e.stage||e.text);break
   case 'Testing':wait([e.actor],'Browser checks');set(e.actor,'Working',e.text);break
@@ -85,7 +85,7 @@ function voteScore(events,id){
  for(const e of events){
   if(typeof e.yes!=='boolean'||!e.ballots?.length)continue
   const vote=e.ballots.find(b=>b.actor===id)
-  if(typeof vote?.yes!=='boolean')continue
+  if(typeof vote?.yes!=='boolean'||vote.nonblocking)continue
   if(e.yes){accepted++;if(vote.yes)yes++}
   else{rejected++;if(!vote.yes)no++}
  }

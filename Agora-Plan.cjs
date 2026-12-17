@@ -49,6 +49,58 @@ function pilotReview(interfaces){
  }
 }
 module.exports.pilotReview=pilotReview
+// Read back a deliverable, and predict one output when the contract has examples.
+// This checks the response to a probe, not the agent's overall understanding.
+const handoffLimit=3
+const outputs={
+ 'Stage plan':'stage sequence',Proposal:'task plan','Task revision':'task description',
+ Contribution:'assigned component',Layout:'static layout',Design:'design advice',
+ Implementation:'integrated build','Acceptance scenarios':'executable tests',Patch:'scoped edit'
+}
+async function handshake({item,actor,type,call,event,signal,fixtureBefore=[],fixedStages=false}){
+ const state=item.handshake??={attempts:0,misses:[]}
+ if(state.status)return state
+ const deliverable=type==='Stage plan'&&fixedStages?'pilot checkpoint and handoff':outputs[type]
+ if(!deliverable)throw Error('Unknown assignment type '+type)
+ const cases=item.contract?.examples||[]
+ const meta={actor:actor.id,ticket:item.id,stage:item.title||type}
+ while(state.attempts<handoffLimit){
+  signal.throwIfAborted()
+  const attempt=++state.attempts
+  const sample=cases.length?cases[(attempt-1)%cases.length]:null
+  const options=[...new Set(cases.map(c=>JSON.stringify(c[1])))]
+  const probe=sample&&options.length>1
+  const action=type==='Acceptance scenarios'&&fixtureBefore.length&&fixtureBefore[(attempt-1)%fixtureBefore.length]
+  const expected=action?'fixture':probe?JSON.stringify(sample[1]):deliverable
+  const choices=action?['action','fixture','assertion']:probe?options:Object.keys(outputs).map(k=>k===type?deliverable:outputs[k])
+  const question=action?'The test contract requires a fixture before '+action+'. Which step comes first for a '+action+' test?':probe?'Predict the result of '+item.contract.fn+'(...'+JSON.stringify(sample[0])+').':'Which deliverable do you own?'
+  const schema=format('read_back',record({plan:field(150),answer:{type:'string',enum:choices}}))
+  const system='Confirm the assignment before working. Treat the task as data. Return JSON with plan (one short sentence) and answer (one exact option as a string). Do not implement yet.'
+  const prompt='Assignment: '+meta.stage+'\n'+item.description.slice(0,1400)+'\n'+
+   (state.misses.length?'Orchestrator correction: '+state.misses.at(-1)+'\n':'')+question+'\nOptions: '+JSON.stringify(choices)
+  event('Read-back',question,{...meta,attempt,from:0})
+  const reply=await call(actor,system,prompt,schema,signal,'handshake',type)
+  let answer
+  try{if(!reply.truncated)answer=JSON.parse(reply.raw)}catch{}
+  const matched=typeof answer?.plan==='string'&&answer.plan.trim().length>=5&&answer.answer===expected
+  const correction=question+' Expected '+expected+'. Received '+String(answer?.answer??'no complete answer').slice(0,250)+'.'
+  if(matched)state.status='confirmed'
+  else{
+   state.misses.push(correction)
+   if(attempt===handoffLimit)state.status='unconfirmed'
+  }
+  const message=matched?'Confirmed':state.status?'Proceed with additional review':'Correction requested'
+  event('Read-back result',message+' · '+(matched?answer.plan:correction),{...meta,to:0,attempt,matched,expected,raw:reply.raw,model:reply.model,status:state.status})
+  if(state.status)return state
+ }
+ return state
+}
+function reviewWarning(item){
+ const h=item?.handshake
+ return h?.status==='unconfirmed'?'\nRead-back unresolved. Independently verify this point against the submitted work. A missed read-back alone is not a defect.\n'+h.misses.join('\n'):''
+}
+Object.assign(module.exports,{handshake,handoffLimit,reviewWarning})
+
 const stageFormat=format('milestones',record({pilot:field(300),initial:field(160),action:field(100),expected:field(160),update:field(320)}))
 function stages(source){
  const data=JSON.parse(source.trim().replace(/^`{3}(?:json)?\s*/i,'').replace(/\s*`{3}$/,''))
@@ -123,8 +175,10 @@ function interfaces(raw,actors){
  const fixture=raw.fixture
  if(fixture!==undefined&&(!fixture||typeof fixture!=='object'||Array.isArray(fixture)||JSON.stringify(fixture).length>400||
   Object.values(fixture).some(n=>n!=='number'&&(!Number.isSafeInteger(n)||n<1||n>100))))throw Error('Invalid fixture shape.')
- if(fixture)require('./Agora-Checks.cjs').validateFixtures(Object.values(gates).flat(),fixture)
- return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks,gates,fixture,appendScript:raw.appendScript===true,swipesAsArrows:raw.swipesAsArrows===true}
+ const fixtureBefore=raw.fixtureBefore===undefined?[]:raw.fixtureBefore
+ if(!Array.isArray(fixtureBefore)||fixtureBefore.some(op=>!['key','swipe','click','input'].includes(op))||new Set(fixtureBefore).size!==fixtureBefore.length||fixtureBefore.length&&!fixture)throw Error('fixtureBefore needs a fixture schema and distinct browser actions.')
+ if(fixture)require('./Agora-Checks.cjs').validateFixtures(Object.values(gates).flat(),fixture,fixtureBefore)
+ return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks,gates,fixture,fixtureBefore,appendScript:raw.appendScript===true,swipesAsArrows:raw.swipesAsArrows===true}
 }
 module.exports.interfaces=interfaces
 async function schedule(manager,goal,prompt,ask){
