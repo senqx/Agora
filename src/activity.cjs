@@ -133,7 +133,13 @@ function inputQueue(signal, emit, r) {
       parts.length > 1 && parts[0] ? Array.from(new Set(parts.slice(1).filter(x => x && !/^other$/i.test(x)))) : []
     const direction = details?.kind === 'direction'
     const context = direction
-      ? { kind: 'direction', owner: details.owner, stage: details.stage, ticket: details.ticket }
+      ? {
+          kind: 'direction',
+          owner: details.owner,
+          stage: details.stage,
+          ticket: details.ticket,
+          testKey: details.testKey
+        }
       : {}
     const question = {
       actor,

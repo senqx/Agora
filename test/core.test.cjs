@@ -167,6 +167,33 @@ test('Reviewers cannot invent outcomes, conflate separate cases or block on opti
   for (const kind of ['suggest', 'clarify']) assert.ok(ballot({ vote: 'YES', kind, correction: '' }).yes)
   assert.throws(() => deliberation.testCards([{ name: 'Load' }], [{ name: 'Other', passed: false }]))
 })
+test('Blocking objections use visible proposal material and added lines only', () => {
+  const proposal = workflow.changeSet('Configure the service', 'Port is 82.', [
+    { path: 'config', base: 'config', before: 'Port is 83.', after: 'Port is 81.' }
+  ])
+  const material = 'Port is 84.\n' + 'a'.repeat(2000) + '\nPort is 85.\n' + 'b'.repeat(2000)
+  const evidence = [proposal.summary, proposal.context, material, proposal.files[0].diff].join('\n')
+  const submission = deliberation.submittedClauses(proposal, material, evidence)
+  const cards = deliberation.packet('Port must be 80.', evidence, null, [])
+  const objection = port =>
+    deliberation.classify(
+      JSON.stringify({
+        vote: 'NO',
+        kind: 'conflict',
+        reason: 'Wrong port',
+        correction: 'Use port 80',
+        evidence: 'E2',
+        required: 'Port must be 80',
+        observed: 'Port is ' + port
+      }),
+      cards,
+      [],
+      false,
+      submission
+    )
+  for (const port of [81, 84]) assert.equal(objection(port).yes, false)
+  for (const port of [82, 83, 85]) assert.ok(objection(port).nonblocking)
+})
 test('Executable instructions survive long context without being reported as executed', () => {
   const test = {
     name: 'Key',
@@ -567,10 +594,16 @@ async function contract(mode, project, operator) {
       const broken = h.includes('Protocol 1')
       return JSON.parse(s).map(t =>
         options?.negativeControl
-          ? { name: t.name, passed: false, error: 'Step ' + t.steps.length + ' · assertion rejected control' }
+          ? {
+              name: t.name,
+              passed: false,
+              assertionStep: t.steps.length,
+              error: 'Step ' + t.steps.length + ' · assertion rejected control'
+            }
           : {
               name: t.name,
               passed: !!inspect || !broken,
+              assertionStep: inspect || !broken ? undefined : t.steps.length,
               error: inspect || !broken ? undefined : 'Step ' + t.steps.length + ' · body expected 1 got 0'
             }
       )
@@ -579,6 +612,7 @@ async function contract(mode, project, operator) {
       return JSON.parse(s).map(t => ({
         name: t.name,
         passed: !options.negativeControl,
+        assertionStep: options.negativeControl ? t.steps.length : undefined,
         error: options.negativeControl ? 'Step ' + t.steps.length + ' · assertion rejected control' : undefined
       }))
     if (mode === 'alternatives')
@@ -1482,6 +1516,12 @@ test('A tester can maintain a failing test and the operator decides whether the 
   assert.match(invalid[0].text, /submit that case again unchanged/)
   const proof = kept.events.findLast(e => e.type === 'Test verification').proof
   assert.ok(proof.eligible && proof.cases[0].productFailure && proof.cases[0].basis === 'operator')
+  const checks = require('../src/checks.cjs')
+  const approved = kept.events.findLast(e => e.type === 'Test verification')
+  const steps = checks.parse(approved.source)[0].steps
+  const key = checks.caseKey(proof.digest, steps)
+  assert.equal(asked[0].details.testKey, key)
+  assert.equal(kept.events.find(e => e.type === 'Direction applied').testKey, key)
   assert.equal(kept.events.filter(e => e.type === 'Tests approved').length, 1)
   const runs = kept.events.filter(e => e.type === 'Test results')
   assert.ok(runs.length >= 2 && runs[0].results.some(x => !x.passed) && runs.at(-1).results.every(x => x.passed))

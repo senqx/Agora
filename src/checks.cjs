@@ -6,6 +6,9 @@ const { randomUUID, createHash } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const execute = require('node:util').promisify(execFile)
 const hash = s => createHash('sha256').update(s).digest('hex')
+// Labels can repeat or change. A confirmation applies to one build and one sequence of steps.
+const caseKey = (digest, steps) => hash(JSON.stringify([digest, steps]))
+const keepTest = 'Keep the test. The build must change to pass it.'
 // Injected into each test frame as source text. See src/browser/harness.cjs.
 const harness = require('./browser/harness.cjs')
 const instruction =
@@ -344,7 +347,7 @@ async function executeSuite(exe, suite, html, signal, inspect, invert = []) {
       csp +
       '<pre id="results"></pre><script>const keys=' +
       JSON.stringify(keys) +
-      ',results=[];onmessage=({source,data:d})=>{if(!d||!Number.isInteger(d.index)||source!==frames[d.index]||keys[d.index]!==d.key||results[d.index])return;results[d.index]={passed:d.passed===true,error:d.error,observations:d.observations};document.getElementById("results").textContent=encodeURIComponent(JSON.stringify(results))}</script>' +
+      ',results=[];onmessage=({source,data:d})=>{if(!d||!Number.isInteger(d.index)||source!==frames[d.index]||keys[d.index]!==d.key||results[d.index])return;results[d.index]={passed:d.passed===true,assertionStep:d.assertionStep,error:d.error,observations:d.observations};document.getElementById("results").textContent=encodeURIComponent(JSON.stringify(results))}</script>' +
       frames.join('')
     const file = path.join(dir, 'runner.html')
     fs.writeFileSync(file, doc)
@@ -484,7 +487,7 @@ function controlFor(test) {
 }
 // upheld lists cases the operator confirmed after the tester maintained a
 // failing expectation. Like a contract, it is evidence independent of the build.
-async function verifyTests({ suite, source, run, signal, contracts = [], reference, upheld = [] }) {
+async function verifyTests({ suite, source, run, signal, contracts = [], reference, upheld = new Set() }) {
   const cases = consistent(parse(suite))
   consistent([...contracts, ...cases])
   const digest = hash(source),
@@ -515,7 +518,7 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
     const samples = attempts.map(batch => batch[i]),
       passed = samples.filter(x => x.passed).length
     const exact = contracts.some(c => JSON.stringify(c.steps) === JSON.stringify(t.steps))
-    const held = !exact && !prior && upheld.some(c => JSON.stringify(c.steps) === JSON.stringify(t.steps))
+    const held = !exact && !prior && upheld.has(caseKey(digest, t.steps))
     const row = {
       name: t.name,
       passes: passed,
@@ -536,7 +539,11 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
       continue
     }
     if (!passed) {
-      if (!exact && !prior && !held) {
+      // A setup error can occur at the last step without ever evaluating its assertion.
+      const mismatch = samples.every(x => x.assertionStep === t.steps.length)
+      if (held && !mismatch) {
+        report.issues.push(t.name + ' did not reproduce the confirmed assertion. Check the test setup.')
+      } else if (!exact && !prior && !held) {
         report.issues.push(
           t.name +
             ' consistently failed without an independent reference. Check the setup and justify the expected result from the contract. Do not copy the observed result. ' +
@@ -544,8 +551,7 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
         )
         // The assertion ran and observed one reproducible, different value. The
         // build may be wrong. Only independent evidence can settle which side is.
-        if (new Set(row.failures).size === 1 && row.failures[0].startsWith('Step ' + t.steps.length + ' · '))
-          row.disputed = true
+        if (new Set(row.failures).size === 1 && mismatch) row.disputed = true
       } else if (new Set(row.failures).size !== 1)
         report.issues.push(t.name + ' produced different failures on identical runs. Isolate one reproducible failure.')
       else row.productFailure = true
@@ -561,7 +567,7 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
     )
     for (const [i, { row, kind, test }] of controls.entries()) {
       const r = results[i]
-      const detected = !r.passed && r.error?.startsWith('Step ' + test.steps.length + ' · ')
+      const detected = !r.passed && r.assertionStep === test.steps.length
       row.control = { kind, detected: !!detected, detail: r.error }
       if (!detected)
         report.issues.push(
@@ -578,6 +584,8 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
   return report
 }
 module.exports = {
+  caseKey,
+  keepTest,
   verifyTests,
   validateFixtures,
   keyboardReference,

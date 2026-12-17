@@ -72,6 +72,7 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
         'load',
         async () => {
           let at = 0,
+            assertionStep,
             baseline,
             trace = '',
             traced = 0
@@ -152,8 +153,10 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
               if (op === 'remember' || op === 'unchanged') {
                 const current = v === 'count' ? count(nodes) : content(el)
                 if (op === 'remember') baseline = current
-                else if (invertLast && at === total ? baseline === current : baseline !== current)
+                else if (invertLast && at === total ? baseline === current : baseline !== current) {
+                  assertionStep = at
                   throw Fail(selector + ' baseline ' + baseline + ' observed ' + current)
+                }
                 continue
               }
               if (op === 'fixture') {
@@ -201,8 +204,10 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
               }
               const got = valueOf(op, nodes, v)
               const expected = op === 'attr' ? w : v
-              if (got !== expected)
+              if (got !== expected) {
+                assertionStep = at
                 throw Fail(selector + ' expected ' + encode(expected) + ' got ' + short(encode(got), 130))
+              }
             }
             send({ index, key, passed: true }, '*')
           } catch (e) {
@@ -211,6 +216,7 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
                 index,
                 key,
                 passed: false,
+                assertionStep,
                 error:
                   (at ? 'Step ' + at : 'Startup') +
                   ' · ' +

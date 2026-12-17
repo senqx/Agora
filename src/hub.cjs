@@ -956,7 +956,7 @@ function createHub({ host, instance, pages }) {
     // the state of a later session.
     let ended = false
     const emit = (type, text, data = {}) => {
-      if (ended) return { id: 0, session: session.id, type, text, ...data }
+      if (ended) return { ...data, id: 0, session: session.id, type, text, draftOnly: true }
       const e = { id: r.events.length + 1, session: session.id, time: new Date().toISOString(), type, text, ...data }
       if (data.actor != null)
         e.model =
@@ -1040,6 +1040,7 @@ function createHub({ host, instance, pages }) {
       originIndex > 0 && transcript[originIndex - 1].role === 'user' ? transcript[originIndex - 1].text : ''
     const output = name => pathLib.join(storage.dir('projects', String(p.id), 'artifacts', String(session.id)), name)
     const write = (name, body) => {
+      controller.signal.throwIfAborted()
       fs.mkdirSync(pathLib.dirname(output(name)), { recursive: true })
       fs.writeFileSync(output(name), body, { flag: 'wx' })
     }

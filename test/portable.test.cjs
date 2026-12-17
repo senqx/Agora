@@ -8,6 +8,33 @@ const { spawn, execFile } = require('node:child_process'),
   run = require('node:util').promisify(execFile)
 const { repo, installation } = require('./helpers.cjs')
 const wait = ms => new Promise(r => setTimeout(r, ms))
+// Browser launches can take longer than the old 30-second poll loop on a cold runner.
+async function waitForJournal(read, untilInput = false, signal = AbortSignal.timeout(90000)) {
+  let journal
+  while (!signal.aborted) {
+    journal = await read(signal)
+    if (!journal.running || (untilInput && journal.questions?.length)) return journal
+    await wait(150)
+  }
+  assert.fail('Timed out waiting for project. Last event was ' + (journal?.events.at(-1)?.type || 'unavailable'))
+}
+test('Journal polling waits through browser work and reports the last stage on timeout', async () => {
+  const testing = { running: true, events: [{ type: 'Testing' }] }
+  const states = [testing, { running: false, status: 'Blocked' }]
+  assert.equal((await waitForJournal(() => states.shift())).status, 'Blocked')
+  const stop = new AbortController()
+  await assert.rejects(
+    waitForJournal(
+      () => {
+        stop.abort()
+        return testing
+      },
+      false,
+      stop.signal
+    ),
+    /Last event was Testing/
+  )
+})
 function fixtureEnv(port) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^AGORA_/i.test(k)))
   env.AGORA_PORT = String(port)
@@ -96,7 +123,7 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 
   assert.deepEqual(await teams(), [])
   assert.deepEqual(await (await fetch(url + '/projects')).json(), [])
 })
-test('Fresh portable instance with two fixture models, all ballots and comparison', { timeout: 240000 }, async t => {
+test('Fresh portable instance with two fixture models, all ballots and comparison', { timeout: 360000 }, async t => {
   // The run ends with real browser checks. Without a browser the project blocks by design.
   if (!require('../src/checks.cjs').browser()) return t.skip('Install a supported browser')
   const root = fs.mkdtempSync(path.join(repo, 'agora-test-'))
@@ -309,12 +336,12 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const approve = { op: 'apply', id: second.rows.at(-1).proposal.id }
   assert.equal((await chat(approve)).status, 200)
   assert.equal((await chat(approve)).status, 400)
-  let journal
-  for (let i = 0; i < 300; i++) {
-    journal = await (await fetch(url + '/journal/1')).json()
-    if (!journal.running) break
-    await wait(100)
+  const readProject = id => async signal => {
+    const response = await fetch(url + '/journal/' + id, { signal })
+    assert.equal(response.status, 200)
+    return response.json()
   }
+  let journal = await waitForJournal(readProject(1))
   assert.equal(
     journal.events.at(-1).type,
     'Ready for inspection',
@@ -376,11 +403,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.equal(projects.length, 2)
   assert.equal(projects[1].team, 1)
   assert.match(projects[1].brief, /clock website/)
-  for (let i = 0; i < 300; i++) {
-    journal = await (await fetch(url + '/journal/2')).json()
-    if (!journal.running) break
-    await wait(100)
-  }
+  journal = await waitForJournal(readProject(2))
   assert.equal(journal.events.filter(e => e.type === 'Ballot').length, 105)
   assert.equal(journal.events.filter(e => e.type === 'Plan feedback').length, 42)
   assert.equal(journal.events.filter(e => e.type === 'Consultation').length, 2)
@@ -501,9 +524,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   )
   needInput = true
   await cli('run', String(project.id))
-  const readLive = async () => await (await fetch(url + '/journal/' + project.id)).json()
-  for (let i = 0; i < 80 && !(await readLive()).questions?.length; i++) await wait(50)
-  const waiting = await readLive()
+  const readLive = readProject(project.id)
+  const waiting = await waitForJournal(readLive, true)
   assert.equal(waiting.status, 'Waiting for input')
   assert.equal(waiting.states[4].status, 'Waiting for input')
   assert.deepEqual(waiting.states[1].waitingFor, [4])
@@ -525,7 +547,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   await wait(250)
   assert.equal((await readLive()).events.length, held.events.length)
   assert.equal((await control('resume')).status, 200)
-  for (let i = 0; i < 300 && (await readLive()).running; i++) await wait(100)
+  await waitForJournal(readLive)
   const linked = await fetch(url + '/?team=0&project=' + project.id)
   assert.equal(linked.status, 200)
   assert.match(await linked.text(), /Agent profiles/)
@@ -573,13 +595,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const stalled = JSON.parse(await cli('project-new', '0', 'Direction', 'Output must be 1.', 'Use a single panel'))
   const projectId = String(stalled.id)
   await cli('run', projectId)
-  const journalFor = async () => await (await fetch(url + '/journal/' + projectId)).json()
-  for (let i = 0; i < 300; i++) {
-    const log = await journalFor()
-    if (!log.running || log.questions?.length) break
-    await wait(100)
-  }
-  const pending = await journalFor()
+  const journalFor = readProject(projectId)
+  const pending = await waitForJournal(journalFor, true)
   assert.equal(
     pending.status,
     'Waiting for input',
@@ -602,8 +619,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
     })
   assert.equal((await reply()).status, 200)
   assert.equal((await reply()).status, 400)
-  for (let i = 0; i < 300 && (await journalFor()).running; i++) await wait(100)
-  const completed = await journalFor()
+  const completed = await waitForJournal(journalFor)
   assert.equal(completed.status, 'Ready for inspection', completed.events.at(-1).text)
   assert.equal(completed.sessions.length, 1)
   assert.equal(

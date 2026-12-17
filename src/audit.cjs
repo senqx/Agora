@@ -50,8 +50,9 @@ function audit(id) {
                   e.session === entry.session &&
                   e.id < entry.id &&
                   e.type === 'Direction applied' &&
-                  e.stage === 'Test · ' + t.name &&
-                  e.text.startsWith('Keep the test.')
+                  e.ticket === entry.ticket &&
+                  e.testKey === checks.caseKey(p.digest, cases[i].steps) &&
+                  e.text === checks.keepTest
               ),
               'Missing operator decision for ' + t.name
             )
@@ -91,6 +92,9 @@ function audit(id) {
         item?.answer &&
           item.question.session === e.session &&
           item.question.owner === e.to &&
+          item.question.stage === e.stage &&
+          item.question.ticket === e.ticket &&
+          item.question.testKey === e.testKey &&
           item.answer === e.text &&
           e.actor === 0,
         'Direction differs from operator reply'

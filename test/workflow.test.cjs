@@ -4,6 +4,121 @@ const fs = require('node:fs'),
   path = require('node:path')
 const { repo, installation } = require('./helpers.cjs')
 const browser = require('../src/browser-review.cjs')
+test('A locked team retains live controls and a failed session cannot write late events', async t => {
+  const { root, load } = installation(t)
+  fs.cpSync(path.join(repo, 'src'), path.join(root, 'src'), { recursive: true })
+  const hub = load('hub').createHub({ host: '127.0.0.1' })
+  let admitted = true
+  const people = [1, 2, 3].map(id => ({ id, role: 'Engineer', brief: 'Review the work' }))
+  hub.teams.push({ id: 0, name: 'Alpha', status: 'live' })
+  hub.engines.set(0, {
+    people: () => people,
+    channels: () => load('simulator').newMesh(),
+    admitted: () => admitted,
+    roleNames: () => ['Engineer'],
+    policyRevision: () => 1,
+    setVoting() {}
+  })
+  hub.projectCommand({
+    action: 'create',
+    team: 0,
+    name: 'Example',
+    brief: 'Show the counter on a page',
+    criteria: 'Start at zero'
+  })
+  // Replace the worker only in the disposable installation. The hub and journal are real.
+  load('develop')
+  let worker
+  t.mock.method(require.cache[path.join(root, 'src', 'develop.cjs')], 'exports', session => {
+    const pending = Promise.withResolvers()
+    worker = { ...session, ...pending }
+    return pending.promise
+  })
+  const control = (op, details = {}) => hub.projectRuntime({ project: 1, op, model: 'fixture', session: 1, ...details })
+  control('start')
+  admitted = false
+  assert.equal(control('pause').paused, true)
+  const answer = worker.askUser(1, 'Which color?')
+  control('input', { request: hub.journal(1).questions[0].id, text: 'Blue' })
+  assert.equal(await answer, 'Blue')
+  assert.equal(control('resume').paused, false)
+  control('stop')
+  assert.ok(worker.signal.aborted)
+  worker.reject(worker.signal.reason)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.throws(() => control('start'), /admission/)
+  admitted = true
+  control('start')
+  worker.reject(Error('One model failed'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(worker.signal.aborted)
+  const ended = hub.journal(1)
+  assert.equal(ended.status, 'Stopped')
+  worker.emit('Working', 'A late response')
+  const files = worker.workspace.list()
+  worker.workspace.publish(worker.emit('Source accepted', 'Late build', { version: 2 }))
+  assert.deepEqual(worker.workspace.list(), files)
+  assert.throws(() => worker.write('late.html', 'Late artifact'), { name: 'AbortError' })
+  assert.deepEqual(hub.journal(1), ended)
+})
+
+test('The audit rejects a different test with the same label as a confirmed failure', t => {
+  const { root, load } = installation(t)
+  fs.cpSync(path.join(repo, 'src'), path.join(root, 'src'), { recursive: true })
+  const storage = load('storage'),
+    checks = load('checks'),
+    { audit } = load('audit')
+  const steps = [['text', 'output', '1']]
+  const source = JSON.stringify([{ name: 'Result', steps }])
+  const digest = checks.hash('fixture')
+  const proof = {
+    eligible: true,
+    digest,
+    suiteHash: checks.hash(source),
+    issues: [],
+    repetitions: 3,
+    cases: [
+      {
+        name: 'Result',
+        passes: 0,
+        failures: ['Mismatch', 'Mismatch', 'Mismatch'],
+        productFailure: true,
+        basis: 'operator'
+      }
+    ]
+  }
+  const event = { session: 1, time: new Date().toISOString(), ticket: 2 }
+  const question = {
+    actor: 0,
+    kind: 'direction',
+    stage: 'Test · Result',
+    owner: 1,
+    request: 2,
+    testKey: checks.caseKey(digest, steps)
+  }
+  const events = [
+    { type: 'Submitted', version: 1, digest },
+    { ...question, type: 'Waiting for input', text: 'Keep this check?' },
+    { ...question, type: 'Input received', text: checks.keepTest },
+    { ...question, type: 'Direction applied', to: 1, text: checks.keepTest },
+    { type: 'Test verification', version: 1, source, proof }
+  ].map((row, i) => ({ ...event, ...row, id: i + 1 }))
+  const file = storage.artifact(1, 1, 1)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'fixture')
+  const replay = () => {
+    fs.writeFileSync(
+      storage.journal(1),
+      JSON.stringify({ actors: [{ id: 1 }], project: 1, sessions: [{ id: 1, start: event.time }], events })
+    )
+    return audit(1)
+  }
+  assert.doesNotThrow(replay)
+  steps[0][2] = '2'
+  events.at(-1).source = JSON.stringify([{ name: 'Result', steps }])
+  proof.suiteHash = checks.hash(events.at(-1).source)
+  assert.throws(replay, /Missing operator decision/)
+})
 test('Orchestrator chat sends a pending direction to its project and request without a second approval', async t => {
   const checks = require('../src/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
@@ -103,6 +218,7 @@ test('Test verification separates repeatability, product failures and bad contro
         {
           name: 'Result',
           passed,
+          assertionStep: passed ? undefined : JSON.parse(s)[0].steps.length,
           error: passed ? undefined : 'Step ' + JSON.parse(s)[0].steps.length + ' · unexpected value'
         }
       ]
@@ -119,10 +235,11 @@ test('Test verification separates repeatability, product failures and bad contro
   const known = await attempt([0, 0, 0], [sample])
   assert.ok(known.eligible && known.cases[0].productFailure)
   // An unreferenced failure at the final assertion is a dispute, not a verdict.
-  const failing = async () => [{ name: 'Result', passed: false, error: 'Step 2 · unexpected value' }]
+  const failing = async () => [{ name: 'Result', passed: false, assertionStep: 2, error: 'Step 2 · unexpected value' }]
   const dispute = await attempt([0, 0, 0])
   assert.ok(!dispute.eligible && dispute.cases[0].disputed && !dispute.cases[0].productFailure)
-  const upheld = await checks.verifyTests({ suite, source: 'candidate', upheld: [sample], run: failing })
+  const confirmed = new Set([checks.caseKey(checks.hash('candidate'), sample.steps)])
+  const upheld = await checks.verifyTests({ suite, source: 'candidate', upheld: confirmed, run: failing })
   assert.ok(upheld.eligible && upheld.cases[0].productFailure && upheld.cases[0].basis === 'operator')
   const setup = await checks.verifyTests({
     suite,
@@ -130,6 +247,13 @@ test('Test verification separates repeatability, product failures and bad contro
     run: async () => [{ name: 'Result', passed: false, error: 'Step 1 · Missing #go' }]
   })
   assert.ok(!setup.eligible && !setup.cases[0].disputed)
+  const missing = async () => [{ name: 'Result', passed: false, error: 'Step 2 · Missing #state' }]
+  const unobserved = await checks.verifyTests({ suite, source: 'candidate', run: missing })
+  assert.ok(!unobserved.eligible && !unobserved.cases[0].disputed)
+  const changed = await checks.verifyTests({ suite, source: 'candidate', upheld: confirmed, run: missing })
+  assert.ok(!changed.eligible && !changed.cases[0].productFailure)
+  const otherBuild = await checks.verifyTests({ suite, source: 'new build', upheld: confirmed, run: failing })
+  assert.ok(!otherBuild.eligible && otherBuild.cases[0].disputed)
   const unrelated = {
     name: 'Result',
     steps: [
@@ -137,7 +261,12 @@ test('Test verification separates repeatability, product failures and bad contro
       ['text', '#state', 'other']
     ]
   }
-  const other = await checks.verifyTests({ suite, source: 'candidate', upheld: [unrelated], run: failing })
+  const other = await checks.verifyTests({
+    suite,
+    source: 'candidate',
+    upheld: new Set([checks.caseKey(checks.hash('candidate'), unrelated.steps)]),
+    run: failing
+  })
   assert.ok(!other.eligible)
   const mapped = await attempt([0, 0, 0], [], { source: 'known', cases: [sample] })
   assert.ok(mapped.eligible && mapped.cases[0].productFailure)
@@ -196,6 +325,17 @@ test('A browser test must detect missing behavior before its approval vote', asy
   )
   assert.equal(proof.issues.length, 1)
   assert.match(proof.issues[0], /Weak still passed/)
+  const rows = await checks.run(
+    JSON.stringify([
+      { name: 'Missing', steps: [['text', 'aside', '0']] },
+      { name: 'Wrong value', steps: [['text', 'output', '1']] }
+    ]),
+    source
+  )
+  assert.deepEqual(
+    rows.map(r => r.assertionStep),
+    [undefined, 1]
+  )
 })
 test('tester output is data and invalid executable cases fail closed', () => {
   const unit = { name: 'Boundary', clicks: ['#start'], assertion: 'text', selector: '#state', expected: 'ready' }

@@ -16,12 +16,14 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run format:check
 
@@ -33,14 +35,18 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      # Agora runs Chrome with its sandbox on. Ubuntu runners block the unprivileged
-      # user namespaces that sandbox needs unless this restriction is lifted.
+          package-manager-cache: false
+      # Use the installed Chrome with its normal sandbox and host policy.
       - if: runner.os == 'Linux'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        run: echo "AGORA_BROWSER=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - run: node agora.cjs doctor
+      - run: git --version
+      - run: node -e "if (!require('./src/checks.cjs').browser()) throw Error('Browser unavailable on CI runner')"
       # No install step: the runtime and the suite use built-in Node modules only.
       - run: node --run test

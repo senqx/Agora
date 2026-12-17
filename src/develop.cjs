@@ -1052,13 +1052,7 @@ async function develop({
     scope = goal,
     tests = []
   ) {
-    // Reviewers are told to quote the opposing clause from E2. Accept a quote
-    // from any part of the submitted item they were shown: the summary, the
-    // material under review and the revision diffs. The scope line restates the
-    // requirement, so it cannot serve as the observed side.
-    const submission = proposal
-      ? [proposal.summary, evidence, ...proposal.files.filter(f => f.base).map(f => f.diff.slice(0, 1500))].join('\n')
-      : evidence
+    const material = evidence
     if (proposal) {
       const status = proposal.files
         .map(f => f.status + ' ' + f.path + (f.base ? ' from ' + f.base : '') + ' +' + f.added + ' -' + f.removed)
@@ -1092,7 +1086,7 @@ async function develop({
         meaning,
         check,
         tests,
-        submission,
+        submission: voting.submittedClauses(proposal, material, evidence),
         local,
         event,
         signal,
@@ -1256,7 +1250,7 @@ async function develop({
     err.code = 'REVIEW_BLOCKED'
     throw err
   }
-  async function requestDirection(stage, reason, owner, item, choices) {
+  async function requestDirection(stage, reason, owner, item, choices, testKey) {
     if (!askUser) blocked(reason)
     signal.throwIfAborted()
     const before = item?.status
@@ -1272,6 +1266,7 @@ async function develop({
       stage,
       owner: owner.id,
       ticket: item?.id,
+      testKey,
       options: choices
     })
     signal.throwIfAborted()
@@ -1279,9 +1274,16 @@ async function develop({
     if (item) item.status = before
     directions.push(stage + ' — ' + answer.trim())
     const request = r.events.findLast(
-      e => e.type === 'Input received' && e.kind === 'direction' && e.session === session.id
+      e =>
+        e.type === 'Input received' &&
+        e.kind === 'direction' &&
+        e.session === session.id &&
+        e.owner === owner.id &&
+        e.stage === stage &&
+        e.ticket === item?.id &&
+        e.testKey === testKey
     )?.request
-    event('Direction applied', answer.trim(), { actor: 0, to: owner.id, stage, ticket: item?.id, request })
+    event('Direction applied', answer.trim(), { actor: 0, to: owner.id, stage, ticket: item?.id, request, testKey })
     return answer.trim()
   }
   const reviewOptions = [
@@ -1289,10 +1291,7 @@ async function develop({
     'Simplify the proposal to the smallest working solution.',
     'Take a different approach and explain how to verify it.'
   ]
-  const testOptions = [
-    'Keep the test. The build must change to pass it.',
-    'Correct the test. The build behaves as intended.'
-  ]
+  const testOptions = [checks.keepTest, 'Correct the test. The build behaves as intended.']
   const repairOptions = [
     'Fix the first reproducible failure before proceeding.',
     'Revisit the last working version and make a smaller change.',
@@ -1680,30 +1679,38 @@ async function develop({
             // A test that fails on this build is not thereby wrong. The first time,
             // the tester rechecks it. If the tester submits the same case again, ask
             // the operator which side is right. Never push the tester to match the build.
-            const cases = checks.parse(proposal),
-              stepsOf = c => JSON.stringify(c.steps)
-            const disputed = cases.filter((c, i) => proof.cases[i].disputed)
-            const maintained = disputed.filter(c => job.claimed?.has(stepsOf(c)) && !job.declined?.has(stepsOf(c)))
-            job.claimed = new Set(disputed.map(stepsOf))
-            job.disputing = !!askUser && disputed.some(c => !job.declined?.has(stepsOf(c)))
-            if (maintained.length && askUser) {
-              for (const c of maintained) {
-                const failure = proof.cases[cases.indexOf(c)].failures[0]
+            const disputed = new Map()
+            for (const [i, c] of checks.parse(proposal).entries()) {
+              const key = checks.caseKey(proof.digest, c.steps)
+              if (proof.cases[i].disputed && !job.declined?.has(key))
+                disputed.set(key, { c, failure: proof.cases[i].failures[0] })
+            }
+            const previous = job.claimed
+            job.claimed = new Set(disputed.keys())
+            let recheck = false
+            if (askUser) {
+              for (const [key, { c, failure }] of disputed) {
+                if (!previous?.has(key)) {
+                  job.disputing = true
+                  continue
+                }
                 const answer = await requestDirection(
                   'Test · ' + c.name,
                   'This test fails on the current build, and the tester maintains that its expected result follows from the requirements. ' +
                     String(failure).slice(0, 220) +
                     ' Steps: ' +
-                    stepsOf(c).slice(0, 220),
+                    JSON.stringify(c.steps).slice(0, 220),
                   agent,
                   item,
-                  testOptions
+                  testOptions,
+                  key
                 )
-                if (answer === testOptions[0]) (job.upheld ??= []).push(c)
-                else (job.declined ??= new Set()).add(stepsOf(c))
+                if (answer === checks.keepTest) {
+                  ;(job.upheld ??= new Set()).add(key)
+                  recheck = true
+                } else (job.declined ??= new Set()).add(key)
               }
-              if (job.upheld?.length) proof = await verify()
-              job.disputing = false
+              if (recheck) proof = await verify()
             }
             const summary = proof.eligible
               ? proof.cases.length + ' cases verified · ' + proof.repetitions + ' runs and controls'

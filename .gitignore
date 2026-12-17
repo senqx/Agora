@@ -3,6 +3,8 @@
 /dist/
 /coverage/
 /.agora-runtime.lock
+/CLAUDE.local.md
+/REVIEW-HANDOFF.local.md
 /agora-test-*/
 /*.json
 !/package.json

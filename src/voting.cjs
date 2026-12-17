@@ -284,8 +284,25 @@ function digest(rows) {
   const limit = Math.max(36, Math.floor(3500 / rows.length) - 1)
   return rows.map(row => (row.length <= limit ? row : row.slice(0, limit - 1) + '…')).join('\n')
 }
+const evidenceCard = evidence => compact(evidence, 3400)
+// Only visible submitted clauses can establish a conflict. Scope restates the
+// requirement and removed lines describe the previous revision.
+function submittedClauses(proposal, material, evidence) {
+  const shown = evidenceCard(evidence)
+  if (!proposal) return shown
+  const lines = [proposal.summary.slice(0, 420), material]
+  for (const file of proposal.files) {
+    if (!file.base) continue
+    for (const line of file.diff.slice(0, 1500).split('\n').slice(3))
+      if (line.startsWith('+')) lines.push(line.slice(1))
+  }
+  return lines
+    .flatMap(s => s.split('\n'))
+    .filter(line => line.trim() && shown.includes(line))
+    .join('\n ')
+}
 function packet(goal, evidence, check, tests, direction = '') {
-  const cards = { E1: compact(goal, 1350) + direction, E2: compact(evidence, 3400) }
+  const cards = { E1: compact(goal, 1350) + direction, E2: evidenceCard(evidence) }
   if (check) cards.E3 = compact(check.text, 1200)
   if (tests.length)
     cards.E4 = tests
@@ -458,4 +475,17 @@ async function deliberate({
   event('Decision', label, { ...base, yes: accepted, ballots, maker: maker.id, comments, notes, comparison, protocol })
   return { id: q.id, accepted, comments, notes, comparison }
 }
-module.exports = { protocol, deliberate, parse, classify, compare, summary, message, mix, testCards, examples, packet }
+module.exports = {
+  protocol,
+  deliberate,
+  parse,
+  classify,
+  compare,
+  summary,
+  message,
+  mix,
+  testCards,
+  examples,
+  packet,
+  submittedClauses
+}
