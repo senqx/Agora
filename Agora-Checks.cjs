@@ -67,7 +67,10 @@ function decode(source){
   })
   if(a.kind==='count'&&!/^\d+$/.test(a.expected))throw Error('Count must be a nonnegative integer.')
   if(a.kind==='visible'&&!['true','false'].includes(a.expected))throw Error('Visibility expects true or false.')
-  steps.push(a.kind==='attr'?['attr',a.selector,a.attribute,a.expected]:[a.kind,a.selector,a.kind==='count'?Number(a.expected):a.kind==='visible'?a.expected==='true':a.expected])
+  // Some authors express textContent as an attribute. Resolve this DOM
+  // property at compile time, before the first ballot or any test run.
+  const kind=a.kind==='attr'&&a.attribute==='textContent'?'text':a.kind
+  steps.push(kind==='attr'?['attr',a.selector,a.attribute,a.expected]:[kind,a.selector,kind==='count'?Number(a.expected):kind==='visible'?a.expected==='true':a.expected])
   return {name,steps}
  })))
 }
@@ -270,6 +273,9 @@ function failedCases(results,independent=[]){
 }
 // Compare against the last retained build, never against a discarded rewrite.
 // Test names are labels. Positions identify distinct cases, even with duplicate labels.
+function publicCases(gates,milestone){
+ return [...(gates?.pilot||[]),...(milestone===2?gates?.update||[]:[])]
+}
 function compare(previous,current){
  if(previous.length!==current.length||previous.some((r,i)=>r.name!==current[i].name))throw Error('Regression suite changed during repair.')
  const fixed=[],regressed=[]
@@ -279,4 +285,4 @@ function compare(previous,current){
  })
  return {fixed,regressed,improved:fixed.length>0&&regressed.length===0}
 }
-module.exports={stageTests,extend,failedCases,outcomes,compare,parse,compile,format,run,instruction,hash,browser}
+module.exports={publicCases,stageTests,extend,failedCases,outcomes,compare,parse,compile,format,run,instruction,hash,browser}

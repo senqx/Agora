@@ -367,6 +367,12 @@ test('Staged checks require distinct interactive cases, bounded data fixtures an
  const fixture=['fixture','body','{"value":7}']
  const c={name:'increment',steps:[fixture,['click','button'],['text','output','8']]}
  const gesture={name:'gesture',steps:[['swipe','body','right'],['text','output','9']]}
+ const gates={pilot:[c],update:[gesture]}
+ assert.deepEqual(checks.publicCases(gates,1),[c])
+ assert.deepEqual(checks.publicCases(gates,2),[c,gesture])
+ const prop=attribute=>checks.compile(JSON.stringify({cases:[{name:'read',actions:[],assertion:{kind:'attr',selector:'output',attribute,expected:'8'}}]}))[0].steps[0]
+ assert.deepEqual(prop('textContent'),['text','output','8'])
+ assert.deepEqual(prop('data-value'),['attr','output','data-value','8'])
  const suite=checks.extend(null,[c,gesture])
  assert.throws(()=>checks.extend(suite,[c],true),/already covered/)
  assert.throws(()=>checks.extend(null,[{name:'no action',steps:[fixture,['text','output','8']]},gesture]),/Fixture is setup/)
