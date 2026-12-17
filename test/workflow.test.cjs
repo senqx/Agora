@@ -118,6 +118,27 @@ test('Test verification separates repeatability, product failures and bad contro
   assert.equal((await attempt([0, 0, 0])).eligible, false)
   const known = await attempt([0, 0, 0], [sample])
   assert.ok(known.eligible && known.cases[0].productFailure)
+  // An unreferenced failure at the final assertion is a dispute, not a verdict.
+  const failing = async () => [{ name: 'Result', passed: false, error: 'Step 2 · unexpected value' }]
+  const dispute = await attempt([0, 0, 0])
+  assert.ok(!dispute.eligible && dispute.cases[0].disputed && !dispute.cases[0].productFailure)
+  const upheld = await checks.verifyTests({ suite, source: 'candidate', upheld: [sample], run: failing })
+  assert.ok(upheld.eligible && upheld.cases[0].productFailure && upheld.cases[0].basis === 'operator')
+  const setup = await checks.verifyTests({
+    suite,
+    source: 'candidate',
+    run: async () => [{ name: 'Result', passed: false, error: 'Step 1 · Missing #go' }]
+  })
+  assert.ok(!setup.eligible && !setup.cases[0].disputed)
+  const unrelated = {
+    name: 'Result',
+    steps: [
+      ['click', '#go'],
+      ['text', '#state', 'other']
+    ]
+  }
+  const other = await checks.verifyTests({ suite, source: 'candidate', upheld: [unrelated], run: failing })
+  assert.ok(!other.eligible)
   const mapped = await attempt([0, 0, 0], [], { source: 'known', cases: [sample] })
   assert.ok(mapped.eligible && mapped.cases[0].productFailure)
   await assert.rejects(

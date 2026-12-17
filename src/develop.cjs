@@ -1052,7 +1052,13 @@ async function develop({
     scope = goal,
     tests = []
   ) {
-    const submission = proposal?.summary || evidence
+    // Reviewers are told to quote the opposing clause from E2. Accept a quote
+    // from any part of the submitted item they were shown: the summary, the
+    // material under review and the revision diffs. The scope line restates the
+    // requirement, so it cannot serve as the observed side.
+    const submission = proposal
+      ? [proposal.summary, evidence, ...proposal.files.filter(f => f.base).map(f => f.diff.slice(0, 1500))].join('\n')
+      : evidence
     if (proposal) {
       const status = proposal.files
         .map(f => f.status + ' ' + f.path + (f.base ? ' from ' + f.base : '') + ' +' + f.added + ' -' + f.removed)
@@ -1282,6 +1288,10 @@ async function develop({
     'Keep the scope and address the specific objections.',
     'Simplify the proposal to the smallest working solution.',
     'Take a different approach and explain how to verify it.'
+  ]
+  const testOptions = [
+    'Keep the test. The build must change to pass it.',
+    'Correct the test. The build behaves as intended.'
   ]
   const repairOptions = [
     'Fix the first reproducible failure before proceeding.',
@@ -1651,19 +1661,50 @@ async function develop({
               blocked('Test proposal lost its submitted build.')
             const meta = { actor: agent.id, ticket: item.id, attempt, version: item.pilot.version }
             event('Verifying tests', 'Checking reproducibility and assertion sensitivity', { ...meta, stage: type })
-            const proof = await checks.verifyTests({
-              suite: proposal,
-              source: testSource,
-              run: verifyBuild,
-              signal,
-              contracts: [
-                ...checks.publicCases(interfaces?.gates, item.milestone),
-                ...(frozen ? checks.parse(frozen) : [])
-              ],
-              reference: mapInput
-                ? { source: approvedPilot, cases: checks.keyboardReference(checks.parse(proposal)) }
-                : null
-            })
+            const verify = () =>
+              checks.verifyTests({
+                suite: proposal,
+                source: testSource,
+                run: verifyBuild,
+                signal,
+                upheld: job.upheld,
+                contracts: [
+                  ...checks.publicCases(interfaces?.gates, item.milestone),
+                  ...(frozen ? checks.parse(frozen) : [])
+                ],
+                reference: mapInput
+                  ? { source: approvedPilot, cases: checks.keyboardReference(checks.parse(proposal)) }
+                  : null
+              })
+            let proof = await verify()
+            // A test that fails on this build is not thereby wrong. The first time,
+            // the tester rechecks it. If the tester submits the same case again, ask
+            // the operator which side is right. Never push the tester to match the build.
+            const cases = checks.parse(proposal),
+              stepsOf = c => JSON.stringify(c.steps)
+            const disputed = cases.filter((c, i) => proof.cases[i].disputed)
+            const maintained = disputed.filter(c => job.claimed?.has(stepsOf(c)) && !job.declined?.has(stepsOf(c)))
+            job.claimed = new Set(disputed.map(stepsOf))
+            job.disputing = !!askUser && disputed.some(c => !job.declined?.has(stepsOf(c)))
+            if (maintained.length && askUser) {
+              for (const c of maintained) {
+                const failure = proof.cases[cases.indexOf(c)].failures[0]
+                const answer = await requestDirection(
+                  'Test · ' + c.name,
+                  'This test fails on the current build, and the tester maintains that its expected result follows from the requirements. ' +
+                    String(failure).slice(0, 220) +
+                    ' Steps: ' +
+                    stepsOf(c).slice(0, 220),
+                  agent,
+                  item,
+                  testOptions
+                )
+                if (answer === testOptions[0]) (job.upheld ??= []).push(c)
+                else (job.declined ??= new Set()).add(stepsOf(c))
+              }
+              if (job.upheld?.length) proof = await verify()
+              job.disputing = false
+            }
             const summary = proof.eligible
               ? proof.cases.length + ' cases verified · ' + proof.repetitions + ' runs and controls'
               : proof.issues.join(' · ')
@@ -1676,7 +1717,11 @@ async function develop({
             if (['BROWSER_UNAVAILABLE', 'REVIEW_BLOCKED'].includes(err.code)) throw err
             job.duplicate = true
             if (item) item.status = 'Repair'
-            job.notes = 'Correct the invalid executable suite. ' + err.message
+            job.notes =
+              (job.disputing
+                ? 'Recheck the suite. Correct a case whose setup or expectation is wrong. If a failing expectation follows from the requirements, submit that case again unchanged and the operator will decide. '
+                : 'Correct the invalid executable suite. ') + err.message
+            job.disputing = false
             job.draft = draft
             event('Invalid tests', job.notes, { actor: agent.id, attempt })
             return

@@ -36,9 +36,26 @@ function audit(id) {
       assert(p.repetitions >= 3 && !p.issues.length, 'Missing test executions')
       for (const [i, t] of p.cases.entries()) {
         assert.equal(t.name, cases[i].name)
-        if (t.productFailure)
-          assert(t.passes === 0 && t.failures.length === p.repetitions && ['reference', 'contract'].includes(t.basis))
-        else assert(t.passes === p.repetitions && t.control?.detected, 'Missing negative control')
+        if (t.productFailure) {
+          assert(
+            t.passes === 0 &&
+              t.failures.length === p.repetitions &&
+              ['reference', 'contract', 'operator'].includes(t.basis)
+          )
+          // An operator-upheld failure needs the recorded decision that kept the test.
+          if (t.basis === 'operator')
+            assert(
+              r.events.some(
+                e =>
+                  e.session === entry.session &&
+                  e.id < entry.id &&
+                  e.type === 'Direction applied' &&
+                  e.stage === 'Test · ' + t.name &&
+                  e.text.startsWith('Keep the test.')
+              ),
+              'Missing operator decision for ' + t.name
+            )
+        } else assert(t.passes === p.repetitions && t.control?.detected, 'Missing negative control')
       }
       proofs.set(entry.id, entry)
     }

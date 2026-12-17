@@ -83,7 +83,7 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 | --- | --- |
 | Plan | The planner proposes tasks and dependencies. If there is no planner, the orchestrator gathers team feedback. Independent assignments can run in parallel. |
 | Review | Agents vote privately, assess anonymous arguments once, then vote privately again. A blocking objection needs a verifiable conflict or a recorded failure. |
-| Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. |
+| Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. If a tester maintains a test that fails on the build, you decide whether the test stands. |
 | Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |
 | Escalate | After bounded retries, the orchestrator asks for your direction. Your answer is binding. The resulting work still goes through review and testing. |
 

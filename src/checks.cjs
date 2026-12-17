@@ -482,7 +482,9 @@ function controlFor(test) {
           : '__control__'
   return { kind: 'wrong expectation', test: { name: test.name, steps } }
 }
-async function verifyTests({ suite, source, run, signal, contracts = [], reference }) {
+// upheld lists cases the operator confirmed after the tester maintained a
+// failing expectation. Like a contract, it is evidence independent of the build.
+async function verifyTests({ suite, source, run, signal, contracts = [], reference, upheld = [] }) {
   const cases = consistent(parse(suite))
   consistent([...contracts, ...cases])
   const digest = hash(source),
@@ -513,11 +515,12 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
     const samples = attempts.map(batch => batch[i]),
       passed = samples.filter(x => x.passed).length
     const exact = contracts.some(c => JSON.stringify(c.steps) === JSON.stringify(t.steps))
+    const held = !exact && !prior && upheld.some(c => JSON.stringify(c.steps) === JSON.stringify(t.steps))
     const row = {
       name: t.name,
       passes: passed,
       failures: samples.filter(x => !x.passed).map(x => x.error || 'No diagnostic'),
-      basis: exact ? 'contract' : prior ? 'reference' : 'observed'
+      basis: exact ? 'contract' : prior ? 'reference' : held ? 'operator' : 'observed'
     }
     report.cases.push(row)
     if (passed > 0 && passed < repetitions) {
@@ -533,13 +536,17 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
       continue
     }
     if (!passed) {
-      if (!exact && !prior)
+      if (!exact && !prior && !held) {
         report.issues.push(
           t.name +
             ' consistently failed without an independent reference. Check the setup and justify the expected result from the contract. Do not copy the observed result. ' +
             row.failures[0]
         )
-      else if (new Set(row.failures).size !== 1)
+        // The assertion ran and observed one reproducible, different value. The
+        // build may be wrong. Only independent evidence can settle which side is.
+        if (new Set(row.failures).size === 1 && row.failures[0].startsWith('Step ' + t.steps.length + ' · '))
+          row.disputed = true
+      } else if (new Set(row.failures).size !== 1)
         report.issues.push(t.name + ' produced different failures on identical runs. Isolate one reproducible failure.')
       else row.productFailure = true
       continue

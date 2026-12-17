@@ -563,6 +563,18 @@ async function contract(mode, project, operator) {
   }
   let error
   const runChecks = async (s, h, signal, inspect, options) => {
+    if (mode === 'disputedTest') {
+      const broken = h.includes('Protocol 1')
+      return JSON.parse(s).map(t =>
+        options?.negativeControl
+          ? { name: t.name, passed: false, error: 'Step ' + t.steps.length + ' · assertion rejected control' }
+          : {
+              name: t.name,
+              passed: !!inspect || !broken,
+              error: inspect || !broken ? undefined : 'Step ' + t.steps.length + ' · body expected 1 got 0'
+            }
+      )
+    }
     if (options?.preflight)
       return JSON.parse(s).map(t => ({
         name: t.name,
@@ -953,6 +965,52 @@ test('Agent browser cases can address document or window key handlers without cr
     [true, true, false]
   )
   assert.match(result[2].error, /Missing/)
+})
+test('A page cannot skip or falsify its own browser assertions by replacing built-ins', async t => {
+  const checks = require('../src/checks.cjs')
+  if (!checks.browser()) return t.skip('Install a supported browser')
+  const tests = [
+    {
+      name: 'text',
+      steps: [
+        ['click', 'button'],
+        ['text', 'output', 'done']
+      ]
+    },
+    { name: 'count', steps: [['count', 'li', 3]] },
+    { name: 'attr', steps: [['attr', 'output', 'data-state', 'ready']] },
+    { name: 'visible', steps: [['visible', 'output', false]] }
+  ]
+  const body = '<button>Go</button><output>idle</output>'
+  // Every case is false for this page. Each replacement would make at least one pass
+  // if the harness looked the built-in up after the page had run.
+  const tamper = [
+    'Array.prototype[Symbol.iterator]=function*(){}',
+    'Array.prototype.at=()=>["count","html",1]',
+    'Array.prototype.includes=()=>false',
+    'Array.prototype.some=()=>false',
+    'Array.from=()=>[]',
+    'String.prototype.trim=()=>"done"',
+    'Document.prototype.querySelectorAll=()=>[{textContent:"done",getAttribute:()=>"ready"},1,2]',
+    'document.querySelectorAll=Document.prototype.querySelectorAll',
+    'Object.defineProperty(NodeList.prototype,"length",{get:()=>3})',
+    'Object.defineProperty(Node.prototype,"textContent",{get:()=>"done"})',
+    'Element.prototype.getAttribute=()=>"ready"',
+    'window.getComputedStyle=()=>({visibility:"hidden",display:"none",getPropertyValue:()=>"none"})',
+    'CSSStyleDeclaration.prototype.getPropertyValue=()=>"none"'
+  ]
+    .map(line => 'try{' + line + '}catch{}')
+    .join(';')
+  const honest = await checks.run(JSON.stringify(tests), body)
+  assert.deepEqual(
+    honest.map(r => r.passed),
+    [false, false, false, false]
+  )
+  const result = await checks.run(JSON.stringify(tests), '<script>' + tamper + '</script>' + body)
+  assert.deepEqual(
+    result.map(r => r.passed),
+    [false, false, false, false]
+  )
 })
 test('Orbit boundary suite covers every on-board edge exactly once', () => {
   const { edges } = require('../benchmarks/orbit/verify.cjs')
@@ -1408,6 +1466,45 @@ test('Approved executable checks remain binding even when every handoff vote is 
   assert.equal(runs.length, 3)
   assert.equal(new Set(runs.map(e => e.suiteHash)).size, 1)
   assert(!c.events.some(e => e.type === 'Approved'))
+})
+test('A tester can maintain a failing test and the operator decides whether the build is wrong', async () => {
+  const asked = []
+  const kept = await contract('disputedTest', null, async (actor, text, details) => {
+    asked.push({ text, details })
+    return details.options[0]
+  })
+  assert.ifError(kept.error)
+  assert.equal(asked.length, 1)
+  assert.match(asked[0].details.stage, /^Test · Load$/)
+  assert.match(asked[0].text, /fails on the current build/)
+  const invalid = kept.events.filter(e => e.type === 'Invalid tests')
+  assert.equal(invalid.length, 1)
+  assert.match(invalid[0].text, /submit that case again unchanged/)
+  const proof = kept.events.findLast(e => e.type === 'Test verification').proof
+  assert.ok(proof.eligible && proof.cases[0].productFailure && proof.cases[0].basis === 'operator')
+  assert.equal(kept.events.filter(e => e.type === 'Tests approved').length, 1)
+  const runs = kept.events.filter(e => e.type === 'Test results')
+  assert.ok(runs.length >= 2 && runs[0].results.some(x => !x.passed) && runs.at(-1).results.every(x => x.passed))
+  assert.ok(kept.events.some(e => e.type === 'Approved'))
+  const later = []
+  const declined = await contract('disputedTest', null, async (actor, text, details) => {
+    later.push(details.stage)
+    if (later.length === 2) throw Error('Operator chose to stop')
+    return details.options[1]
+  })
+  assert.match(declined.error?.message || '', /Operator chose to stop/)
+  assert.deepEqual(
+    later.map(stage => stage.startsWith('Test · ')),
+    [true, false]
+  )
+  assert.ok(!declined.events.some(e => e.type === 'Tests approved'))
+  const silent = await contract('disputedTest')
+  assert.equal(silent.error?.code, 'REVIEW_BLOCKED')
+  assert.ok(
+    silent.events
+      .filter(e => e.type === 'Invalid tests')
+      .every(e => e.text.startsWith('Correct the invalid executable suite.'))
+  )
 })
 test('Agreement counts closed yes and no outcomes once, including minority ballots', () => {
   const { voteScore, chainHead } = require('../src/activity.cjs')

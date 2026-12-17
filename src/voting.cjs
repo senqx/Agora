@@ -295,7 +295,9 @@ function packet(goal, evidence, check, tests, direction = '') {
           ' ' +
           (t.verification
             ? t.verification.productFailure
-              ? 'VERIFIED · reference-backed product failure'
+              ? t.verification.basis === 'operator'
+                ? 'VERIFIED · operator-confirmed product failure'
+                : 'VERIFIED · reference-backed product failure'
               : 'VERIFIED · repeated and control detected'
             : t.passed === null
               ? 'PLANNED'

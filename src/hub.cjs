@@ -800,9 +800,12 @@ function createHub({ host, instance, pages }) {
     requireThat(p && p.status === 'Active', 'Choose an active project.')
     const team = engines.get(p.team)
     requireThat(team, 'Assign a launched team first.')
-    requireThat(team.admitted(), 'Team does not pass the modeled admission test.')
     storage.dir('projects', String(p.id))
     const file = journalFile(p.id)
+    // A live session must stay controllable even if its team no longer passes
+    // admission. Only a new start depends on the gate.
+    if (!['pause', 'resume', 'input', 'stop'].includes(c.op))
+      requireThat(team.admitted(), 'Team does not pass the modeled admission test.')
     if (c.op === 'pause' || c.op === 'resume') {
       const run = liveRuns.get(p.id)
       requireThat(run && !run.signal.aborted, 'No running job')
@@ -949,7 +952,11 @@ function createHub({ host, instance, pages }) {
       atomic(file, r)
       remember(r)
     }
+    // Work that outlives its session must not append to the journal or replace
+    // the state of a later session.
+    let ended = false
     const emit = (type, text, data = {}) => {
+      if (ended) return { id: 0, session: session.id, type, text, ...data }
       const e = { id: r.events.length + 1, session: session.id, time: new Date().toISOString(), type, text, ...data }
       if (data.actor != null)
         e.model =
@@ -1101,6 +1108,10 @@ function createHub({ host, instance, pages }) {
         )
       })
       .finally(() => {
+        // One failed request ends the session. Cancel the requests still in flight
+        // so they stop using models and cannot record events after the final one.
+        ended = true
+        controller.abort()
         team.setVoting(false)
         r.questions = []
         r.running = false

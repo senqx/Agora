@@ -73,6 +73,8 @@ function probe() {
     try {
       ok = test() === true
     } catch {}
+    // A submitted module must not supply its own result node.
+    for (const old of document.querySelectorAll('[id="agora-check-' + name + '"]')) old.remove()
     const node = document.createElement('output')
     node.id = 'agora-check-' + name
     node.textContent = ok ? 'passed' : 'failed'
