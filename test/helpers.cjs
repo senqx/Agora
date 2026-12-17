@@ -9,6 +9,8 @@ function installation(t,modules=[]){
  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:100}))
  fs.mkdirSync(path.join(root,'src'))
  for(const name of ['paths',...modules])fs.copyFileSync(path.join(repo,'src',name+'.cjs'),path.join(root,'src',name+'.cjs'))
+ // Injected browser code is loaded by path from several modules.
+ fs.cpSync(path.join(repo,'src','browser'),path.join(root,'src','browser'),{recursive:true})
  return {root,load:name=>require(path.join(root,'src',name+'.cjs'))}
 }
 module.exports={repo,installation}

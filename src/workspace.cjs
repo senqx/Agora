@@ -104,7 +104,6 @@ function open(project){
  }
  return {read,publish,propose,context,revision:event=>revision(files.find(f=>f.event===event)),list:()=>structuredClone(files)}
 }
-module.exports={open}
 
 function projectFiles(id,journal){
  const workspace=open(id),root=storage.project(id)
@@ -149,4 +148,4 @@ function projectFiles(id,journal){
   return content.toString('utf8')
  },index:()=>files.map(x=>({key:digest(x.path),...x}))}
 }
-module.exports.projectFiles=projectFiles
+module.exports={open,projectFiles}

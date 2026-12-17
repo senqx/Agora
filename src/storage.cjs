@@ -1,4 +1,5 @@
 'use strict'
+const zlib=require('node:zlib')
 const fs=require('node:fs'),path=require('node:path')
 const {root}=require('./paths.cjs')
 function safe(...parts){
@@ -83,10 +84,8 @@ function publish(view){
  }
  write(index,JSON.stringify({revision:view.revision,files:Object.keys(files),profiles,documents:docs.map((d,i)=>({name:d.name,path:'shared/'+names[i],author:d.versions.at(-1).author}))},null,2))
 }
-module.exports={migrate,catalog,project,journal,artifact,dir,publish,assigned}
 
 // A snapshot contains the complete chain up to the checkpoint, including older sessions.
-const zlib=require('node:zlib')
 function snapshot(p,r,kind){
  const folder=dir('projects',number(p.id),'history')
  const key=kind+'-'+number(kind==='session'?r.sessions.at(-1).id:p.revision)
@@ -117,9 +116,8 @@ function history(id,key){
  }
  return data
 }
-Object.assign(module.exports,{snapshot,history})
 
-module.exports.suite=(id,session,stage)=>safe('projects',number(id),'artifacts',number(session),stage?'stage-'+number(stage)+'.json':'acceptance.json')
+const suite=(id,session,stage)=>safe('projects',number(id),'artifacts',number(session),stage?'stage-'+number(stage)+'.json':'acceptance.json')
 
 
 // Operator history only. Model prompts never consume the ledger or archive.
@@ -170,9 +168,8 @@ function ledger(p,r,validate=true){
  if(r)r.chain=chain
  return chain
 }
-Object.assign(module.exports,{ledger,verify,milestone})
 
-module.exports.profiles=view=>{
+const profiles=view=>{
  const result={}
  for(const id of [0,...view.people.map(a=>a.id)]){
   const file=safe('library','team-'+view.id,'agents','A'+String(id).padStart(2,'0'),'init.md')
@@ -214,4 +211,4 @@ function atomic(file,data){
   renameLocal(temp,file)
  }finally{fs.rmSync(temp,{force:true})}
 }
-Object.assign(module.exports,{interrupt,atomic,renameLocal})
+module.exports={migrate,catalog,project,journal,artifact,dir,publish,assigned,snapshot,history,ledger,verify,milestone,interrupt,atomic,renameLocal,suite,profiles}

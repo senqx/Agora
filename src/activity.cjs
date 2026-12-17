@@ -83,7 +83,6 @@ function inputQueue(signal,emit,r){
  }
  return {ask,answer}
 }
-module.exports={transition,inputQueue}
 
 // A group decision is a proxy label. Never score a pending or abandoned round.
 function voteScore(events,id){
@@ -123,8 +122,6 @@ function chainHead(events,running){
  if(active.size)work=active.size===1?'Preparing '+[...active.values()][0]:active.size+' agents preparing tasks'
  return {checkpoints,head:checkpoints.at(-1)?.title||'Start',working:running?(work||'Preparing next step'):null}
 }
-module.exports.voteScore=voteScore
-module.exports.chainHead=chainHead
 
 // Only the destination consumes the message. Intermediaries forward it unchanged.
 function route(mesh,from,to){
@@ -139,10 +136,9 @@ function route(mesh,from,to){
  hops.push(y?.lead??to,to)
  return [...new Set(hops)]
 }
-module.exports.route=route
 
 // Keep the same live async frames and pending responses while the operator pauses.
-module.exports.pauseGate=function pauseGate(signal){
+function pauseGate(signal){
  let hold,release
  const resume=()=>{const wake=release;hold=release=null;wake?.()}
  signal.addEventListener('abort',resume,{once:true})
@@ -156,7 +152,7 @@ module.exports.pauseGate=function pauseGate(signal){
 
 // Use a monotonic clock. Integrate the union of active intervals and the
 // number of distinct active agents separately so concurrency never inflates time.
-module.exports.utilization=function utilization(ids,now=()=>performance.now()){
+function utilization(ids,now=()=>performance.now()){
  const start=now(),active=new Map(),busy=new Map(ids.map(id=>[id,0]))
  let last=start,paused=false,pauseMs=0,activeMs=0,tests=0,queue=0,queueMs=0
  function tick(){
@@ -190,3 +186,4 @@ module.exports.utilization=function utilization(ids,now=()=>performance.now()){
   return {elapsedMs:Math.round(elapsedMs),pausedMs:Math.round(pauseMs),activeMs:Math.round(activeMs),waitingMs:Math.round(elapsedMs-pauseMs-activeMs),queueAgentMs:Math.round(queueMs),runPercent:pct(activeMs,elapsedMs),teamPercent:pct(modelMs,elapsedMs*busy.size),agents:[...busy].map(([actor,ms])=>({actor,modelMs:Math.round(ms),percent:pct(ms,elapsedMs)}))}
  }}
 }
+module.exports={transition,inputQueue,voteScore,chainHead,route,pauseGate,utilization}

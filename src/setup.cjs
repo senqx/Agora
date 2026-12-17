@@ -106,4 +106,4 @@ function assessDraft(t){
  if(!reason){let d=buildRoster(t);let g=fullGate(d.s,d);score=g.worst.floor;if(!g.pass)reason='Below 95% modeled reliability.'}
  return {minSize,n,ready,reason,score}
 }
-module.exports={domains,domain,planFor,conversation,answer,goodText,roleKey,freeRole,palette,suggestion,buildRoster,minimumSize,minSize,assessDraft}
+module.exports={planFor,conversation,answer,goodText,freeRole,buildRoster,minSize,assessDraft}

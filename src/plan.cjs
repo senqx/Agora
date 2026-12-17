@@ -13,7 +13,6 @@ function parse(source,actors){
  }
  return data
 }
-module.exports={parse,instruction}
 
 // Project-scoped preparation. Suggestions are advisory and never become ballots.
 const record=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
@@ -48,7 +47,6 @@ function pilotReview(interfaces){
   }
  }
 }
-module.exports.pilotReview=pilotReview
 // Read back a deliverable, and predict one output when the contract has examples.
 // This checks the response to a probe, not the agent's overall understanding.
 const handoffLimit=3
@@ -99,7 +97,6 @@ function reviewWarning(item){
  const h=item?.handshake
  return h?.status==='unconfirmed'?'\nRead-back unresolved. Independently verify this point against the submitted work. A missed read-back alone is not a defect.\n'+h.misses.join('\n'):''
 }
-Object.assign(module.exports,{handshake,handoffLimit,reviewWarning})
 
 const stageFormat=format('milestones',record({pilot:field(300),initial:field(160),action:field(100),expected:field(160),update:field(320)}))
 function stages(source){
@@ -180,11 +177,9 @@ function interfaces(raw,actors){
  if(fixture)require('./checks.cjs').validateFixtures(Object.values(gates).flat(),fixture,fixtureBefore)
  return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks,gates,fixture,fixtureBefore,appendScript:raw.appendScript===true,swipesAsArrows:raw.swipesAsArrows===true}
 }
-module.exports.interfaces=interfaces
 async function schedule(manager,goal,prompt,ask){
  return request(ask,manager,goal+'\n'+prompt,stageFormat,data=>stages(JSON.stringify(data)),650)
 }
-Object.assign(module.exports,{stageFormat,stages,schedule,pilotTasks,helperPlan,helperBrief})
 
 async function skills({actors,manager,ask,event,goal,available=[]}){
  const schema=format('project_skills',record({skills:list(record({name:field(60),guide:field(480),agents:list(member(actors),1,actors.length)}),1,6)}))
@@ -256,7 +251,6 @@ async function consult({actors,manager,ask,event,goal,shared,auditGrid,helpers,r
  event('Plan ready',markdown(),{actor:0})
  return {creator:0,draft:JSON.stringify(plan)}
 }
-Object.assign(module.exports,{skills,consult})
 
 // Closed, one-based line ranges always refer to the same submitted build.
 function validateRepairs(tasks,actors,count){
@@ -296,7 +290,6 @@ function mergeRepairs(source,actors,tasks){
  }
  return lines.join('\n')
 }
-Object.assign(module.exports,{repairs,mergeRepairs,patchFormat})
 
 // One output contract per independent contribution. Only the integrator owns the document.
 function componentPlan(schema,actors){
@@ -340,7 +333,6 @@ function functionReply(task,raw){
   throw Error('Return exactly function '+task.signature+' with its body in braces.')
  return componentSource(task,JSON.stringify({body:match[3]}))
 }
-module.exports.functionReply=functionReply
 function componentSource(task,raw){
  const {body}=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''))
  if(!valid(body,2200)||/<\/?(?:script|html|body|style)\b|\x60{3}|\b(?:function|class|this|document|window|globalThis|localStorage|eval|Function|import|fetch|require)\b/i.test(body)||!/\breturn\b/.test(body))throw Error('Return only a short pure function body with a return statement. No wrapper, document, or additional functions.')
@@ -365,7 +357,6 @@ function entryPoints(modules){
  const internal=new Set(modules.flatMap(m=>m.imports||[]))
  return modules.filter(m=>!internal.has(m.fn))
 }
-module.exports.entryPoints=entryPoints
 async function checkComponent(task,source,run,signal,modules=[]){
  // Include only the transitive prerequisites, in declaration order.
  const needed=new Set()
@@ -387,7 +378,6 @@ async function checkComponent(task,source,run,signal,modules=[]){
  const [result]=await run(JSON.stringify([{name:task.fn,steps:[['text','#result','matched']]}]),page,signal)
  if(result?.passed!==true)throw Error('Contract example failed for '+task.signature+': '+(result?.error||'No result'))
 }
-Object.assign(module.exports,{checkComponent,componentPlan,contracts,componentSource,bodyFormat})
 
 function guidance(actor,team=[],project=[],references=false){
  const seen=new Set(),rows=[]
@@ -401,7 +391,6 @@ function guidance(actor,team=[],project=[],references=false){
  }
  return rows.join('\n').slice(0,2400)
 }
-module.exports.guidance=guidance
 
 // Recovery after a no-op. All candidate ranges refer to the same immutable
 // document. Only a measured improvement can become a proposal for handoff.
@@ -437,4 +426,4 @@ async function evaluateAlternatives({source,raw,author,criteria,verify}){
  }
  return {reports,best}
 }
-Object.assign(module.exports,{alternatives,evaluateAlternatives})
+module.exports={parse,instruction,pilotReview,handshake,handoffLimit,reviewWarning,interfaces,stageFormat,stages,schedule,pilotTasks,helperPlan,helperBrief,skills,consult,repairs,mergeRepairs,patchFormat,functionReply,entryPoints,checkComponent,componentPlan,contracts,componentSource,bodyFormat,guidance,alternatives,evaluateAlternatives}

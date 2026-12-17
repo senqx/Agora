@@ -5,7 +5,9 @@ const voting=require('./voting.cjs')
 // Throws on the first inconsistency. Returns a summary of sessions, decisions and files.
 function audit(id){
 assert(Number.isSafeInteger(id)&&id>0,'Run node agora.cjs audit PROJECT_ID')
-const r=JSON.parse(fs.readFileSync(require('./storage.cjs').journal(id),'utf8'))
+const journalFile=require('./storage.cjs').journal(id)
+assert(fs.existsSync(journalFile),'Project '+id+' has no journal in this installation.')
+const r=JSON.parse(fs.readFileSync(journalFile,'utf8'))
 const roster=new Set(r.actors.map(a=>a.id))
 assert.equal(r.project,id)
 assert.equal(roster.size,r.actors.length)

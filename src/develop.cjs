@@ -83,7 +83,7 @@ function selectRuntime(session,actor,ballot,type){
  const assigned=writing?session.implementation:session.assignments.find(s=>s.actor===actor)
  return {...assigned,actor,mode:ballot?'vote':writing?'implementation':'team'}
 }
-module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,prior,signal,auth,askUser,handoffs={},runChecks=checks.run,managerBrief='',availableSkills=[],workspace=null,originalRequest='',inspectRelease=null}){
+async function develop({meter,gate,p,r,actors,session,emit,write,prior,signal,auth,askUser,handoffs={},runChecks=checks.run,managerBrief='',availableSkills=[],workspace=null,originalRequest='',inspectRelease=null}){
  const scoped=!!(session.distributed&&session.implementation&&!session.auditGrid)
  const shared=session.distributed?require('./browser-review.cjs'):null
  const voting=require('./voting.cjs')
@@ -1387,7 +1387,6 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
  }
 }
 
-module.exports.selectRuntime=selectRuntime
 
 // Only follow the last submission's recorded choice. A repair can retain its parent.
 function repairSource(events){
@@ -1399,7 +1398,6 @@ function repairSource(events){
  if(!base||base.id>latest.id)throw Error('Invalid repair base')
  return base
 }
-module.exports.repairSource=repairSource
 
 function changeSet(summary,context,files=[]){
  if(!summary?.trim()||!context?.trim())throw Error('A proposal needs a description and review context')
@@ -1418,10 +1416,8 @@ function codeSubmission(text){
  const src=text.trim().replace(/^\x60{3}(?:javascript|js|css|html)?\s*/i,'').replace(/\s*\x60{3}$/,'')
  return /(?:function\b|=>|\b(?:let|const|var|class)\s+\w+\s*[={]|<\w+[\s>]|[.#][\w-]+\s*\{)/.test(src)
 }
-module.exports.changeSet=changeSet
-module.exports.codeSubmission=codeSubmission
 
-module.exports.evaluateBallot=(response,evidence,goal)=>applyEvidence(parseBallot(response),response,evidence,goal)
+const evaluateBallot=(response,evidence,goal)=>applyEvidence(parseBallot(response),response,evidence,goal)
 
 // A model can wrap one document in prose and Markdown. Do not stitch
 // together fragments, auto-close tags or select between competing drafts.
@@ -1433,4 +1429,5 @@ function submittedDocument(answer){
  const start=text.slice(0,docs[0].index).match(/<!doctype\s+html\s*>\s*$/i)?.index??docs[0].index
  return text.slice(start,ends[0].index+ends[0][0].length)
 }
-module.exports.submittedDocument=submittedDocument
+// The module is the workflow itself. Its parsing helpers are attached for the service and the tests.
+module.exports=Object.assign(develop,{selectRuntime,repairSource,changeSet,codeSubmission,submittedDocument,evaluateBallot})

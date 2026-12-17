@@ -36,6 +36,7 @@ async function models(p){
 const runtime=[
  'agora.cjs',
  ...['activity','assignments','audit','bridge','browser-review','changes','chat','checks','cli','develop','engine','evidence','hub','investigation','lock','optimizer','pages','paths','plan','plugins','public-models','registry','routes','server','setup','simulator','smoke','storage','voting','web','workspace'].map(name=>'src/'+name+'.cjs'),
+ 'src/browser/grid.cjs','src/browser/harness.cjs',
  ...['brand','orchestrator','sizing','smoke','team-hub','team-lab','workspace'].map(name=>'web/'+name+'.html'),
  ...['Iris-17-dark','Iris-17-light','Loading-dark','Loading-light'].map(name=>'web/assets/Agora-'+name+'.svg'),
  ...['bench-engine.js','bench-game.html','bench-qa.cjs','browser-check.js','index.html','run.cjs','win.json','worker.cjs'].map(name=>'benchmarks/tideglass/'+name),
