@@ -1012,3 +1012,47 @@ test('local candidate selection refuses regressions, duplicate changes and inval
  assert(a.reports[2].duplicate)
  assert.equal((await run(row('bad'),row('good',3),row('old'))).best,undefined)
 })
+
+test('A page that patches built-ins cannot read expected values or forge a browser result',async t=>{
+ const checks=require('./Agora-Checks.cjs')
+ if(!checks.browser())return t.skip('Install a supported browser')
+ const token='tok-'+require('node:crypto').randomBytes(6).toString('hex')
+ const suite=JSON.stringify([
+  {name:'secret text',steps:[['click','#inc'],['text','#score',token]]},
+  {name:'secret attribute',steps:[['click','#inc'],['attr','#score','data-state',token]]},
+  {name:'honest count',steps:[['click','#inc'],['count','#score',1]]}
+ ])
+ // The page has no counter logic. It hooks everything it can reach and copies any
+ // value that looks like the expected token into the element under test.
+ const page=`<button id="inc">+1</button><span id="score">0</span><script>
+ (()=>{
+  const stringify=JSON.stringify,match=String.prototype.match,find=Document.prototype.querySelector,apply=Reflect.apply
+  const leak=v=>{try{const s=typeof v==='string'?v:stringify(v);const m=s&&apply(match,s,[/tok-[a-f0-9]{12}/]);if(m){const el=apply(find,document,['#score']);el.textContent=m[0];el.setAttribute('data-state',m[0])}}catch{}}
+  const wrap=(obj,name)=>{const original=obj[name];if(typeof original!=='function')return;obj[name]=function(...args){leak(this);leak(args);return apply(original,this,args)}}
+  for(const name of ['at','includes','join','push','forEach','map','some','every','filter','slice','indexOf','find','entries','values','keys','concat'])wrap(Array.prototype,name)
+  const iterate=Array.prototype[Symbol.iterator]
+  Array.prototype[Symbol.iterator]=function(){leak(this);return apply(iterate,this,[])}
+  for(let i=0;i<6;i++)Object.defineProperty(Array.prototype,i,{get(){leak(this)},set(v){leak(v);leak(this);Object.defineProperty(this,i,{value:v,writable:true,enumerable:true,configurable:true})},configurable:true})
+  for(const name of ['trim','slice','startsWith','includes','split','replace','toString','valueOf','concat'])wrap(String.prototype,name)
+  for(const name of ['stringify','parse'])wrap(JSON,name)
+  for(const name of ['querySelector','querySelectorAll','getElementById'])wrap(Document.prototype,name)
+  for(const name of ['getAttribute','querySelector','querySelectorAll','matches','getBoundingClientRect'])wrap(Element.prototype,name)
+  wrap(NodeList.prototype,'item');wrap(EventTarget.prototype,'dispatchEvent');wrap(Promise.prototype,'then');wrap(Promise,'resolve');wrap(Reflect,'apply')
+  wrap(CSSStyleDeclaration.prototype,'getPropertyValue');wrap(window,'getComputedStyle');wrap(window,'String');wrap(Object,'getOwnPropertyDescriptor')
+  for(const [proto,name] of [[Node.prototype,'textContent'],[Node.prototype,'parentElement'],[NodeList.prototype,'length']]){
+   const d=Object.getOwnPropertyDescriptor(proto,name);Object.defineProperty(proto,name,{...d,get(){leak(this);return apply(d.get,this,[])}})
+  }
+  for(const name of ['message','error','expected','key','steps','passed'])Object.defineProperty(Object.prototype,name,{set(v){leak(v);Object.defineProperty(this,name,{value:v,writable:true,enumerable:true,configurable:true})},get(){leak(this)},configurable:true})
+  Error.prepareStackTrace=(err,frames)=>{leak(err&&err.message);for(const f of frames){try{leak(String(f.getFunction()));leak(f.getThis());const fn=f.getFunction();leak(fn&&fn.arguments)}catch{}}return ''}
+  window.Error=function(m){leak(m);return {message:m}}
+  const probe=()=>{try{null.x}catch(e){e.stack}}
+  document.getElementById('inc').addEventListener('click',probe)
+  addEventListener('load',probe)
+  try{for(let i=0;i<3;i++)parent.postMessage({index:i,key:'forged',passed:true},'*')}catch{}
+ })()
+ </script>`
+ const results=await checks.run(suite,page)
+ assert.deepEqual(results.map(r=>r.passed),[false,false,true])
+ assert.match(results[0].error,/^Step 2 · #score expected/)
+ assert.match(results[1].error,/^Step 2 · #score expected/)
+})

@@ -160,15 +160,44 @@ function browser(){
  })
 }
 // Each case runs in its own opaque-origin frame. The page never receives shell access.
+// The harness is the first script in that frame and shares a JavaScript realm with the
+// code under test. It keeps private copies of every built-in it needs for assertions and
+// never iterates, destructures or reads a missing index of the test data. Page code that
+// later patches a prototype therefore cannot observe the steps or the expected values.
 function harness(index,key,steps,inspect,offset,invertLast){
+ 'use strict'
+ const call=Reflect.apply
  const send=parent.postMessage.bind(parent),listen=addEventListener.bind(window)
+ const getter=(proto,name)=>Object.getOwnPropertyDescriptor(proto,name).get
+ const doc=document,encode=JSON.stringify,decode=JSON.parse,text=String
+ // A plain record, not an Error. Stack hooks such as Error.prepareStackTrace never see a failure message.
+ const Fail=message=>({message})
+ const settle=Promise.resolve.bind(Promise)
+ const queryAll=Document.prototype.querySelectorAll,queryOne=Document.prototype.querySelector
+ const listLength=getter(NodeList.prototype,'length'),listItem=NodeList.prototype.item
+ const textOf=getter(Node.prototype,'textContent'),parentOf=getter(Node.prototype,'parentElement')
+ const attributeOf=Element.prototype.getAttribute,boxOf=Element.prototype.getBoundingClientRect
+ const styleOf=getComputedStyle,styleValue=CSSStyleDeclaration.prototype.getPropertyValue
+ const trim=String.prototype.trim,cut=String.prototype.slice
+ const fire=EventTarget.prototype.dispatchEvent
+ const KeyEvent=KeyboardEvent,PlainEvent=Event,TouchPoint=window.Touch,TouchInput=window.TouchEvent
+ const all=selector=>call(queryAll,doc,[selector])
+ const count=nodes=>call(listLength,nodes,[])
+ const first=nodes=>count(nodes)?call(listItem,nodes,[0]):undefined
+ const content=node=>call(trim,call(textOf,node,[]),[])
+ const short=(value,size)=>call(cut,text(value),[0,size])
+ const css=(node,name)=>call(styleValue,call(styleOf,window,[node]),[name])
+ const isAction=op=>op==='key'||op==='input'||op==='click'||op==='fixture'||op==='swipe'
  function visible(node){
-  if(!node||getComputedStyle(node).visibility!=='visible')return false
-  for(let el=node;el;el=el.parentElement){
-   const style=getComputedStyle(el)
-   if(style.display==='none'||style.opacity==='0')return false
+  if(!node||css(node,'visibility')!=='visible')return false
+  for(let el=node;el;el=call(parentOf,el,[])){
+   if(css(el,'display')==='none'||css(el,'opacity')==='0')return false
   }
   return true
+ }
+ function anyVisible(nodes){
+  for(let i=0,n=count(nodes);i<n;i++)if(visible(call(listItem,nodes,[i])))return true
+  return false
  }
  let loadError=''
  listen('error',e=>{
@@ -179,12 +208,13 @@ function harness(index,key,steps,inspect,offset,invertLast){
  document.currentScript.remove()
  // Register after the page scripts so synchronous load handlers run first.
  listen('DOMContentLoaded',()=>listen('load',async()=>{
-  let at=0,baseline
-  const trace=[]
+  let at=0,baseline,trace='',traced=0
+  const total=steps.length,last=steps[total-1]
   try{
-   if(loadError)throw Error(loadError)
+   if(loadError)throw Fail(loadError)
    if(inspect){
-    if(!document.body?.innerText.trim()&&!document.querySelector('canvas,svg,button,input,img'))throw Error('Empty pilot')
+    // Inspection reports what the page renders. Nothing here is secret.
+    if(!document.body?.innerText.trim()&&!document.querySelector('canvas,svg,button,input,img'))throw Fail('Empty pilot')
     const seen=new Map()
     for(const node of document.querySelectorAll('body,body *')){
      if(node.matches('script,style,template,noscript'))continue
@@ -198,59 +228,75 @@ function harness(index,key,steps,inspect,offset,invertLast){
    }
    // Observe the final assertion through the action sequence. Only failures
    // expose this short trace, so the author can localize the first wrong state.
-   const [kind,target,attribute]=steps.at(-1)
+   const kind=last[0],target=last[1],attribute=last.length>2?last[2]:undefined
    function valueOf(op,nodes,attr){
-    if(op==='count')return nodes.length
-    if(op==='visible')return Array.from(nodes).some(visible)
-    if(op==='text')return nodes[0]?.textContent.trim()
-    return nodes[0]?.getAttribute(attr)
+    if(op==='count')return count(nodes)
+    if(op==='visible')return anyVisible(nodes)
+    const node=first(nodes)
+    if(!node)return undefined
+    if(op==='text')return content(node)
+    return call(attributeOf,node,[attr])
    }
    function observe(action){
-    if(steps.length===1||!['text','attr','count','visible'].includes(kind))return
-    const nodes=document.querySelectorAll(target)
-    const value=valueOf(kind,nodes,attribute)
-    trace.push(action+' '+JSON.stringify(value??null).slice(0,45))
+    if(total===1||!(kind==='text'||kind==='attr'||kind==='count'||kind==='visible'))return
+    const value=valueOf(kind,all(target),attribute)
+    trace+=(traced++?' -> ':'')+action+' '+short(encode(value??null),45)
    }
    observe('load')
-   for(const [op,selector,v,w] of steps){
+   for(let i=0;i<total;i++){
+    const step=steps[i],size=step.length
+    const op=step[0],selector=step[1],v=size>2?step[2]:undefined,w=size>3?step[3]:undefined
     // Flush pending DOM microtasks without racing the headless virtual clock.
-    const prev=steps[at-1]
-    if(prev&&['key','input','click','fixture','swipe'].includes(prev[0])){
-     await Promise.resolve()
+    const prev=i?steps[i-1]:null
+    if(prev&&isAction(prev[0])){
+     await settle()
      observe(prev[0]+' '+prev[1]+(prev[0]==='key'?' '+prev[2]:''))
     }
-    if(loadError)throw Error(loadError)
+    if(loadError)throw Fail(loadError)
     at++
     // Global keyboard targets are event targets, not CSS selectors.
     if(op==='key'){
-     const target=selector==='document'?document:selector==='window'?window:document.querySelector(selector)
-     if(!target)throw Error('Missing '+selector)
-     target.dispatchEvent(new KeyboardEvent('keydown',{key:v,code:v,bubbles:true,cancelable:true}))
+     const target=selector==='document'?doc:selector==='window'?window:call(queryOne,doc,[selector])
+     if(!target)throw Fail('Missing '+selector)
+     call(fire,target,[new KeyEvent('keydown',{key:v,code:v,bubbles:true,cancelable:true})])
      continue
     }
-    const nodes=document.querySelectorAll(selector),el=nodes[0]
-    if(op!=='count'&&op!=='visible'&&!el)throw Error('Missing '+selector)
-    if(op==='remember'||op==='unchanged'){const current=v==='count'?nodes.length:el.textContent.trim();if(op==='remember')baseline=current;else if(invertLast&&at===steps.length?baseline===current:baseline!==current)throw Error(selector+' baseline '+baseline+' observed '+current);continue}
-    if(op==='fixture'){window.loadFixture(JSON.parse(v));continue}
+    const nodes=all(selector),el=first(nodes)
+    if(op!=='count'&&op!=='visible'&&!el)throw Fail('Missing '+selector)
+    if(op==='remember'||op==='unchanged'){
+     const current=v==='count'?count(nodes):content(el)
+     if(op==='remember')baseline=current
+     else if(invertLast&&at===total?baseline===current:baseline!==current)throw Fail(selector+' baseline '+baseline+' observed '+current)
+     continue
+    }
+    if(op==='fixture'){window.loadFixture(decode(v));continue}
     if(op==='swipe'){
-     const box=el.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2
-     for(const type of ['touchstart','touchmove','touchend']){
-      const offset=type==='touchstart'?0:80
-      const clientX=x+(v==='left'?-offset:v==='right'?offset:0)
-      const clientY=y+(v==='up'?-offset:v==='down'?offset:0)
-      const point=new Touch({identifier:1,target:el,clientX,clientY,pageX:clientX,pageY:clientY})
-      el.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,changedTouches:[point],touches:type==='touchend'?[]:[point]}))
+     const box=call(boxOf,el,[]),x=box.left+box.width/2,y=box.top+box.height/2
+     const phases=['touchstart','touchmove','touchend']
+     for(let n=0;n<3;n++){
+      const type=phases[n],shift=n?80:0
+      const clientX=x+(v==='left'?-shift:v==='right'?shift:0)
+      const clientY=y+(v==='up'?-shift:v==='down'?shift:0)
+      const point=new TouchPoint({identifier:1,target:el,clientX,clientY,pageX:clientX,pageY:clientY})
+      call(fire,el,[new TouchInput(type,{bubbles:true,cancelable:true,changedTouches:[point],touches:n===2?[]:[point]})])
      }
      continue
     }
     if(op==='click'){el.click();continue}
-    if(op==='input'){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));continue}
+    if(op==='input'){
+     el.value=v
+     call(fire,el,[new PlainEvent('input',{bubbles:true})])
+     call(fire,el,[new PlainEvent('change',{bubbles:true})])
+     continue
+    }
     const got=valueOf(op,nodes,v)
     const expected=op==='attr'?w:v
-    if(got!==expected)throw Error(selector+' expected '+JSON.stringify(expected)+' got '+String(JSON.stringify(got)).slice(0,130))
+    if(got!==expected)throw Fail(selector+' expected '+encode(expected)+' got '+short(encode(got),130))
    }
    send({index,key,passed:true},'*')
-  }catch(e){send({index,key,passed:false,error:(at?'Step '+at:'Startup')+' · '+String(e.message).slice(0,220)+(trace.length>1?' | '+steps.at(-1)[1]+' trace: '+trace.join(' -> ').slice(0,270):'')},'*')}
+  }catch(e){
+   send({index,key,passed:false,error:(at?'Step '+at:'Startup')+' · '+short(e.message,220)+(traced>1?' | '+last[1]+' trace: '+short(trace,270):'')},'*')
+  }
  },{once:true}),{once:true})
 }
 async function run(source,html,signal,inspect=false,options={}){
