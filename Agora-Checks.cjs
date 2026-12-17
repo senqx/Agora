@@ -13,6 +13,29 @@ const attribute=record({kind:{const:'attr'},selector:field,attribute:field,expec
 const format={type:'json_schema',json_schema:{name:'browser_suite',strict:true,schema:record({cases:{
  type:'array',minItems:1,maxItems:8,items:record({name:field,actions:{type:'array',items:action,maxItems:12},assertion:{anyOf:[assertion,attribute]}})
 }})}}
+// Each scenario starts from a fresh load. For the same action sequence and
+// observable, deterministic expectations cannot disagree across cases.
+function consistent(suite){
+ const expected=new Map()
+ for(const {name,steps} of suite){
+  const actions=[]
+  for(const step of steps){
+   const [op,target]=step
+   if(['click','input','key','swipe','fixture'].includes(op)){
+    if(op==='input'&&['body','html','document','window'].includes(target.trim().toLowerCase()))
+     throw Error('Input needs an editable control. Use key to send keyboard events to the page.')
+    actions.push(step)
+   }else if(['count','text','attr','visible'].includes(op)){
+    const key=JSON.stringify([actions,step.slice(0,-1)])
+    const prior=expected.get(key)
+    if(prior&&prior.value!==step.at(-1))
+     throw Error('Conflicting expectations in '+prior.name+' and '+name+' after the same actions. Check '+target+'.')
+    expected.set(key,{name,value:step.at(-1)})
+   }
+  }
+ }
+ return suite
+}
 // Authors can only append cases to the frozen regression suite.
 function stageTests(explore){
  const schema=structuredClone(format)
@@ -37,10 +60,10 @@ function extend(previous,added,explore=false){
   seen.add(key)
   all.push(c)
  }
- return JSON.stringify(parse(JSON.stringify(all)))
+ return JSON.stringify(consistent(parse(JSON.stringify(all))))
 }
 function compile(source,observations=[]){
- const suite=decode(source)
+ const suite=consistent(decode(source))
  // Apply the same checks to structured cases and to new proposals in legacy step format.
  // Archived suites are read with parse() and are never silently rewritten.
  for(const {steps} of suite){
@@ -273,7 +296,6 @@ function failedCases(results,independent=[]){
 }
 // Compare against the last retained build, never against a discarded rewrite.
 // Test names are labels. Positions identify distinct cases, even with duplicate labels.
-// An input-only update must agree with the already approved interaction.
 function validateFixtures(cases,model){
  if(!model)return
  for(const {steps} of cases)for(const [op,,value] of steps){
@@ -286,6 +308,7 @@ function validateFixtures(cases,model){
   }
  }
 }
+// An input-only update must agree with the already approved interaction.
 function keyboardReference(cases){
  return cases.map(c=>({...c,steps:c.steps.map(step=>{
   const [action,,direction]=step

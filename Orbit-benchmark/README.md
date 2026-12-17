@@ -9,6 +9,21 @@ Use a dedicated local Agora instance on port 4317. The setup command deletes the
 5. Inspect the outcome, including invalid drafts, response times, vote completeness, correction attempts, approved tests, browser results and launch documentation. Check gameplay independently before accepting a release. Agreement alone cannot establish accuracy. Record framework changes between trials. A new ID isolates project context but does not guarantee identical model outputs or clear provider-side logs.
 6. Save a summary outside team-visible directories. For a retry repeat from step 1, including setup. Use `node Orbit-benchmark/fresh.cjs reset` only to remove an idle fixture without creating its successor. Stop any temporary inference processes after the experiment.
 
+## Repeating the staged interface benchmark
+
+Use the setup above. Replace step 4 with `node agora.cjs run PROJECT --distributed --interfaces Orbit-benchmark/interfaces.json`. Replace PROJECT with the printed numeric ID. The interface file assigns separate owners and provides public examples for this benchmark. This evaluates an operator-specified decomposition. It does not measure how well an unassisted planner would design the team. The implementation model writes the helpers, static layout, integration, tests and additive feature on behalf of assigned agents. The smaller assigned models handle the planner, individual reviews and private votes.
+
+For the bounded reasoning configuration, start the implementation server with `--reasoning auto --reasoning-budget 768` and two slots. Set `AGORA_IMPLEMENTATION_THINKING=1` in the environment of the Agora server before launching it. A different provider may lack these options. Keep public model identities, server settings and the interface revision in your experiment notes. See [correction rules](../Agora-Corrections.md).
+
+### Independent inspection
+
+1. For a current project run `node Orbit-benchmark/verify.cjs PROJECT VERSION`. The 46 browser cases comprise 20 gameplay scenarios, two checks of printed numbers and 24 tests that isolate a single remaining pair. The original digest is verified before execution. Failures do not change the project.
+2. If these checks expose a last-pair defect in the terminal-state helper, the optional command `node Orbit-benchmark/inspect.cjs PROJECT INSPECTION --repair` creates a separate review. INSPECTION is a new positive sequence number. This command is specific to this defect. Use only a trusted local benchmark with its original loopback model servers available. It uses the original role profiles, implementation model and voters. Supply the same reasoning environment as the original run. It neither calls hosted services nor changes the original journal.
+3. The helper owner gets up to four targeted attempts. The owner cannot rewrite the page. Each edit is applied to the exact approved module and evaluated in isolated browser frames. A revision must pass all applicable cases and receive a private majority vote before the runner publishes it under `Orbit-benchmark-results/Inspection-PROJECT-INSPECTION/`. The directory also records local JSON events and inference metadata. Do not share that directory as a public download.
+4. To replay the recorded patch and run additional single-vacancy checks, use `node Orbit-benchmark/inspect.cjs PROJECT INSPECTION --verify`. This step needs a supported local browser and the preserved project files. No model server is needed. An archived `Orbit-benchmark-results/Alpha-PROJECT-backup/` snapshot takes precedence over the live project path. Verification checks internal consistency, voter membership and hashes. A local journal can be edited by its owner and provides no external proof of authenticity.
+
+Report clean-run results separately from later repairs. Include how many yes ballots came from unsupported objections. Independent browser checks are not independent samples of general task reliability.
+
 ## Monitoring a team
 
 Team Hub → Hub settings sets the maximum number of current teams, including drafts. The default is five. Lowering it preserves existing teams. Team IDs use the smallest free nonnegative integer. An unassigned project uses null. Project IDs remain separate. A team URL can refer to a different team after deletion. Save the project history before deleting or reusing a team.

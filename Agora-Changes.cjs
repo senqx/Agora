@@ -124,7 +124,8 @@ function repository(project,session){
  function commit(actor,files,subject,promote=false){
   check(Number.isSafeInteger(actor)&&actor>=0,'Invalid author')
   const entries=new Map()
-  if(head)for(const row of run(['ls-tree',head]).split('\n')){
+  const parent=head||approved
+  if(parent)for(const row of run(['ls-tree',parent]).split('\n')){
    const [info,name]=row.split('\t')
    check(filename(name)&&/^100644 blob [a-f0-9]+$/.test(info),'Unexpected project tree')
    entries.set(name,info)
@@ -138,7 +139,6 @@ function repository(project,session){
   env.GIT_AUTHOR_NAME=env.GIT_COMMITTER_NAME=author
   env.GIT_AUTHOR_EMAIL=env.GIT_COMMITTER_EMAIL=author+'@agora.invalid'
   env.GIT_AUTHOR_DATE=env.GIT_COMMITTER_DATE=new Date().toISOString()
-  const parent=head||approved
   const oid=run(['commit-tree',tree,...(parent?['-p',parent]:[])],subject.replace(/[\r\n]/g,' ').slice(0,180)+'\n')
   const updates=['update '+ref+' '+oid+' '+(head||zero)]
   if(promote)updates.push('update '+main+' '+oid+' '+(approved||zero))

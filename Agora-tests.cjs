@@ -219,6 +219,10 @@ test('Local Git keeps candidates off main and refuses a stale writer',t=>{
  assert.equal(git('show','work-1:index.html'),'unapproved')
  assert.equal(git('log','-1','--pretty=%an'),'A01')
  assert.throws(()=>repo.commit(1,{'../private':'invalid'},'No'))
+ const follow=changes.repository(1,2)
+ follow.commit(2,{'delta.js':'return 43'},'Fix delta',true)
+ assert.equal(git('show','main:index.html'),'approved')
+ assert.equal(git('show','main:delta.js'),'return 43')
  const tree=require(path.join(root,'Agora-Workspace.cjs')).open(1)
  const [grant]=changes.reserve('delta.js','',[{owner:2}])
  const e={type:'File accepted',actor:2,session:1,id:1,module:true,filename:'delta.js',grant,text:'return 42',commit:a}
@@ -376,6 +380,16 @@ test('A broken pilot stops after three attempts without assigning updates or rel
  assert.equal(files.length,3)
  assert.equal(events.filter(e=>e.type==='Tests approved').length,1)
  assert(!events.some(e=>e.milestone===2||['Stage approved','Approved'].includes(e.type)))
+})
+test('Identical actions cannot demand contradictory outcomes in one ballot or across stages',()=>{
+ const checks=require('./Agora-Checks.cjs')
+ const theme=value=>({name:value,steps:[['click','#theme'],['attr','html','data-theme',value]]})
+ const dark=theme('dark'),light=theme('light')
+ assert.throws(()=>checks.compile(JSON.stringify([dark,light])),/Conflicting/)
+ assert.throws(()=>checks.extend(JSON.stringify([dark]),[light],true),/Conflicting/)
+ assert.throws(()=>checks.compile(JSON.stringify([{name:'key',steps:[['input','body','ArrowLeft'],['text','#points','4']]}])),/editable/)
+ light.steps.unshift(['click','#theme'])
+ assert.equal(checks.compile(JSON.stringify([dark,light])).length,2)
 })
 test('Staged checks require distinct interactive cases, bounded data fixtures and a final assertion',async t=>{
  const checks=require('./Agora-Checks.cjs')

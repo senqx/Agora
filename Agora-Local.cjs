@@ -83,7 +83,7 @@ function selectRuntime(session,actor,ballot,type){
  const assigned=writing?session.implementation:session.assignments.find(s=>s.actor===actor)
  return {...assigned,actor,mode:ballot?'vote':writing?'implementation':'team'}
 }
-module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,prior,signal,auth,askUser,handoffs={},runChecks=checks.run,managerBrief='',availableSkills=[],workspace=null,originalRequest=''}){
+module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,prior,signal,auth,askUser,handoffs={},runChecks=checks.run,managerBrief='',availableSkills=[],workspace=null,originalRequest='',inspectRelease=null}){
  const scoped=!!(session.distributed&&session.implementation&&!session.auditGrid)
  const shared=session.distributed?require('./Agora-BrowserReview.cjs'):null
  if(meter){
@@ -444,6 +444,9 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   if(!accepted&&required)blocked('Unresolved revision · '+question)
   return {accepted,notes}
  }
+ // Trusted offline review of a released snapshot. Reuse the same model
+ // routing, ballot privacy and evidence rules without reopening its journal.
+ if(inspectRelease)return inspectRelease({ask,vote,event,verifyBuild})
  const author=actors.find(a=>/engineer|develop/i.test(a.role))||actors[0]
  const qa=actors.find(a=>a.id!==author.id&&/test|qa/i.test(a.role))||actors.find(a=>a.id!==author.id)
  const designer=actors.find(a=>a!==qa&&a!==author&&/design/i.test(a.role))||actors.find(a=>a!==qa&&a!==author)
