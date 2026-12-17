@@ -26,12 +26,12 @@ function cases(){
  const win=[fixture([1024,1024]),key('Left')]
  add('Win',...win,cell(0,2048),score(2048),status('You win'))
  add('Restart after win',...win,['click','#again'],occupied(2),score(0),status(''))
- add('No moves remain',fixture([8,8,32,64,32,64,16,32,16,32,64,16,32,64,16,32]),key('Left'),status('Game over'))
+ add('No moves remain',fixture([8,8,32,64,32,64,16,32,16,32,64,16,32,64,16,32]),key('Left'),status('Game over'),['visible','#notice',true])
  add('Theme round trip',theme('light'),['click','#theme'],theme('dark'),['click','#theme'],theme('light'))
  for(const [direction,dest] of [['left',4],['right',7],['up',1],['down',13]])
   add('Swipe '+direction,fixture({5:8}),['swipe','#sky',direction],cell(dest,8),occupied(2),score(0))
  add('Numbered moon is visible',fixture({6:128}),key('Right'),['visible','#sky .slot:nth-child(8)',true],['text','#sky .slot:nth-child(8)','128'])
- add('Winning number is printed',...win,['text','#sky .slot:nth-child(1)','2048'])
+ add('Winning number is printed',...win,['text','#sky .slot:nth-child(1)','2048'],['visible','#notice',true])
  return tests
 }
 async function verify(id,ver){

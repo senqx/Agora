@@ -103,7 +103,7 @@ function interfaces(raw,actors){
   }
  }
  if((gates.pilot?.length||0)+(gates.update?.length||0)>8)throw Error('Use at most eight public browser checks across both stages.')
- return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks,gates,appendScript:raw.appendScript===true}
+ return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks,gates,appendScript:raw.appendScript===true,swipesAsArrows:raw.swipesAsArrows===true}
 }
 module.exports.interfaces=interfaces
 async function schedule(manager,goal,prompt,ask){

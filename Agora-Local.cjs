@@ -478,7 +478,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   err.code='REVIEW_BLOCKED'
   throw err
  }
- let repairBase,merged,testSource,frozen
+ let repairBase,merged,testSource,frozen,approvedPilot
  async function reviewed(...items){
   const jobs=items.map(([agent,type,instruction,question,context='',limit=360,item,observations])=>({observations,agent,type,instruction,question,context,limit,item,attempt:0,draft:'',seen:new Set()}))
   // Carry advice across an explicit restart only for the same rejected task and goal.
@@ -613,8 +613,19 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     if(type==='Acceptance scenarios'){
      try{
       const added=checks.compile(draft,job.observations)
-      draft=item?.milestone?checks.extend(frozen,added,item.explore):JSON.stringify(added)
+      const proposal=item?.milestone?checks.extend(frozen,added,item.explore):JSON.stringify(added)
+      if(item?.milestone===2&&interfaces?.swipesAsArrows){
+       if(!item.explore&&!added.some(c=>c.steps.some(step=>step[0]==='swipe')))
+        throw Error('Use a swipe in an update case.')
+       const reference=checks.keyboardReference(added)
+       const verified=await verifyBuild(JSON.stringify(reference),approvedPilot,signal)
+       const failures=verified.filter(c=>!c.passed)
+       if(failures.length)throw Error('Proposed expectations contradict the approved keyboard pilot. Check fixture positions and the stated requirements. '+failures.map(x=>x.name+' '+x.error).join(' · ').slice(0,460))
+      }
+      draft=proposal
      }catch(err){
+      signal.throwIfAborted()
+      if(err.code==='BROWSER_UNAVAILABLE')throw err
       job.duplicate=true;if(item)item.status='Repair';job.notes='Correct the invalid executable suite. '+err.message;job.draft=draft
       event('Invalid tests',job.notes,{actor:agent.id,attempt})
       return
@@ -1140,8 +1151,11 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    Object.assign(t,{milestone,explore,pilot:{ticket:ticket.id,version,digest,event:submitted.id}})
    ticket.dependsOn.push(t.id)
    event('Handoff',name+' loaded. '+title+' can begin.',{ticket:t.id,sourceTicket:ticket.id,actor:author.id,to:tester.id,version,digest})
-   const context='Current requirements: '+(interfaces?(pilot?interfaces.pilot:interfaces.update)+'\nQA interface: '+interfaces.qa:goal)+'\nRendered elements: '+JSON.stringify(observations)+'\n'+(frozen?'Already covered (do not repeat): '+frozen:'')
-   const prompt=checks.instruction.replace('Write three distinct deterministic cases.',explore?'Write one deterministic case.':'Write two or three deterministic cases.')+' '+scope+' For random state, begin with kind fixture, selector body and value a JSON string passed to window.loadFixture. Then exercise a real action. For swipe use the target selector and value left, right, up or down. Test visible results. Do not just count a fixed ID. Output ONLY new cases.'
+   const context='Current requirements: '+(interfaces?(pilot?interfaces.pilot:explore?interfaces.pilot:interfaces.update)+'\nQA interface: '+interfaces.qa:goal)+'\nRendered elements: '+JSON.stringify(observations)+'\n'+(frozen?'Already covered (do not repeat): '+frozen:'')
+   let prompt=checks.instruction.replace('Write three distinct deterministic cases.',explore?'Write one deterministic case.':'Write two or three deterministic cases.')+' '+scope+' For random state, begin with kind fixture, selector body and value a JSON string passed to window.loadFixture. Then exercise a real action. For swipe use the target selector and value left, right, up or down. Test visible results. Do not just count a fixed ID. Output ONLY new cases.'
+   if(interfaces?.swipesAsArrows&&!pilot)prompt+=explore
+    ?' Check a separate existing control such as reset, including the actual click and final assertion. Avoid another swipe.'
+    :' Write exactly two cases. Cover one horizontal swipe and one vertical swipe. Recheck coordinates. Swipes must produce the same outcomes as equivalent keyboard actions.'
    const [approved]=await reviewed([tester,'Acceptance scenarios',prompt,'Approve the '+title.toLowerCase()+' for this version?',context,1800,t,observations])
    return approved.draft
   }
@@ -1221,6 +1235,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     const base=ticket
     goal=fullGoal+'\nUpdate the working pilot: '+schedule.update+goal.slice(pilotGoalLength)
     ticket=add(p.name+' · Update',author.id,schedule.update,[base.id])
+    approvedPilot=html
     last=html;feedback='';spec=schedule.update
     suite=null;suiteHash=null;retained=null;triedAlternatives=false
     event('Stage started','2 of 2 · Update · '+schedule.update,{actor:0,milestone:2,baseVersion:version,baseDigest:digest})

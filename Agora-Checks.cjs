@@ -273,6 +273,13 @@ function failedCases(results,independent=[]){
 }
 // Compare against the last retained build, never against a discarded rewrite.
 // Test names are labels. Positions identify distinct cases, even with duplicate labels.
+// An input-only update must agree with the already approved interaction.
+function keyboardReference(cases){
+ return cases.map(c=>({...c,steps:c.steps.map(step=>{
+  const [action,,direction]=step
+  return action==='swipe'?['key','body','Arrow'+direction[0].toUpperCase()+direction.slice(1)]:step
+ })}))
+}
 function publicCases(gates,milestone){
  return [...(gates?.pilot||[]),...(milestone===2?gates?.update||[]:[])]
 }
@@ -285,4 +292,4 @@ function compare(previous,current){
  })
  return {fixed,regressed,improved:fixed.length>0&&regressed.length===0}
 }
-module.exports={publicCases,stageTests,extend,failedCases,outcomes,compare,parse,compile,format,run,instruction,hash,browser}
+module.exports={keyboardReference,publicCases,stageTests,extend,failedCases,outcomes,compare,parse,compile,format,run,instruction,hash,browser}

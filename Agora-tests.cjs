@@ -368,6 +368,10 @@ test('Staged checks require distinct interactive cases, bounded data fixtures an
  const c={name:'increment',steps:[fixture,['click','button'],['text','output','8']]}
  const gesture={name:'gesture',steps:[['swipe','body','right'],['text','output','9']]}
  const gates={pilot:[c],update:[gesture]}
+ const reference=checks.keyboardReference([c,gesture])
+ assert.deepEqual(reference[0],c)
+ assert.deepEqual(reference[1].steps,[['key','body','ArrowRight'],['text','output','9']])
+ assert.equal(gesture.steps[0][0],'swipe')
  assert.deepEqual(checks.publicCases(gates,1),[c])
  assert.deepEqual(checks.publicCases(gates,2),[c,gesture])
  const prop=attribute=>checks.compile(JSON.stringify({cases:[{name:'read',actions:[],assertion:{kind:'attr',selector:'output',attribute,expected:'8'}}]}))[0].steps[0]
