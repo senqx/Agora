@@ -24,6 +24,8 @@ function channelPool(net,route,report){
   nodes.set(id,worker)
   worker.on('message',v=>pending.get(v.reply)?.finish(v.error?Error(label(id)+' · '+v.error):null,v))
   worker.on('error',err=>{for(const p of pending.values())if(p.id===id)p.finish(err)})
+  // A worker that stops without an error would otherwise leave its request waiting for the timeout.
+  worker.on('exit',()=>{for(const p of pending.values())if(p.id===id)p.finish(Error(label(id)+' stopped before replying'))})
  }
  async function send(from,to,kind,data){
   let payload={from,kind,data}

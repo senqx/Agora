@@ -123,4 +123,9 @@ async function verifyRelease(){
  console.log(rows.length+'/'+tests.length+' checks passed on the approved owner patch, SHA-256 '+digest)
 }
 const run=mode==='--verify'?verifyRelease():develop({r,p:{brief:team.purpose,criteria:'Preserve all original behavior. A full board may end only if no horizontal or vertical merge is possible.'},actors,session,emit,signal:controller.signal,auth:()=>null,inspectRelease})
-run.catch(e=>{console.error(e.message);process.exitCode=1}).finally(()=>{clearTimeout(stop);if(mode==='--repair')fs.writeFileSync(path.join(output,'calls.json'),JSON.stringify(session.inference,null,2))})
+run.catch(e=>{console.error(e.message);process.exitCode=1}).finally(()=>{
+ clearTimeout(stop)
+ if(mode!=='--repair')return
+ try{fs.writeFileSync(path.join(output,'calls.json'),JSON.stringify(session.inference,null,2))}
+ catch(e){console.error('Could not save calls.json:',e.message);process.exitCode=1}
+})

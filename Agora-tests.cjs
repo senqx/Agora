@@ -416,8 +416,9 @@ test('Data-only interface contracts separate layout, behavior and integration wi
  assert.throws(()=>plan.interfaces(spec,[{id:9}]),/owner/)
  assert.throws(()=>plan.interfaces({...spec,gates:{pilot:[{name:'Invalid',steps:[['click','button']]}]}},actors),/assertion/)
 })
-test('Agent browser cases can address document or window key handlers without creating fake DOM elements',async()=>{
+test('Agent browser cases can address document or window key handlers without creating fake DOM elements',async t=>{
  const checks=require('./Agora-Checks.cjs')
+ if(!checks.browser())return t.skip('Install a supported browser')
  const page='<output>untouched</output><script>for(const t of [window,document])t.addEventListener("keydown",e=>{if(e.target===t)document.querySelector("output").textContent=e.key})</script>'
  const tests=['document','window','missing'].map(name=>({name,steps:[['key',name,'x'],['text','output','x']]}))
  const result=await checks.run(JSON.stringify(tests),page)
@@ -439,8 +440,9 @@ test('Orbit boundary suite covers every on-board edge exactly once',()=>{
  }
  assert.equal(pairs.size,24)
 })
-test('Composed modules call approved prerequisites inside the isolated browser',async()=>{
+test('Composed modules call approved prerequisites inside the isolated browser',async t=>{
  const plan=require('./Agora-Plan.cjs'),checks=require('./Agora-Checks.cjs'),changes=require('./Agora-Changes.cjs')
+ if(!checks.browser())return t.skip('Install a supported browser')
  const parent={fn:'double',signature:'double(x)',file:'double.js',source:'function double(x){return 2*x}'}
  const child={fn:'sum',file:'sum.js',signature:'sum(x)',imports:['double'],source:'function sum(x){return double(x)+1}',examples:[[[3],7]]}
  const modules=[parent,child]

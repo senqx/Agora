@@ -20,7 +20,7 @@ function create(name){
  const fixture=path.join(root,'Agora-Benchmark')
  fs.mkdirSync(path.join(d,'Agora-Benchmark'))
  for(const entry of fs.readdirSync(fixture,{withFileTypes:true})){
-  if(!entry.isFile()||!/.(?:js|cjs|html|md|txt|json)$/.test(entry.name))continue
+  if(!entry.isFile()||!/\.(?:js|cjs|html|md|txt|json)$/.test(entry.name))continue
   fs.copyFileSync(path.join(fixture,entry.name),path.join(d,'Agora-Benchmark',entry.name))
  }
  for(const f of [...runtime,'Estuary.json','preflight.cjs'])fs.copyFileSync(path.join(root,f),path.join(d,f))

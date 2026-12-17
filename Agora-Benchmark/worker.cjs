@@ -22,8 +22,10 @@ function browser(html){
  const {execFileSync}=require('node:child_process')
  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'agora-tide-'))
  try{
- const exe=process.env.AGORA_CHROME||[(process.env.ProgramFiles||process.env.PROGRAMFILES||'C:/Program Files')+'\\Google\\Chrome\\Application\\chrome.exe',(process.env['ProgramFiles(x86)']||process.env['PROGRAMFILES(X86)'])+'\\Microsoft\\Edge\\Application\\msedge.exe','/usr/bin/chromium','/usr/bin/google-chrome','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(x=>fs.existsSync(x))
- if(!exe)throw Error('Set AGORA_CHROME to a local Chrome or Edge executable.')
+ // Use the same detection as the rest of Agora. AGORA_CHROME is the older name for AGORA_BROWSER.
+ const legacy=process.env.AGORA_CHROME
+ const exe=require('../Agora-Checks.cjs').browser()||(legacy&&path.isAbsolute(legacy)&&fs.existsSync(legacy)?legacy:null)
+ if(!exe)throw Error('Set AGORA_BROWSER to the absolute path of Chrome, Chromium or Edge.')
  const file=path.join(dir,'trial.html')
  fs.writeFileSync(file,html.replace('</body>',()=>'<script>'+read('browser-check.js').replace('__WIN__',read('win.json').replace(/^\uFEFF/,''))+'</script></body>'))
  const views=[]

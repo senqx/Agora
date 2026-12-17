@@ -1,7 +1,7 @@
 'use strict'
 const fs=require('fs')
 const path=require('path'), {execFileSync}=require('child_process')
-const root=path.dirname(__dirname);process.chdir(root)
+const root=fs.realpathSync(path.dirname(__dirname));process.chdir(root)
 const registry=require('../agora.cjs')
 const api=registry.connect()
 const cli=(...args)=>execFileSync(process.execPath,['agora.cjs',...args],{encoding:'utf8',windowsHide:true})
@@ -10,7 +10,7 @@ async function main(){
  const lock=JSON.parse(fs.readFileSync('.agora-runtime.lock','utf8'))
  if(!lock.instance||lock.instance!==(await api('/runtime')).instance)throw Error('Start Agora from this installation and check AGORA_PORT before resetting fixtures.')
  const [teams,projects]=await Promise.all([api('/teams'),api('/projects')])
- if(teams.some(t=>t.running||t.name!==spec.name)||projects.some(p=>p.running||p.name!=='Orbit Lab'))throw Error('Only idle Orbit benchmark fixtures can be reset.')
+ if(teams.some(t=>t.running||t.name!==spec.name)||projects.some(p=>p.name!=='Orbit Lab'))throw Error('Only idle Orbit benchmark fixtures can be reset.')
  const ids=new Set(teams.map(t=>t.id))
  if(projects.some(p=>!ids.has(p.team)||p.brief!==spec.purpose))throw Error('Unrelated project detected')
  const old=teams.length?JSON.parse(fs.readFileSync('Agora-teams.json')).filter(t=>ids.has(t.id)):[]

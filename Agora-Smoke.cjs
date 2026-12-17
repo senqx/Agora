@@ -167,7 +167,12 @@ function create({inspect,atomic,complete,dir=__dirname}){
    report.status=report.status==='stopping'?'cancelled':'complete'
    report.finished=new Date().toISOString()
    atomic(file(id),report)
-  }).catch(()=>{report.status='failed'}).finally(()=>active.delete(id))
+  }).catch(()=>{
+   // Record the failure. An unsaved report would reappear as interrupted after a restart.
+   report.status='failed'
+   report.finished=new Date().toISOString()
+   try{atomic(file(id),report)}catch{console.error('Could not save the smoke test report for team '+id+'.')}
+  }).finally(()=>active.delete(id))
   return view(id)
  }
  return {command,view,active,remove:id=>fs.rmSync(file(id),{force:true})}

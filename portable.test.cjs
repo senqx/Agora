@@ -69,6 +69,8 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults',{timeout:120
  assert.deepEqual(await (await fetch(url+'/projects')).json(),[])
 })
 test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:240000},async t=>{
+ // The run ends with real browser checks. Without a browser the project blocks by design.
+ if(!require('./Agora-Checks.cjs').browser())return t.skip('Install a supported browser')
  const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
  const dir=path.join(root,'runs','trial')
  const hits=new Map(),turns=[]
