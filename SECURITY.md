@@ -15,4 +15,4 @@ Examples worth reporting include a website issuing commands to the local service
 - **Generated files.** Inspect source before opening an artifact. Review and browser checks can miss dangerous behavior. Use an isolated environment for unfamiliar code.
 - **Local records.** The journal can contain private ballots, model responses and operator messages. Store backups privately. When reporting problems, share a small sanitized reproduction.
 
-See [provider authentication](Agora-Operator-Guide.md#authentication), [storage and recovery](Agora-Operator-Guide.md#storage-and-operational-recovery) and [communication plugins](Agora-Operator-Guide.md#communication-plugins).
+See [provider authentication](docs/operator-guide.md#authentication), [storage and recovery](docs/operator-guide.md#storage-and-operational-recovery) and [communication plugins](docs/operator-guide.md#communication-plugins).

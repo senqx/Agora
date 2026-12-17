@@ -16,20 +16,26 @@ node --run test
 The suite uses temporary workspaces and fixture providers. It needs no model downloads or paid credentials. Check the skipped count, since missing Git or a browser can skip relevant tests. The equivalent explicit command is below.
 
 ```sh
-node --test Agora-tests.cjs portable.test.cjs smoke.test.cjs workflow.test.cjs
+node --test test/core.test.cjs test/portable.test.cjs test/smoke.test.cjs test/workflow.test.cjs
 ```
 
 To exercise the UI, follow the [model-free walkthrough](README.md#explore-without-a-model). Stop the idle server with Ctrl+C when you finish.
 
 ## Find the right code
 
+`agora.cjs` is the only file you run. Code is in `src/`, pages in `web/` and suites in `test/`. Workspace data such as teams, projects and the model cache is written to the repository root and ignored by Git.
+
 | Area | Start here |
 | --- | --- |
-| Terminal and local HTTP service | [agora.cjs](agora.cjs) and [Agora-Control.cjs](Agora-Control.cjs) |
-| Team setup and monitoring | [TeamHub.html](TeamHub.html) and [Workspace.html](Workspace.html) |
-| Delegation and review | [Agora-Plan.cjs](Agora-Plan.cjs), [Agora-Investigation.cjs](Agora-Investigation.cjs) and [Agora-Voting.cjs](Agora-Voting.cjs) |
-| Browser evidence and corrections | [Agora-Checks.cjs](Agora-Checks.cjs), [Agora-Evidence.cjs](Agora-Evidence.cjs) and the [correction rules](Agora-Corrections.md) |
-| Files and history | [Agora-Workspace.cjs](Agora-Workspace.cjs), [Agora-Storage.cjs](Agora-Storage.cjs) and [Agora-audit.cjs](Agora-audit.cjs) |
+| Terminal commands and model registry | [src/cli.cjs](src/cli.cjs) and [src/registry.cjs](src/registry.cjs) |
+| Local HTTP service | [src/server.cjs](src/server.cjs), [src/routes.cjs](src/routes.cjs) and [src/web.cjs](src/web.cjs) |
+| Teams, projects and sessions | [src/hub.cjs](src/hub.cjs), [src/engine.cjs](src/engine.cjs) and [src/setup.cjs](src/setup.cjs) |
+| Voting model and team search | [src/simulator.cjs](src/simulator.cjs) and [src/optimizer.cjs](src/optimizer.cjs) |
+| Team setup and monitoring pages | [web/team-hub.html](web/team-hub.html) and [web/workspace.html](web/workspace.html) |
+| Delegation and review | [src/develop.cjs](src/develop.cjs), [src/plan.cjs](src/plan.cjs), [src/investigation.cjs](src/investigation.cjs) and [src/voting.cjs](src/voting.cjs) |
+| Browser evidence and corrections | [src/checks.cjs](src/checks.cjs), [src/evidence.cjs](src/evidence.cjs) and the [correction rules](docs/corrections.md) |
+| Files and history | [src/workspace.cjs](src/workspace.cjs), [src/storage.cjs](src/storage.cjs) and [src/audit.cjs](src/audit.cjs) |
+| Benchmarks and examples | [benchmarks/](benchmarks) and [examples/](examples) |
 
 ## Show that the change works
 
@@ -37,7 +43,7 @@ To exercise the UI, follow the [model-free walkthrough](README.md#explore-withou
 - **Review policy.** Include both a valid proposal and a counterexample. Keep individual ballots private from peers. A majority must never bypass a mandatory failure.
 - **UI.** Check both themes, keyboard navigation and a narrow window. Use the sample team for screenshots.
 - **Benchmark.** Record the revision, public model IDs, role distribution, completion time, incomplete decisions and independent checks. Include unsuccessful runs. Agreement with the final vote measures consensus.
-- **Runtime files.** If you add a module needed in portable installations, check the runtime file list in [agora.cjs](agora.cjs) and run [portable.test.cjs](portable.test.cjs).
+- **Runtime files.** If you add a module needed in portable installations, add it to the runtime file list in [src/registry.cjs](src/registry.cjs) and run [test/portable.test.cjs](test/portable.test.cjs).
 
 ## Submit a focused pull request
 

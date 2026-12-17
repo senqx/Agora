@@ -29,7 +29,7 @@ body:
       label: Steps to reproduce
       description: Start from a clean workspace if possible. Mention whether a live model is needed.
       placeholder: |
-        1. Import team.example.json
+        1. Import examples/team.example.json
         2. Open Mosaic Lab
         3. Select a group
     validations:

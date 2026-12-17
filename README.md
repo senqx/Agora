@@ -43,10 +43,10 @@ Open [Team Hub](http://127.0.0.1:4317/) and leave the terminal running. On Windo
 
 ### Explore without a model
 
-In a second terminal in the same directory, run this once to create the [sample team](team.example.json).
+In a second terminal in the same directory, run this once to create the [sample team](examples/team.example.json).
 
 ```sh
-node agora.cjs team-new team.example.json
+node agora.cjs team-new examples/team.example.json
 node agora.cjs teams
 ```
 
@@ -54,8 +54,8 @@ Refresh Team Hub and open **Mosaic Lab → Build** to reproduce the view above. 
 
 ## Your first project
 
-1. **Connect a model.** Open **Models** to [start a catalog model](Agora-Operator-Guide.md#local-models-and-the-team-smoke-test) or register a local provider. The first catalog download can be several gigabytes. Browser checks require Chrome, Chromium or Edge. If `doctor` cannot find one, set `AGORA_BROWSER` to its executable path.
-2. **Choose the team.** Use Mosaic Lab or select **Create team** and review the suggested roles. Assign a model to each agent in Workspace, including the orchestrator, or set a default using the CLI below. You can [initialize each agent separately](Agora-Operator-Guide.md#individual-initialization).
+1. **Connect a model.** Open **Models** to [start a catalog model](docs/operator-guide.md#local-models-and-the-team-smoke-test) or register a local provider. The first catalog download can be several gigabytes. Browser checks require Chrome, Chromium or Edge. If `doctor` cannot find one, set `AGORA_BROWSER` to its executable path.
+2. **Choose the team.** Use Mosaic Lab or select **Create team** and review the suggested roles. Assign a model to each agent in Workspace, including the orchestrator, or set a default using the CLI below. You can [initialize each agent separately](docs/operator-guide.md#individual-initialization).
 3. **Send a brief.** Open chat in the lower right of Workspace. Try a small request with an observable result.
 
    > Build an offline scorekeeper for two players. Start both scores at zero. Give each player a +1 button. Reset must clear both scores, even after only one player has scored.
@@ -73,7 +73,7 @@ node agora.cjs models
 node agora.cjs bind lab "MODEL_ID"
 ```
 
-This sets the default for unassigned agents. Check overrides with `node agora.cjs agents TEAM_ID`. See [authentication](Agora-Operator-Guide.md#authentication) and [adapters for other providers](Agora-Operator-Guide.md#provider-and-adapter-contract).
+This sets the default for unassigned agents. Check overrides with `node agora.cjs agents TEAM_ID`. See [authentication](docs/operator-guide.md#authentication) and [adapters for other providers](docs/operator-guide.md#provider-and-adapter-contract).
 
 </details>
 
@@ -87,7 +87,7 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 | Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |
 | Escalate | After bounded retries, the orchestrator asks for your direction. Your answer is binding. The resulting work still goes through review and testing. |
 
-For the scorekeeper, a reset test that starts at zero can pass even if the button does nothing. Agora runs a control that omits the last action. If the assertion still passes, the test has failed to show that the action matters. [Read the correction rules](Agora-Corrections.md).
+For the scorekeeper, a reset test that starts at zero can pass even if the button does nothing. Agora runs a control that omits the last action. If the assertion still passes, the test has failed to show that the action matters. [Read the correction rules](docs/corrections.md).
 
 **Measure correctness separately from agreement.** Agents can share the same blind spot. The 95% team admission threshold depends on assumptions about agent performance. Treat an approved build as ready for inspection and verify important behavior independently.
 
@@ -103,7 +103,7 @@ node agora.cjs answer PROJECT_ID REQUEST_ID "Keep the current layout. Fix the re
 node agora.cjs watch PROJECT_ID
 ```
 
-Closing the browser leaves the team running. Keep the service alive while decisions are pending. Use `pause` and `resume` for a temporary break. [Operator direction and recovery](Agora-Operator-Guide.md#operator-direction)
+Closing the browser leaves the team running. Keep the service alive while decisions are pending. Use `pause` and `resume` for a temporary break. [Operator direction and recovery](docs/operator-guide.md#operator-direction)
 
 </details>
 
@@ -113,16 +113,16 @@ Each normal development decision uses three model calls per voter before retries
 
 | Experiment | Voters | What to compare |
 | --- | ---: | --- |
-| [Estuary](Estuary-benchmark.md) | 21 | Run the same brief in isolated workspaces and compare results across models. |
-| [Orbit](Orbit-benchmark/README.md) | 15 | Inspect staged development, specialist roles and the effect of a predefined division of work. |
+| [Estuary](benchmarks/estuary/README.md) | 21 | Run the same brief in isolated workspaces and compare results across models. |
+| [Orbit](benchmarks/orbit/README.md) | 15 | Inspect staged development, specialist roles and the effect of a predefined division of work. |
 
 > [!WARNING]
 > Run Orbit in a separate installation. Its setup and reset commands remove matching idle benchmark data.
 
 ## Help and development
 
-- [Operator guide](Agora-Operator-Guide.md) · [Troubleshooting](Agora-Operator-Guide.md#troubleshooting) · [CLI reference](Agora-Operator-Guide.md#terminal-reference)
-- [Contributing and running tests](CONTRIBUTING.md) · [Implementation review](Agora-Review.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)
+- [Operator guide](docs/operator-guide.md) · [Troubleshooting](docs/operator-guide.md#troubleshooting) · [CLI reference](docs/operator-guide.md#terminal-reference)
+- [Contributing and running tests](CONTRIBUTING.md) · [Implementation review](docs/implementation-review.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)
 - [Security and private reports](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 Keep the service on loopback. Back up local projects and team data separately before upgrading. Check what your providers and plugins can see before sharing code. A fresh clone contains no private workspace history or credentials.

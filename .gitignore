@@ -6,8 +6,7 @@
 /agora-test-*/
 /*.json
 !/package.json
-!/Estuary.json
-!/Historical.json
+!/package-lock.json
 /Agora-artifacts/
 /*.tmp
 /*.deleting
@@ -19,12 +18,10 @@ node_modules/
 *.key
 *.pem
 .DS_Store
-/Agora-Benchmark/output/
-/Agora-Benchmark/releases/
+/benchmarks/tideglass/output/
+/benchmarks/tideglass/releases/
 /Tideglass-*.html
 
 /projects/
 /library/
-!/team.example.json
-!/team.distributed.json
 /.agora-models/

@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/senqx/Agora/security/advisories/new
     about: Share sensitive findings directly with the maintainers.
   - name: Setup and troubleshooting
-    url: https://github.com/senqx/Agora/blob/main/Agora-Operator-Guide.md#troubleshooting
+    url: https://github.com/senqx/Agora/blob/main/docs/operator-guide.md#troubleshooting
     about: Check common startup, provider and project issues.

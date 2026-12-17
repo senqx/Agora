@@ -1,0 +1,77 @@
+'use strict'
+// Model providers, bindings and the client used by the terminal commands.
+const fs=require('node:fs'),path=require('node:path')
+const {root}=require('./paths.cjs')
+const config=path.join(root,'agora.models.json')
+function load(){return fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8').replace(/^\uFEFF/,'')):{providers:[],bindings:[]}}
+function save(c){require('./storage.cjs').atomic(config,c)}
+function local(url){
+ let u
+ try{u=new URL(url)}catch{throw Error('Use http://127.0.0.1:PORT/v1')}
+ if(u.protocol!=='http:'||!['localhost','127.0.0.1'].includes(u.hostname)||!u.port||Number(u.port)<1024||u.pathname.replace(/\/$/,'')!=='/v1'||u.username||u.password||u.hash||u.search)throw Error('Use http://127.0.0.1:PORT/v1')
+ return 'http://127.0.0.1:'+u.port+'/v1'
+}
+function resolve(team,actor,c=load()){
+ const candidates=['A'+String(actor?.id??0).padStart(2,'0'),actor?.role||'Orchestrator','*']
+ for(const scope of [String(team),'*'])for(const target of candidates){
+  const b=c.bindings.find(b=>b.team===scope&&b.target===target)
+  if(b){
+   const p=c.providers.find(p=>p.name===b.provider)
+   if(!p)throw Error('Missing provider '+b.provider)
+   return {provider:p.name,endpoint:local(p.url),model:b.model}
+  }
+ }
+ throw Error('No model assigned for '+candidates[0]+'. Set a default binding first.')
+}
+function auth(provider){return process.env['AGORA_TOKEN_'+provider.toUpperCase()]||''}
+async function models(p){
+ const key=auth(p.name)
+ const res=await fetch(local(p.url)+'/models',{headers:key?{Authorization:'Bearer '+key}:{},redirect:'error',signal:AbortSignal.timeout(8000)})
+ if(!res.ok)throw Error('HTTP '+res.status)
+ const list=(await res.json()).data
+ if(!Array.isArray(list))throw Error('Missing models list')
+ return list.map(x=>x.id)
+}
+// Every file a portable copy of the installation needs, relative to the installation root.
+const runtime=[
+ 'agora.cjs',
+ ...['activity','assignments','audit','bridge','browser-review','changes','chat','checks','cli','develop','engine','evidence','hub','investigation','lock','optimizer','pages','paths','plan','plugins','public-models','registry','routes','server','setup','simulator','smoke','storage','voting','web','workspace'].map(name=>'src/'+name+'.cjs'),
+ ...['brand','orchestrator','sizing','smoke','team-hub','team-lab','workspace'].map(name=>'web/'+name+'.html'),
+ ...['Iris-17-dark','Iris-17-light','Loading-dark','Loading-light'].map(name=>'web/assets/Agora-'+name+'.svg'),
+ ...['bench-engine.js','bench-game.html','bench-qa.cjs','browser-check.js','index.html','run.cjs','win.json','worker.cjs'].map(name=>'benchmarks/tideglass/'+name),
+ 'examples/ollama-adapter.cjs'
+]
+function dashboardPort(){
+ const port=Number(process.env.AGORA_PORT||4317)
+ if(!Number.isInteger(port)||port<1024||port>65535)throw Error('AGORA_PORT must be between 1024 and 65535.')
+ return port
+}
+function workspaceInstance(port){
+ const file=path.join(root,'.agora-runtime.lock')
+ if(!fs.existsSync(file))throw Error('Start this workspace first with node agora.cjs serve.')
+ let lock
+ try{lock=JSON.parse(fs.readFileSync(file,'utf8'))}catch{}
+ if(!lock?.instance||lock.port!==port)throw Error('Check the workspace folder and AGORA_PORT. Use the same installation in both terminals.')
+ return lock.instance
+}
+function connect(){
+ const port=dashboardPort(),url='http://127.0.0.1:'+port
+ let instance
+ return async function service(route,body){
+  instance??=workspaceInstance(port)
+  const headers={'X-Agora-Instance':instance}
+  if(body)Object.assign(headers,{origin:url,'Content-Type':'application/json'})
+  let r
+  try{
+   r=await fetch(url+route,{method:body?'POST':'GET',headers,redirect:'error',body:body?JSON.stringify(body):undefined})
+  }catch(e){
+   if(e.cause?.code==='ECONNREFUSED')throw Error('No Agora server at '+url+'. Start this workspace with node agora.cjs serve.')
+   throw e
+  }
+  if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Unexpected response. Check the Agora address and AGORA_PORT.')
+  const result=await r.json()
+  if(!r.ok)throw Error(result.error||'Agora returned HTTP '+r.status)
+  return result
+ }
+}
+module.exports={connect,runtime,resolve,load,auth,local,models,save,dashboardPort}

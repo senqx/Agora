@@ -6,6 +6,6 @@
   "scripts": {
     "start": "node agora.cjs serve",
     "doctor": "node agora.cjs doctor",
-    "test": "node --test Agora-tests.cjs portable.test.cjs smoke.test.cjs workflow.test.cjs"
+    "test": "node --test test/core.test.cjs test/portable.test.cjs test/smoke.test.cjs test/workflow.test.cjs"
   }
 }
