@@ -1,184 +1,799 @@
-<!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Agora • Majority lab</title>
-<style>
-*{box-sizing:border-box}body{background:#eef1ee;color:#183237;font:15px/1.45 system-ui;margin:auto;max-width:1250px;padding:24px}header,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding-bottom:15px;border-bottom:1px solid #c2cecb}strong{letter-spacing:2px}h1{font:normal clamp(32px,4vw,48px) Georgia;margin:20px 0 5px}p{margin:6px 0;color:#456066}h2{font-size:18px;margin:0 0 10px}button,input,select{font:inherit;border:1px solid #bfcdcb;color:inherit;background:white;border-radius:7px;padding:8px;max-width:100%}button{cursor:pointer;padding:7px 12px;font-weight:600;font-size:13px}button:hover{background:#d8f0e8}button:disabled{opacity:.5;cursor:default}.grid{display:grid;grid-template-columns:290px minmax(0,1fr);gap:18px;margin-top:20px}section,aside,article{border-radius:14px;background:white;border:1px solid #dae2df;padding:19px}aside{align-self:start}label{display:block;margin:14px 0 4px;font-weight:600;font-size:14px}input,select{width:100%;font-variant-numeric:tabular-nums}input[type=range]{accent-color:#007969;padding:0;margin:8px 0 0}small,summary{font-size:13px;color:#4e6368}summary{cursor:pointer}hr{border:0;border-top:1px solid #dae2df;margin:18px 0}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}article{display:flex;flex-direction:column;align-items:start;gap:6px;padding:15px}article:first-child{background:#113e41;color:white}article:first-child small{color:#c1e5db}article b{font:normal clamp(23px,2.4vw,34px) Georgia}article button{margin-top:auto}section{margin-top:14px}svg{width:100%;display:block;margin:10px 0}#warning{color:#9b391c;font-weight:600}table{border-collapse:collapse;width:100%}td,th{text-align:right;padding:8px;border-bottom:1px solid #e3ebe8;font-variant-numeric:tabular-nums}td:first-child,th:first-child{text-align:left}th{font-size:12px}#run{background:#00695d;color:white}.bar{display:flex;height:110px;align-items:end;margin:14px 0 0;background:#f5f7f6}.bar i{flex:1;border-right:1px solid white;min-height:0}#simout{font-variant-numeric:tabular-nums}#sim select{width:auto}#sim input{width:105px}
-@media(max-width:880px){.grid{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:10px}aside h2,aside p,aside small{grid-column:1/-1}body{padding:12px}label{margin-top:0}}
-@media(max-width:580px){.cards{grid-template-columns:1fr 1fr}article:first-child{grid-column:1/-1}aside{display:block}label{margin-top:10px}section{padding:12px}td,th{padding:5px;font-size:12px}svg{min-height:135px}}
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
+    Agora • Majority lab
+  </title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #eef1ee;
+      color: #183237;
+      font: 15px/1.45 system-ui;
+      margin: auto;
+      max-width: 1250px;
+      padding: 24px;
+    }
+    header,
+    .flex {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding-bottom: 15px;
+      border-bottom: 1px solid #c2cecb;
+    }
+    strong {
+      letter-spacing: 2px;
+    }
+    h1 {
+      font: normal clamp(32px, 4vw, 48px) Georgia;
+      margin: 20px 0 5px;
+    }
+    p {
+      margin: 6px 0;
+      color: #456066;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 0 0 10px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      border: 1px solid #bfcdcb;
+      color: inherit;
+      background: white;
+      border-radius: 7px;
+      padding: 8px;
+      max-width: 100%;
+    }
+    button {
+      cursor: pointer;
+      padding: 7px 12px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    button:hover {
+      background: #d8f0e8;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 290px minmax(0, 1fr);
+      gap: 18px;
+      margin-top: 20px;
+    }
+    section,
+    aside,
+    article {
+      border-radius: 14px;
+      background: white;
+      border: 1px solid #dae2df;
+      padding: 19px;
+    }
+    aside {
+      align-self: start;
+    }
+    label {
+      display: block;
+      margin: 14px 0 4px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    input,
+    select {
+      width: 100%;
+      font-variant-numeric: tabular-nums;
+    }
+    input[type='range'] {
+      accent-color: #007969;
+      padding: 0;
+      margin: 8px 0 0;
+    }
+    small,
+    summary {
+      font-size: 13px;
+      color: #4e6368;
+    }
+    summary {
+      cursor: pointer;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid #dae2df;
+      margin: 18px 0;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    article {
+      display: flex;
+      flex-direction: column;
+      align-items: start;
+      gap: 6px;
+      padding: 15px;
+    }
+    article:first-child {
+      background: #113e41;
+      color: white;
+    }
+    article:first-child small {
+      color: #c1e5db;
+    }
+    article b {
+      font: normal clamp(23px, 2.4vw, 34px) Georgia;
+    }
+    article button {
+      margin-top: auto;
+    }
+    section {
+      margin-top: 14px;
+    }
+    svg {
+      width: 100%;
+      display: block;
+      margin: 10px 0;
+    }
+    #warning {
+      color: #9b391c;
+      font-weight: 600;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+    td,
+    th {
+      text-align: right;
+      padding: 8px;
+      border-bottom: 1px solid #e3ebe8;
+      font-variant-numeric: tabular-nums;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    th {
+      font-size: 12px;
+    }
+    #run {
+      background: #00695d;
+      color: white;
+    }
+    .bar {
+      display: flex;
+      height: 110px;
+      align-items: end;
+      margin: 14px 0 0;
+      background: #f5f7f6;
+    }
+    .bar i {
+      flex: 1;
+      border-right: 1px solid white;
+      min-height: 0;
+    }
+    #simout {
+      font-variant-numeric: tabular-nums;
+    }
+    #sim select {
+      width: auto;
+    }
+    #sim input {
+      width: 105px;
+    }
+    @media (max-width: 880px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      aside {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      aside h2,
+      aside p,
+      aside small {
+        grid-column: 1/-1;
+      }
+      body {
+        padding: 12px;
+      }
+      label {
+        margin-top: 0;
+      }
+    }
+    @media (max-width: 580px) {
+      .cards {
+        grid-template-columns: 1fr 1fr;
+      }
+      article:first-child {
+        grid-column: 1/-1;
+      }
+      aside {
+        display: block;
+      }
+      label {
+        margin-top: 10px;
+      }
+      section {
+        padding: 12px;
+      }
+      td,
+      th {
+        padding: 5px;
+        font-size: 12px;
+      }
+      svg {
+        min-height: 135px;
+      }
+    }
 
-html{background:#eef1ee}html.dark{color-scheme:dark;background:#10141e}
-.dark body,.dark main,.dark aside,.dark article,.dark section,.dark details,.dark header,.dark button,.dark select,.dark input{background:#192231;color:#edf3fa;border-color:#445367}
-.dark p,.dark small,.dark summary,.dark label,.dark th,.dark td,.dark i span{color:#cad6e5}
-.dark #warning{color:#ff9a83}.dark #stats div{color:#e0edfc!important}.dark #curve{fill:#d7dfed}.dark #curve polyline{stroke:#41cfb2}.dark button:hover{background:#33455e}
-</style>
-<style>
-.agora-mark{display:inline-block;position:relative;width:32px;height:32px;vertical-align:middle;flex:none;margin-right:8px}
-.agora-mark img{position:absolute;width:100%;height:100%;max-width:none;left:0;top:0}
-.agora-mark.moving img{width:158%;height:158%;left:-29%;top:-29%}
-header .brand{display:inline-flex;align-items:center}
-</style><header><strong><span class="agora-mark" aria-hidden="true"><img alt="" width="32" height="32"></span>AGORA / 01</strong><div class=flex><button id=reset>21 independent</button><button id=shared>Shared errors</button><button id=attack>Coordinated attack</button></div><div><a style="color:inherit" href="Agora-Team.html">Team lab ↗</a> <button id="switchMode"></button></div></header><!--AGORA_BRAND-->
-<h1>How many votes are enough?</h1>
-<p>One binary decision per task. Every agent votes. The side with more votes wins.</p>
-<div class=grid><aside><h2>Panel settings</h2>
-<div><label for=n>Agents · odd only</label><input id=n type=number min=1 max=501 step=2 value=21><input id=slide aria-label="Agent count" type=range min=1 max=501 step=2 value=21></div>
-<div><label for=p>Honest accuracy (%)</label><input id=p type=number min=0 max=100 step=any value=75></div>
-<div><label for=goal>Target accuracy (%)</label><input id=goal type=number min=0.000001 max=99.999999 step=any value=99></div>
-<div><label for=model>Error pattern</label><select id=model><option value=beta>Shared difficulty</option><option value=shock>Shared judgment</option><option value=bound>Conservative bound</option></select></div>
-<div><label for=r>Honest vote correlation (%)</label><input id=r type=number min=0 max=100 step=any value=0></div>
-<small id=desc></small>
-<div><label for=mode>Deceptive agents</label><select id=mode><option value=fixed>Fixed count</option><option value=rate>Share (%) · round down</option></select></div>
-<div><label for=f id=flab>Always wrong on target tasks</label><input id=f type=number min=0 max=501 step=1 value=0></div>
-<small>Included in the total. They coordinate against the correct answer and cannot change honest ballots.</small>
-<p id=warning role=alert></p></aside>
-<main id=results><div class=cards aria-live=polite>
-<article><small id=metric>Majority accuracy</small><b id=acc></b><small id=decision></small><small id=quorum></small></article>
-<article><small id=minlabel>Minimum odd panel</small><b id=min></b><small id=mintext></small><button id=useN>Use this size</button></article>
-<article><small>Required honest accuracy</small><b id=need></b><small id=needtext></small><button id=useP>Use this accuracy</button></article></div>
-<section><h2>Accuracy by panel size</h2><small>Teal shows the selected model. The dashed line marks your target. The dot marks your panel.</small>
-<svg viewBox="0 0 700 225" id=curve role=img aria-label="Majority accuracy for odd panel sizes"></svg><p id=insight></p>
-<details><summary>Inspect all odd sizes or export results</summary><p><button id=csv>Download CSV</button></p><div style="max-height:220px;overflow:auto"><table><thead><tr><th>Size</th><th>Deceptive</th><th>Accuracy / floor</th><th>Target met</th></tr></thead><tbody id=list></tbody></table></div></details></section>
-<section><h2>Same inputs, different assumptions</h2>
-<table><thead><tr><th>Assumption</th><th>Accuracy</th><th>Errors per 10,000</th></tr></thead><tbody id=compare></tbody></table>
-<p><small>Independent sets correlation to zero. The floor uses only the mean and a variance ceiling. Falling below target on that row means the bound cannot certify it.</small></p></section>
-<section id=sim><h2>Simulate individual ballots</h2>
-<div class=flex><label>Tasks <select id=rounds><option>10000</option><option>100000</option></select></label><label>Seed <input id=seed type=number min=0 max=4294967295 value=42></label><button id=run>Run simulation</button></div>
-<p id=simout></p><div id=hist></div></section>
-</main></div><script>
-// All probabilities and fractions are on [0,1]. Return error probabilities to preserve small tails.
-const MAX=501;
-function panel(n,c){
- const f=c.rate?Math.floor(n*c.f+1e-10):c.f;
- return {f,h:n-f,k:(n+1)/2}
-}
-function risk(n,p,c,model=c.model){
- const {h,k}=panel(n,c),r=c.r;
- if(h<k||p===0)return 1;
- if(p===1)return 0;
- if(model==='bound'){
-   const mean=h*p,d=mean-k+1,v=mean*(1-p)*(1+(h-1)*r);
-   return Math.min(1,h*(1-p)/(h-k+1),d>0?v/(v+d*d):1);
- }
- if(r===1)return 1-p;
- // log of P(X=0), followed by adjacent mass ratios
- const t=r===0||model==='shock'?0:(1-r)/r;
- const a=p*t,b=(1-p)*t;
- let log=t?0:h*Math.log1p(-p);
- if(t)for(let j=0;j<h;j++)log+=Math.log((b+j)/(t+j));
- let sum=0;
- for(let j=0;j<k;j++){
-   sum+=Math.exp(log);
-   log+=Math.log((h-j)/(j+1)*(t?(a+j)/(b+h-j-1):p/(1-p)));
- }
- return Math.min(1,model==='shock'?r*(1-p)+(1-r)*sum:sum);
-}
-function solve(c){
- const points=[],limit=1-c.goal;
- let min=null,best=null;
- for(let n=1;n<=MAX;n+=2){
-   if(panel(n,c).h<0)continue;
-   const e=risk(n,c.p,c);
-   points.push({n,e});
-   if(min===null&&e<=limit+1e-14)min=n;
-   if(!best||e<best.e-1e-14)best={n,e};
- }
- let need=null;
- if(risk(c.n,1,c)<=limit){
-   let lo=0,hi=1;
-   for(let i=0;i<52;i++){
-     let m=(lo+hi)/2;
-     if(risk(c.n,m,c)<=limit)hi=m;else lo=m;
-   }
-   need=hi;
- }
- return {points,min,best,need};
-}
-function simulate(c,rounds,seed){
- const {h,k}=panel(c.n,c),hist=new Uint32Array(h+1);
- const rand=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296};
- let errors=0;
- for(let trial=0;trial<rounds;trial++){
-   let x=0;
-   if(c.r===1||(c.model==='shock'&&rand()<c.r))x=rand()<c.p?h:0;
-   else for(let j=0;j<h;j++){
-     // Polya urn sampling reproduces the beta-binomial without special functions.
-     const q=c.model==='beta'&&c.r>0?(c.p*(1-c.r)+x*c.r)/(1-c.r+j*c.r):c.p;
-     if(rand()<q)x++;
-   }
-   hist[x]++;
-   if(x<k)errors++;
- }
- return {hist,errors};
-}
+    html {
+      background: #eef1ee;
+    }
+    html.dark {
+      color-scheme: dark;
+      background: #10141e;
+    }
+    .dark body,
+    .dark main,
+    .dark aside,
+    .dark article,
+    .dark section,
+    .dark details,
+    .dark header,
+    .dark button,
+    .dark select,
+    .dark input {
+      background: #192231;
+      color: #edf3fa;
+      border-color: #445367;
+    }
+    .dark p,
+    .dark small,
+    .dark summary,
+    .dark label,
+    .dark th,
+    .dark td,
+    .dark i span {
+      color: #cad6e5;
+    }
+    .dark #warning {
+      color: #ff9a83;
+    }
+    .dark #stats div {
+      color: #e0edfc !important;
+    }
+    .dark #curve {
+      fill: #d7dfed;
+    }
+    .dark #curve polyline {
+      stroke: #41cfb2;
+    }
+    .dark button:hover {
+      background: #33455e;
+    }
+  </style>
+  <style>
+    .agora-mark {
+      display: inline-block;
+      position: relative;
+      width: 32px;
+      height: 32px;
+      vertical-align: middle;
+      flex: none;
+      margin-right: 8px;
+    }
+    .agora-mark img {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      left: 0;
+      top: 0;
+    }
+    .agora-mark.moving img {
+      width: 158%;
+      height: 158%;
+      left: -29%;
+      top: -29%;
+    }
+    header .brand {
+      display: inline-flex;
+      align-items: center;
+    }
+  </style>
+  <header>
+    <strong
+      ><span class="agora-mark" aria-hidden="true"><img alt="" width="32" height="32" /></span>AGORA / 01</strong
+    >
+    <div class="flex">
+      <button id="reset">21 independent</button><button id="shared">Shared errors</button
+      ><button id="attack">Coordinated attack</button>
+    </div>
+    <div><a style="color: inherit" href="Agora-Team.html">Team lab ↗</a> <button id="switchMode"></button></div>
+  </header>
+  <!--AGORA_BRAND-->
+  <h1>How many votes are enough?</h1>
+  <p>One binary decision per task. Every agent votes. The side with more votes wins.</p>
+  <div class="grid">
+    <aside>
+      <h2>Panel settings</h2>
+      <div>
+        <label for="n">Agents · odd only</label
+        ><input id="n" type="number" min="1" max="501" step="2" value="21" /><input
+          id="slide"
+          aria-label="Agent count"
+          type="range"
+          min="1"
+          max="501"
+          step="2"
+          value="21"
+        />
+      </div>
+      <div>
+        <label for="p">Honest accuracy (%)</label><input id="p" type="number" min="0" max="100" step="any" value="75" />
+      </div>
+      <div>
+        <label for="goal">Target accuracy (%)</label
+        ><input id="goal" type="number" min="0.000001" max="99.999999" step="any" value="99" />
+      </div>
+      <div>
+        <label for="model">Error pattern</label
+        ><select id="model">
+          <option value="beta">Shared difficulty</option>
+          <option value="shock">Shared judgment</option>
+          <option value="bound">Conservative bound</option>
+        </select>
+      </div>
+      <div>
+        <label for="r">Honest vote correlation (%)</label
+        ><input id="r" type="number" min="0" max="100" step="any" value="0" />
+      </div>
+      <small id="desc"></small>
+      <div>
+        <label for="mode">Deceptive agents</label
+        ><select id="mode">
+          <option value="fixed">Fixed count</option>
+          <option value="rate">Share (%) · round down</option>
+        </select>
+      </div>
+      <div>
+        <label for="f" id="flab">Always wrong on target tasks</label
+        ><input id="f" type="number" min="0" max="501" step="1" value="0" />
+      </div>
+      <small>Included in the total. They coordinate against the correct answer and cannot change honest ballots.</small>
+      <p id="warning" role="alert"></p>
+    </aside>
+    <main id="results">
+      <div class="cards" aria-live="polite">
+        <article>
+          <small id="metric">Majority accuracy</small><b id="acc"></b><small id="decision"></small
+          ><small id="quorum"></small>
+        </article>
+        <article>
+          <small id="minlabel">Minimum odd panel</small><b id="min"></b><small id="mintext"></small
+          ><button id="useN">Use this size</button>
+        </article>
+        <article>
+          <small>Required honest accuracy</small><b id="need"></b><small id="needtext"></small
+          ><button id="useP">Use this accuracy</button>
+        </article>
+      </div>
+      <section>
+        <h2>Accuracy by panel size</h2>
+        <small>Teal shows the selected model. The dashed line marks your target. The dot marks your panel.</small>
+        <svg viewBox="0 0 700 225" id="curve" role="img" aria-label="Majority accuracy for odd panel sizes"></svg>
+        <p id="insight"></p>
+        <details>
+          <summary>Inspect all odd sizes or export results</summary>
+          <p><button id="csv">Download CSV</button></p>
+          <div style="max-height: 220px; overflow: auto">
+            <table>
+              <thead>
+                <tr>
+                  <th>Size</th>
+                  <th>Deceptive</th>
+                  <th>Accuracy / floor</th>
+                  <th>Target met</th>
+                </tr>
+              </thead>
+              <tbody id="list"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+      <section>
+        <h2>Same inputs, different assumptions</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Assumption</th>
+              <th>Accuracy</th>
+              <th>Errors per 10,000</th>
+            </tr>
+          </thead>
+          <tbody id="compare"></tbody>
+        </table>
+        <p>
+          <small
+            >Independent sets correlation to zero. The floor uses only the mean and a variance ceiling. Falling below
+            target on that row means the bound cannot certify it.</small
+          >
+        </p>
+      </section>
+      <section id="sim">
+        <h2>Simulate individual ballots</h2>
+        <div class="flex">
+          <label
+            >Tasks
+            <select id="rounds">
+              <option>10000</option>
+              <option>100000</option>
+            </select></label
+          ><label>Seed <input id="seed" type="number" min="0" max="4294967295" value="42" /></label
+          ><button id="run">Run simulation</button>
+        </div>
+        <p id="simout"></p>
+        <div id="hist"></div>
+      </section>
+    </main>
+  </div>
+  <script>
+    // All probabilities and fractions are on [0,1]. Return error probabilities to preserve small tails.
+    const MAX = 501
+    function panel(n, c) {
+      const f = c.rate ? Math.floor(n * c.f + 1e-10) : c.f
+      return { f, h: n - f, k: (n + 1) / 2 }
+    }
+    function risk(n, p, c, model = c.model) {
+      const { h, k } = panel(n, c),
+        r = c.r
+      if (h < k || p === 0) return 1
+      if (p === 1) return 0
+      if (model === 'bound') {
+        const mean = h * p,
+          d = mean - k + 1,
+          v = mean * (1 - p) * (1 + (h - 1) * r)
+        return Math.min(1, (h * (1 - p)) / (h - k + 1), d > 0 ? v / (v + d * d) : 1)
+      }
+      if (r === 1) return 1 - p
+      // log of P(X=0), followed by adjacent mass ratios
+      const t = r === 0 || model === 'shock' ? 0 : (1 - r) / r
+      const a = p * t,
+        b = (1 - p) * t
+      let log = t ? 0 : h * Math.log1p(-p)
+      if (t) for (let j = 0; j < h; j++) log += Math.log((b + j) / (t + j))
+      let sum = 0
+      for (let j = 0; j < k; j++) {
+        sum += Math.exp(log)
+        log += Math.log(((h - j) / (j + 1)) * (t ? (a + j) / (b + h - j - 1) : p / (1 - p)))
+      }
+      return Math.min(1, model === 'shock' ? r * (1 - p) + (1 - r) * sum : sum)
+    }
+    function solve(c) {
+      const points = [],
+        limit = 1 - c.goal
+      let min = null,
+        best = null
+      for (let n = 1; n <= MAX; n += 2) {
+        if (panel(n, c).h < 0) continue
+        const e = risk(n, c.p, c)
+        points.push({ n, e })
+        if (min === null && e <= limit + 1e-14) min = n
+        if (!best || e < best.e - 1e-14) best = { n, e }
+      }
+      let need = null
+      if (risk(c.n, 1, c) <= limit) {
+        let lo = 0,
+          hi = 1
+        for (let i = 0; i < 52; i++) {
+          let m = (lo + hi) / 2
+          if (risk(c.n, m, c) <= limit) hi = m
+          else lo = m
+        }
+        need = hi
+      }
+      return { points, min, best, need }
+    }
+    function simulate(c, rounds, seed) {
+      const { h, k } = panel(c.n, c),
+        hist = new Uint32Array(h + 1)
+      const rand = () => {
+        seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+        return seed / 4294967296
+      }
+      let errors = 0
+      for (let trial = 0; trial < rounds; trial++) {
+        let x = 0
+        if (c.r === 1 || (c.model === 'shock' && rand() < c.r)) x = rand() < c.p ? h : 0
+        else
+          for (let j = 0; j < h; j++) {
+            // Polya urn sampling reproduces the beta-binomial without special functions.
+            const q = c.model === 'beta' && c.r > 0 ? (c.p * (1 - c.r) + x * c.r) / (1 - c.r + j * c.r) : c.p
+            if (rand() < q) x++
+          }
+        hist[x]++
+        if (x < k) errors++
+      }
+      return { hist, errors }
+    }
 
-const $=id=>document.getElementById(id),say=(id,s)=>$(id).textContent=s;
-const fmt=x=>x>0.999999995&&x<1?'>99.999999%':(x*100).toFixed(6).replace(/\.?0+$/,'')+'%';
-const labels={beta:'Shared difficulty',shock:'Shared judgment',bound:'Conservative floor'};
-let current,answer;
-function render(){
- const rate=$('mode').value==='rate';
- $('f').step=rate?'any':1;$('f').max=rate?100:501;
- const c={rate,model:$('model').value};
- for(const id of ['n','p','goal','r','f']){
-   let el=$(id);
-   if(!el.value||!el.validity.valid){
-    say('warning',id==='n'?'Enter an odd integer from 1 to 501.':'Check '+el.labels[0].textContent+' ('+el.min+' to '+el.max+').');
-    $('results').hidden=true;return
-   }
-   c[id]=+el.value/((id==='n'||id==='f'&&!rate)?1:100)
- }
- if(!rate&&c.f>c.n){say('warning','Deceptive voters cannot exceed panel size.');$('results').hidden=true;return}
- $('results').hidden=false;say('warning','');$('slide').value=c.n;
- current=c;answer=solve(c);
- const {min,need,points,best}=answer,{f,h,k}=panel(c.n,c),bound=c.model==='bound',e=risk(c.n,c.p,c);
- say('desc',bound?'No assumed distribution. Correlation is an upper limit.':c.model==='beta'?'Task difficulty varies. All honest voters face the same task.':'On this share of tasks all honest agents copy one decision. Otherwise they vote independently.');
- say('metric',bound?'Accuracy floor':'Majority accuracy');say('acc',fmt(1-e));
- say('decision',e<=1-c.goal+1e-14?'Target met':bound?'Target uncertified':'Below target');
- say('quorum',k+' to win · '+h+' honest · '+f+' deceptive');
- say('minlabel',bound?'Smallest certified size':'Minimum odd panel');
- say('min',min??'None');say('mintext',(min?'For '+fmt(c.goal)+' at '+fmt(c.p):'No match through 501')+(min===1?' · single voter':''));
- $('useN').disabled=min===null;
- const rounded=need===null?null:Math.ceil(need*1e8)/1e6;
- say('need',need===null?'Impossible':rounded+'%');
- say('needtext',need===null?'Deceptive majority':(bound?'Sufficient floor input':'Rounded up')+' · '+c.n+' voters');
- $('useP').disabled=need===null;$('useP').onclick=()=>{$('p').value=rounded;render()};
- const width=501,x=n=>64+610*(n-1)/(width-1),y=a=>185-160*a;
- let svg='';
- for(let a of [0,.25,.5,.75,1])svg+='<path stroke="#dae3e0" d="M64 '+y(a)+'h610"/><text x="54" y="'+(y(a)+5)+'" text-anchor="end">'+a*100+'%</text>';
- for(let n of [1,101,201,301,401,501])svg+='<text x="'+x(n)+'" y="209" text-anchor="middle">'+n+'</text>';
- svg+='<path stroke="#b16624" stroke-width="2" stroke-dasharray="6 4" d="M64 '+y(c.goal)+'h610"/><polyline points="'+points.map(t=>x(t.n)+','+y(1-t.e)).join(' ')+'" stroke="#007669" fill="none" stroke-width="2.5"/><circle cx="'+x(c.n)+'" cy="'+y(1-e)+'" r="6" fill="#113e41" stroke="white" stroke-width="2"/>';
- $('curve').innerHTML=svg;
- say('insight',h<k?'A coordinated majority can force the wrong result even with perfect honest voters.':min===null?'Highest '+(bound?'floor':'accuracy')+' in this search: '+fmt(1-best.e)+' at '+best.n+' voters.':rate?'The deceptive count increases in steps. Larger panels can miss the target again.':'At 101 voters the '+(bound?'floor':'modeled accuracy')+' is '+(c.f>101?'undefined for this fixed count.':fmt(1-risk(101,c.p,c))+'.'));
- $('list').innerHTML=points.map(t=>'<tr><td>'+t.n+'</td><td>'+panel(t.n,c).f+'</td><td>'+fmt(1-t.e)+'</td><td>'+(t.e<=1-c.goal+1e-14?'Yes':'No')+'</td></tr>').join('');
- $('compare').innerHTML=['iid','beta','shock','bound'].map(m=>{
- const z=m==='iid'?risk(c.n,c.p,{...c,r:0},'beta'):risk(c.n,c.p,c,m);
- return '<tr><td>'+(labels[m]||'Independent')+'</td><td>'+(m==='bound'?'≥ ':'')+fmt(1-z)+'</td><td>'+(m==='bound'?'≤ ':'')+(10000*z).toFixed(2)+'</td></tr>'
- }).join('');
- $('run').disabled=bound;clearRun();
-}
-function clearRun(){$('hist').innerHTML='';say('simout',current.model==='bound'?'Choose a probability model to sample ballots. A bound alone gives no sampling distribution.':'Run a seeded experiment to compare sampled results with the calculation.')}
-$('run').onclick=()=>{
- const rounds=+$('rounds').value,seed=+$('seed').value,c=current;
- if(!$('seed').value||!$('seed').validity.valid){clearRun();say('simout','Enter an integer seed from 0 to 4294967295.');return}
- const {hist,errors}=simulate(c,rounds,seed),peak=Math.max(...hist),{k,h}=panel(c.n,c);
- say('simout',errors+' wrong decisions in '+rounds+' tasks · '+fmt(1-errors/rounds)+' observed vs '+fmt(1-risk(c.n,c.p,c))+' expected. '+(!errors?'Zero observed errors does not establish perfection.':''));
- $('hist').innerHTML='<div class=bar>'+Array.from(hist,(v,i)=>'<i title="'+i+' correct votes · '+v+' tasks" style="height:'+100*v/peak+'%;background:'+(i<k?'#b35431':'#007667')+';border-width:'+(h>120?0:1)+'px"></i>').join('')+'</div><small>Correct votes from 0 to '+h+' · orange loses, teal wins · bars scaled to peak frequency</small>'
-};
-$('csv').onclick=()=>{
- const c=current,a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([['n,deceptive,honest_accuracy,correlation,model,accuracy_or_floor,error_or_ceiling,target,meets_target',...answer.points.map(t=>[t.n,panel(t.n,c).f,c.p,c.r,c.model,1-t.e,t.e,c.goal,t.e<=1-c.goal+1e-14].join(','))].join('\n')],{type:'text/csv'}));
- a.download='agora-'+c.model+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
-};
-$('useN').onclick=()=>{$('n').value=answer.min;render()};
-$('slide').oninput=()=>{$('n').value=$('slide').value;render()};
-for(const id of ['n','p','r','goal','model','f','mode'])$(id).oninput=render;
-for(const id of ['rounds','seed'])$(id).oninput=clearRun;
-for(const [id,r,f] of [['reset',0,0],['shared',5,0],['attack',5,4]])$(id).onclick=()=>{
- for(let [key,v] of Object.entries({n:21,p:75,goal:99,model:'beta',r,f,mode:'fixed'}))$(key).value=v;
- render()
-};
-render();
-
-</script><script>
-(()=>{let b=document.getElementById('switchMode'),d=matchMedia('(prefers-color-scheme: dark)').matches;
-try{let a=localStorage.getItem('agora-theme');if(a)d=a==='dark'}catch{}
-function set(){document.documentElement.classList.toggle('dark',d);b.textContent=d?'☀ Light':'☾ Dark';try{localStorage.setItem('agora-theme',d?'dark':'light')}catch{}}
-b.onclick=()=>{d=!d;set()};set()})()
-</script></html>
+    const $ = id => document.getElementById(id),
+      say = (id, s) => ($(id).textContent = s)
+    const fmt = x => (x > 0.999999995 && x < 1 ? '>99.999999%' : (x * 100).toFixed(6).replace(/\.?0+$/, '') + '%')
+    const labels = { beta: 'Shared difficulty', shock: 'Shared judgment', bound: 'Conservative floor' }
+    let current, answer
+    function render() {
+      const rate = $('mode').value === 'rate'
+      $('f').step = rate ? 'any' : 1
+      $('f').max = rate ? 100 : 501
+      const c = { rate, model: $('model').value }
+      for (const id of ['n', 'p', 'goal', 'r', 'f']) {
+        let el = $(id)
+        if (!el.value || !el.validity.valid) {
+          say(
+            'warning',
+            id === 'n'
+              ? 'Enter an odd integer from 1 to 501.'
+              : 'Check ' + el.labels[0].textContent + ' (' + el.min + ' to ' + el.max + ').'
+          )
+          $('results').hidden = true
+          return
+        }
+        c[id] = +el.value / (id === 'n' || (id === 'f' && !rate) ? 1 : 100)
+      }
+      if (!rate && c.f > c.n) {
+        say('warning', 'Deceptive voters cannot exceed panel size.')
+        $('results').hidden = true
+        return
+      }
+      $('results').hidden = false
+      say('warning', '')
+      $('slide').value = c.n
+      current = c
+      answer = solve(c)
+      const { min, need, points, best } = answer,
+        { f, h, k } = panel(c.n, c),
+        bound = c.model === 'bound',
+        e = risk(c.n, c.p, c)
+      say(
+        'desc',
+        bound
+          ? 'No assumed distribution. Correlation is an upper limit.'
+          : c.model === 'beta'
+            ? 'Task difficulty varies. All honest voters face the same task.'
+            : 'On this share of tasks all honest agents copy one decision. Otherwise they vote independently.'
+      )
+      say('metric', bound ? 'Accuracy floor' : 'Majority accuracy')
+      say('acc', fmt(1 - e))
+      say('decision', e <= 1 - c.goal + 1e-14 ? 'Target met' : bound ? 'Target uncertified' : 'Below target')
+      say('quorum', k + ' to win · ' + h + ' honest · ' + f + ' deceptive')
+      say('minlabel', bound ? 'Smallest certified size' : 'Minimum odd panel')
+      say('min', min ?? 'None')
+      say(
+        'mintext',
+        (min ? 'For ' + fmt(c.goal) + ' at ' + fmt(c.p) : 'No match through 501') + (min === 1 ? ' · single voter' : '')
+      )
+      $('useN').disabled = min === null
+      const rounded = need === null ? null : Math.ceil(need * 1e8) / 1e6
+      say('need', need === null ? 'Impossible' : rounded + '%')
+      say(
+        'needtext',
+        need === null
+          ? 'Deceptive majority'
+          : (bound ? 'Sufficient floor input' : 'Rounded up') + ' · ' + c.n + ' voters'
+      )
+      $('useP').disabled = need === null
+      $('useP').onclick = () => {
+        $('p').value = rounded
+        render()
+      }
+      const width = 501,
+        x = n => 64 + (610 * (n - 1)) / (width - 1),
+        y = a => 185 - 160 * a
+      let svg = ''
+      for (let a of [0, 0.25, 0.5, 0.75, 1])
+        svg +=
+          '<path stroke="#dae3e0" d="M64 ' +
+          y(a) +
+          'h610"/><text x="54" y="' +
+          (y(a) + 5) +
+          '" text-anchor="end">' +
+          a * 100 +
+          '%</text>'
+      for (let n of [1, 101, 201, 301, 401, 501])
+        svg += '<text x="' + x(n) + '" y="209" text-anchor="middle">' + n + '</text>'
+      svg +=
+        '<path stroke="#b16624" stroke-width="2" stroke-dasharray="6 4" d="M64 ' +
+        y(c.goal) +
+        'h610"/><polyline points="' +
+        points.map(t => x(t.n) + ',' + y(1 - t.e)).join(' ') +
+        '" stroke="#007669" fill="none" stroke-width="2.5"/><circle cx="' +
+        x(c.n) +
+        '" cy="' +
+        y(1 - e) +
+        '" r="6" fill="#113e41" stroke="white" stroke-width="2"/>'
+      $('curve').innerHTML = svg
+      say(
+        'insight',
+        h < k
+          ? 'A coordinated majority can force the wrong result even with perfect honest voters.'
+          : min === null
+            ? 'Highest ' +
+              (bound ? 'floor' : 'accuracy') +
+              ' in this search: ' +
+              fmt(1 - best.e) +
+              ' at ' +
+              best.n +
+              ' voters.'
+            : rate
+              ? 'The deceptive count increases in steps. Larger panels can miss the target again.'
+              : 'At 101 voters the ' +
+                (bound ? 'floor' : 'modeled accuracy') +
+                ' is ' +
+                (c.f > 101 ? 'undefined for this fixed count.' : fmt(1 - risk(101, c.p, c)) + '.')
+      )
+      $('list').innerHTML = points
+        .map(
+          t =>
+            '<tr><td>' +
+            t.n +
+            '</td><td>' +
+            panel(t.n, c).f +
+            '</td><td>' +
+            fmt(1 - t.e) +
+            '</td><td>' +
+            (t.e <= 1 - c.goal + 1e-14 ? 'Yes' : 'No') +
+            '</td></tr>'
+        )
+        .join('')
+      $('compare').innerHTML = ['iid', 'beta', 'shock', 'bound']
+        .map(m => {
+          const z = m === 'iid' ? risk(c.n, c.p, { ...c, r: 0 }, 'beta') : risk(c.n, c.p, c, m)
+          return (
+            '<tr><td>' +
+            (labels[m] || 'Independent') +
+            '</td><td>' +
+            (m === 'bound' ? '≥ ' : '') +
+            fmt(1 - z) +
+            '</td><td>' +
+            (m === 'bound' ? '≤ ' : '') +
+            (10000 * z).toFixed(2) +
+            '</td></tr>'
+          )
+        })
+        .join('')
+      $('run').disabled = bound
+      clearRun()
+    }
+    function clearRun() {
+      $('hist').innerHTML = ''
+      say(
+        'simout',
+        current.model === 'bound'
+          ? 'Choose a probability model to sample ballots. A bound alone gives no sampling distribution.'
+          : 'Run a seeded experiment to compare sampled results with the calculation.'
+      )
+    }
+    $('run').onclick = () => {
+      const rounds = +$('rounds').value,
+        seed = +$('seed').value,
+        c = current
+      if (!$('seed').value || !$('seed').validity.valid) {
+        clearRun()
+        say('simout', 'Enter an integer seed from 0 to 4294967295.')
+        return
+      }
+      const { hist, errors } = simulate(c, rounds, seed),
+        peak = Math.max(...hist),
+        { k, h } = panel(c.n, c)
+      say(
+        'simout',
+        errors +
+          ' wrong decisions in ' +
+          rounds +
+          ' tasks · ' +
+          fmt(1 - errors / rounds) +
+          ' observed vs ' +
+          fmt(1 - risk(c.n, c.p, c)) +
+          ' expected. ' +
+          (!errors ? 'Zero observed errors does not establish perfection.' : '')
+      )
+      $('hist').innerHTML =
+        '<div class=bar>' +
+        Array.from(
+          hist,
+          (v, i) =>
+            '<i title="' +
+            i +
+            ' correct votes · ' +
+            v +
+            ' tasks" style="height:' +
+            (100 * v) / peak +
+            '%;background:' +
+            (i < k ? '#b35431' : '#007667') +
+            ';border-width:' +
+            (h > 120 ? 0 : 1) +
+            'px"></i>'
+        ).join('') +
+        '</div><small>Correct votes from 0 to ' +
+        h +
+        ' · orange loses, teal wins · bars scaled to peak frequency</small>'
+    }
+    $('csv').onclick = () => {
+      const c = current,
+        a = document.createElement('a')
+      a.href = URL.createObjectURL(
+        new Blob(
+          [
+            [
+              'n,deceptive,honest_accuracy,correlation,model,accuracy_or_floor,error_or_ceiling,target,meets_target',
+              ...answer.points.map(t =>
+                [t.n, panel(t.n, c).f, c.p, c.r, c.model, 1 - t.e, t.e, c.goal, t.e <= 1 - c.goal + 1e-14].join(',')
+              )
+            ].join('\n')
+          ],
+          { type: 'text/csv' }
+        )
+      )
+      a.download = 'agora-' + c.model + '.csv'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    }
+    $('useN').onclick = () => {
+      $('n').value = answer.min
+      render()
+    }
+    $('slide').oninput = () => {
+      $('n').value = $('slide').value
+      render()
+    }
+    for (const id of ['n', 'p', 'r', 'goal', 'model', 'f', 'mode']) $(id).oninput = render
+    for (const id of ['rounds', 'seed']) $(id).oninput = clearRun
+    for (const [id, r, f] of [
+      ['reset', 0, 0],
+      ['shared', 5, 0],
+      ['attack', 5, 4]
+    ])
+      $(id).onclick = () => {
+        for (let [key, v] of Object.entries({ n: 21, p: 75, goal: 99, model: 'beta', r, f, mode: 'fixed' }))
+          $(key).value = v
+        render()
+      }
+    render()
+  </script>
+  <script>
+    ;(() => {
+      let b = document.getElementById('switchMode'),
+        d = matchMedia('(prefers-color-scheme: dark)').matches
+      try {
+        let a = localStorage.getItem('agora-theme')
+        if (a) d = a === 'dark'
+      } catch {}
+      function set() {
+        document.documentElement.classList.toggle('dark', d)
+        b.textContent = d ? '☀ Light' : '☾ Dark'
+        try {
+          localStorage.setItem('agora-theme', d ? 'dark' : 'light')
+        } catch {}
+      }
+      b.onclick = () => {
+        d = !d
+        set()
+      }
+      set()
+    })()
+  </script>
+</html>

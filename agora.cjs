@@ -1,8 +1,13 @@
 #!/usr/bin/env node
 'use strict'
 // Command-line entry point. Run `node agora.cjs help`. The implementation is in src/.
-if(Number(process.versions.node.split('.')[0])<24){
- console.error('Agora requires Node.js 24 or newer.')
- process.exit(1)
+if (Number(process.versions.node.split('.')[0]) < 24) {
+  console.error('Agora requires Node.js 24 or newer.')
+  process.exit(1)
 }
-require('./src/cli.cjs').main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message);process.exitCode=1})
+require('./src/cli.cjs')
+  .main(process.argv.slice(2))
+  .catch(e => {
+    console.error(e.cause?.code || e.message)
+    process.exitCode = 1
+  })
