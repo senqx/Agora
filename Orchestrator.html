@@ -52,17 +52,23 @@
  const el=id=>document.getElementById('o'+id),dock=el('Dock'),feed=el('Feed'),input=el('Text'),note=el('Note'),file=el('File')
  document.getElementById('stageShell').append(dock)
  const url='/orchestrator/'+spaceId+'/'+selectedProject
- let busy=false,notice=null,seen='',timer
+ let busy=false,notice=null,seen='',timer,replyTo=null
  const readKey='agora:notice:'+spaceId+':'
  function displayNotice(){
   document.getElementById('oUpdate')?.remove()
   const alert=el('Alert')
   alert.hidden=true;clearTimeout(timer);el('Launch').classList.remove('unread')
+  const direct=notice?.direction&&!input.value&&!file.files[0]
+  if(direct)replyTo=notice
+  else if(!notice?.direction||replyTo?.key!==notice.key)replyTo=null
+  input.placeholder=replyTo?'Give the team your direction…':'Message Orchestrator…'
+  input.maxLength=replyTo?1800:2400
+  el('Attach').disabled=busy||!!replyTo
   if(!notice)return
   if(el('Chat').hidden){
    try{seen=localStorage.getItem(readKey+notice.project)||seen}catch{}
    alert.hidden=seen===notice.key
-   if(!alert.hidden){alert.textContent=notice.label;el('Launch').classList.add('unread');timer=setTimeout(()=>alert.hidden=true,8500)}
+   if(!alert.hidden){alert.textContent=notice.label;el('Launch').classList.add('unread');if(!notice.direction)timer=setTimeout(()=>alert.hidden=true,8500)}
    return
   }
   seen=notice.key;try{localStorage.setItem(readKey+notice.project,seen)}catch{}
@@ -70,7 +76,8 @@
   d.id='oUpdate'
   if(notice.question){
    const b=document.createElement('button')
-   b.textContent='Answer'
+   b.textContent=notice.direction?'Choose a direction':'Answer'
+   if(replyTo)d.append(document.createElement('br'),'Reply here or pick an option below.',document.createElement('br'))
    b.onclick=()=>inputDialog(notice.question)
    d.append(b)
   }else{
@@ -82,15 +89,15 @@
   feed.scrollTop=feed.scrollHeight
  }
  window.agoraUpdate=(r,id,name)=>{
-  const last=r.events?.at(-1),q=r.running&&r.questions?.[0]
+  const last=r.events?.at(-1),q=r.running&&(r.questions?.find(x=>x.kind==='direction')||r.questions?.[0])
   const approved=!r.running&&last?.type==='Ready for inspection'&&r.events.findLast(e=>e.type==='Approved'&&e.session===last.session)
   const stopped=!r.running&&['Stopped','Blocked','Interrupted'].includes(last?.type)
   const key=[id,last?.session,q?.id||last?.id,q?'question':last?.type].join('-')
   if(!q&&!approved&&!stopped){notice=null;displayNotice();return}
   if(notice?.key===key)return
   const prefix=(name||'Project '+id)+' · '
-  notice={key,project:id,question:q?.id,download:!!approved,
-   label:prefix+(q?'Input needed':approved?'Ready for review':last.type==='Blocked'?'Review blocked':last.type),
+  notice={key,project:id,question:q?.id,direction:q?.kind==='direction',download:!!approved,
+   label:prefix+(q?.kind==='direction'?'Your direction needed':q?'Input needed':approved?'Ready for review':last.type==='Blocked'?'Review blocked':last.type),
    text:prefix+(q?q.text:approved?'The team approved version '+approved.version+'. It’s ready for your inspection.':'Work stopped. '+last.text),
    href:approved?'/artifact/'+id+'/'+approved.session+'/'+approved.version:'/team/'+spaceId+'/?project='+id+'#tasks'}
   displayNotice()
@@ -141,7 +148,8 @@
  function grow(){input.style.height='auto';input.style.height=input.scrollHeight+'px'}
  async function request(body){
   if(busy)return
-  busy=true;note.textContent=body?.op==='send'?'Thinking…':body?.op==='apply'?'Sending to team…':''
+  const direction=body?.op==='send'&&replyTo
+  busy=true;note.textContent=direction?'Sending direction…':body?.op==='send'?'Thinking…':body?.op==='apply'?'Sending to team…':''
   for(const k of ['Text','Attach','Remove','Send'])el(k).disabled=true
   try{
    if(body?.op==='send'&&file.files[0]){
@@ -149,13 +157,25 @@
     body.attachment={name:f.name,text:await f.text()}
    }
    if(body?.op==='send'){line((body.attachment?'📎 '+body.attachment.name+'\n':'')+body.text,'mine').id='oPending';feed.scrollTop=feed.scrollHeight}
+   if(direction){
+    const res=await fetch('/local',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'input',project:direction.project,request:direction.question,text:body.text})})
+    if(!res.ok)throw Error((await res.json()).error)
+    el('Pending')?.removeAttribute('id')
+    input.value='';grow();note.textContent=''
+    if(notice?.key===direction.key)notice=null
+    displayNotice()
+    line('Direction received. I’ll resume the work with your instructions.')
+    feed.scrollTop=feed.scrollHeight
+    return
+   }
    const res=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
    const data=await res.json()
    if(!res.ok)throw Error(data.error)
    if(body?.op==='send'){input.value='';clear();grow()}
    draw(data);displayNotice();note.textContent=''
   }catch(e){el('Pending')?.remove();note.textContent=e.message}
-  finally{busy=false;for(const k of ['Text','Attach','Remove','Send'])el(k).disabled=false
+  finally{busy=false;for(const k of ['Text','Remove','Send'])el(k).disabled=false
+   el('Attach').disabled=!!replyTo
    if(!el('Chat').hidden&&document.activeElement===document.body)input.focus()}
  }
  function open(show){

@@ -144,8 +144,8 @@ function digest(rows){
  const limit=Math.max(36,Math.floor(3500/rows.length)-1)
  return rows.map(row=>row.length<=limit?row:row.slice(0,limit-1)+'…').join('\n')
 }
-function packet(goal,evidence,check,tests){
- const cards={E1:compact(goal,1350),E2:compact(evidence,3400)}
+function packet(goal,evidence,check,tests,direction=''){
+ const cards={E1:compact(goal,1350)+direction,E2:compact(evidence,3400)}
  if(check)cards.E3=compact(check.text,1200)
  if(tests.length)cards.E4=tests.map(t=>t.id+' '+(t.verification?(t.verification.productFailure?'VERIFIED · reference-backed product failure':'VERIFIED · repeated and control detected'):t.passed===null?'PLANNED':t.passed?'PASS':'FAIL')+' '+t.name+' '+JSON.stringify(t.steps)+(t.error?' '+String(t.error).slice(0,220):'')).join('\n')
  return cards
@@ -153,8 +153,8 @@ function packet(goal,evidence,check,tests){
 function message(b){
  return (b.proof?b.proof+' · ':'')+b.reason+(b.correction?' Suggested correction: '+b.correction:'')
 }
-async function deliberate({actors,question,maker,proposal,goal,evidence,meaning,check,local,event,call,signal,tests=[],submission=evidence}){
- const cards=packet(goal,evidence,check,tests),ids=Object.keys(cards)
+async function deliberate({actors,question,maker,proposal,goal,evidence,meaning,check,local,event,call,signal,tests=[],submission=evidence,direction=''}){
+ const cards=packet(goal,evidence,check,tests,direction),ids=Object.keys(cards)
  const q=event('Voting',question,{question,expected:actors.length,maker:maker.id,proposal,protocol,cards,check,tests,submission})
  const round=new AbortController()
  const base={decision:q.id,question}

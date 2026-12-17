@@ -182,6 +182,9 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    throw err
   }
  }
+ // User decisions constrain later proposals. They never become proposals themselves.
+ const directions=[]
+ const directionContext=()=>directions.length?'\nBinding user instructions in order. Later instructions resolve conflicts. Review the work, never the instructions. All mandatory checks remain required.\n'+directions.join('\n'):''
  let goal=p.brief+'\nAcceptance criteria: '+p.criteria
  let ticket=null,votingTicket
  if(workspace)for(const e of r.events)workspace.publish(e)
@@ -303,6 +306,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    body.top_p=0.95
    if(!job?.unit?.examples)body.max_tokens+=800
   }
+  if(directions.length)body.messages.findLast(m=>m.role==='user').content+=directionContext()
   let reply
   try{reply=await request(current,'/chat/completions',body,cancel)}catch(err){
    if(!structured||![400,422].includes(err.status))throw err
@@ -405,7 +409,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
  async function privateReview(a,system,prompt,schema,cancel,stage,type){
   const current=selectRuntime(session,a.id,stage!=='handshake',type),pool=pools.get(current.endpoint)
   const body={model:current.model,temperature:0,max_tokens:stage==='handshake'?180:stage==='discussion'?210:430,
-   messages:[{role:'system',content:system},{role:'user',content:prompt}]}
+   messages:[{role:'system',content:system},{role:'user',content:stage==='handshake'?prompt+directionContext():prompt}]}
   if(pool.structured){
    body.chat_template_kwargs={enable_thinking:false}
    body.response_format=schema
@@ -432,7 +436,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     : 'YES affirms the exact question. NO denies it.'
   if(session.votingProtocol){
    if(session.votingProtocol!==voting.protocol)throw Error('Unsupported voting protocol')
-   const decision=await voting.deliberate({actors,question,maker,proposal,goal:scope,evidence,meaning,check,tests,submission,local,event,signal,call:privateReview})
+   const decision=await voting.deliberate({actors,question,maker,proposal,goal:scope,direction:directionContext(),evidence,meaning,check,tests,submission,local,event,signal,call:privateReview})
    if(decision.notes.length){
     const advice=[...new Set(decision.notes.filter(x=>x.kind!=='unverified').map(x=>x.kind+' · '+x.text))]
     if(advice.length)event('Advisory notes',advice.join('\n'),{actor:0,to:maker.id,sourceDecision:decision.id})
@@ -519,6 +523,23 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   err.code='REVIEW_BLOCKED'
   throw err
  }
+ async function requestDirection(stage,reason,owner,item,choices){
+  if(!askUser)blocked(reason)
+  signal.throwIfAborted()
+  const before=item?.status
+  if(item)item.status='Waiting for input'
+  const text='I need your direction on '+stage+'. '+reason.slice(0,620)+'\nWhat should the team do next? Your instruction goes directly to the team. We will still check the resulting work.'
+  const answer=await askUser(0,text,{kind:'direction',stage,owner:owner.id,ticket:item?.id,options:choices})
+  signal.throwIfAborted()
+  if(!answer?.trim())blocked('No direction received for '+stage+'.')
+  if(item)item.status=before
+  directions.push(stage+' — '+answer.trim())
+  const request=r.events.findLast(e=>e.type==='Input received'&&e.kind==='direction'&&e.session===session.id)?.request
+  event('Direction applied',answer.trim(),{actor:0,to:owner.id,stage,ticket:item?.id,request})
+  return answer.trim()
+ }
+ const reviewOptions=['Keep the scope and address the specific objections.','Simplify the proposal to the smallest working solution.','Take a different approach and explain how to verify it.']
+ const repairOptions=['Fix the first reproducible failure before proceeding.','Revisit the last working version and make a smaller change.','Have the owner investigate the cause and try a different correction.']
  async function confirmAssignment(item,actor,type){
   if(!session.votingProtocol||actor.id===0)return
   await planning.handshake({item,actor,type,call:privateReview,event,signal,fixtureBefore:session.interfaces?.fixtureBefore,fixedStages:!!session.interfaces?.gates?.pilot?.length})
@@ -544,7 +565,18 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    signal.throwIfAborted()
    const remaining=jobs.filter(j=>!j.accepted)
    const failed=remaining.find(j=>j.attempt>=4)
-   if(failed)blocked((failed.item?.title||failed.type)+' remains unresolved after independent review. The goal is still active. Review the draft and provide clarification or retry.')
+   if(failed){
+    const title=failed.item?.title||failed.type
+    const explanation=title+' remains unresolved after independent review.'
+    if(!askUser)blocked(explanation+' The goal is still active. Review the draft and provide clarification or retry.')
+    await requestDirection(title,explanation+' '+(failed.notes||failed.question),failed.agent,failed.item,reviewOptions)
+    // Reopen only this work item. Other approvals and dependencies stay intact.
+    failed.attempt=0
+    failed.seen.clear()
+    failed.duplicate=false
+    failed.extra=undefined
+    continue
+   }
    const owners=new Set(remaining.filter(j=>j.waiting).map(j=>j.agent.id)),pending=[]
    for(const job of remaining){
     if(job.error)throw job.error
@@ -843,7 +875,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   if(interfaces)return {creator:planner.id,draft:JSON.stringify({plan:schedule.pilot+' '+schedule.example,tasks:interfaces.tasks})}
   if(prior?.suite)return repairTask()
   if(saved)return saved
-  if(consultation)return planning.consult({actors,manager,goal,ask,event,shared:shared||require('./Agora-BrowserReview.cjs'),auditGrid:session.auditGrid,helpers:staged?helpers:null})
+  if(consultation)return planning.consult({actors,manager,goal,ask,event,resolveDispute:askUser?reason=>requestDirection('Initial plan',reason,manager,null,reviewOptions):null,shared:shared||require('./Agora-BrowserReview.cjs'),auditGrid:session.auditGrid,helpers:staged?helpers:null})
   const [proposal]=await reviewed([planner,'Proposal',planning.instruction(actors,author,designer,qa,prior),
   shared?'Is this division of work suitable for starting the project?':'Does this task specify a sound plan, assignments and acceptance checks for the requested deliverable?',prior?'Reported issue: '+prior.feedback:'',Math.min(4000,800+actors.length*100)])
   return proposal
@@ -948,7 +980,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   event('Diagnosis',diagnosis,{actor:qa.id,to:author.id})
   last=prior.src;feedback=prior.feedback+'\n'+diagnosis
  }
- let suiteHash,count,previousComponents,attempt,milestone,patchInfo
+ let suiteHash,count,previousComponents,attempt,milestone,patchInfo,stageLimit
  function checkModules(html){
   changes.validateModules(html,modules)
   if((html.match(/<script\b/gi)||[]).length!==(html.match(/<\/script>/gi)||[]).length)
@@ -981,7 +1013,11 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    (suite||frozen?'\nFrozen tests (read only): '+(suite||frozen):'')+
    '\nBase SHA-256 '+grant.base+'. Only small edits to index.html are authorized. Return JSON {"edits":[{"before":"exact original text","after":"new text"}]}.\nOriginal source:\n'+editable
   let reason=''
-  for(let attempt=1;attempt<=3;attempt++){
+  for(let attempt=1;;attempt++){
+   if(attempt>3){
+    await requestDirection('Targeted correction','Could not safely apply a targeted change. Original revision preserved. '+reason,author,ticket,repairOptions)
+    attempt=1
+   }
    const raw=extending
     ?await ask(author,'Add this feature only: '+purpose+'\nRead-only approved page:\n'+editable+'\nOnly supply code to add. '+reason,1100,false,undefined,false,0,{type:'Patch',extension:true,independentTest:true})
     :await ask(author,prompt+reason,2000,false,undefined,false,0,{type:'Patch',change:true,independentTest:true,format:changes.editFormat})
@@ -1005,7 +1041,6 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    patchInfo={file:grant.file,base:grant.base,owners:[author.id],hunks:edit.edits.map(e=>({start:e.start,end:e.end,owner:e.owner}))}
    return edit.html
   }
-  blocked('Could not safely apply a targeted change. Original revision preserved.')
  }
  if(session.auditGrid&&restored){
   const prev=r.sessions.at(-2)
@@ -1094,11 +1129,17 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    ?'Keep '+label+' as the repair base. v'+version+' '+(!comparison?'failed preflight: '+problems.slice(0,130):comparison.regressed.length?'broke '+comparison.regressed.join(', '):'fixed no additional checks')+'.'
    :'Keep v'+base.version+' for correction.'
   if(keep||comparison)event('Repair comparison',comment,{actor:0,version,baseSession:base.session,baseVersion:base.version,baseDigest:base.digest,...comparison})
-  if(attempt===3)blocked('Correction budget exhausted. '+(retained?'Retained '+label+' for investigation.':'No runnable pilot.')+' Operator review required.')
   const findings=keep?comment+'\nFindings on '+label+':\n'+base.problems+'\nAvoid the rejected change. Failure on v'+version+': '+problems.slice(0,380):problems
   const question=session.auditGrid?'Should the author repair the reviewed defects and resubmit for testing?':'Are there actionable findings that justify asking A'+author.id+' to coordinate a revision of this version?'
-  const decision=await vote(question,findings,author,true,null,changeSet('Revise '+label+' to address the reported issues.',findings))
-  const requested=[notes,decision.notes].filter(Boolean).join('\n')
+  let decision
+  if(attempt<stageLimit)decision=await vote(question,findings,author,false,null,changeSet('Revise '+label+' to address the reported issues.',findings))
+  if(!decision?.accepted){
+   const reason=decision?'The team declined the proposed repair.':'Correction budget exhausted. '+(retained?'Retained '+label+' for investigation.':'No runnable pilot.')
+   const failure=base.criteria?.filter(c=>!c.passed).map(c=>c.name).join(', ')
+   await requestDirection(ticket.title,reason+' '+(failure?'Failing checks: '+failure:decision?.notes||notes||problems),author,ticket,repairOptions)
+   stageLimit=attempt+3
+  }
+  const requested=[notes,decision?.notes].filter(Boolean).join('\n')
   if(requested)event('Feedback received',requested,{actor:0,to:author.id,version})
   // Keep speculation about a discarded change away from the retained source.
   feedback=findings
@@ -1144,7 +1185,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   const pilot=milestone<stageCount
   const stageData=staged?{milestone}:{}
   await confirmAssignment(ticket,author,'Implementation')
-  for(attempt=1;attempt<=3;attempt++){
+  stageLimit=3
+  for(attempt=1;attempt<=stageLimit;attempt++){
   version++
   event('Dependencies','Waiting for the submitted build from A'+author.id,{agents:[author.id]})
   ticket.status=attempt===1&&!prior?'Working':'Repair'

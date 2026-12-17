@@ -37,7 +37,11 @@ function transition(r,e){
     if(state.status==='Waiting for input'&&!state.waitingFor.length)state.reason='Next decision'
    }
    set(e.actor,'Waiting for input','Next decision',[0]);break
-  case 'Waiting for input':set(e.actor,e.type,e.text,['user']);break
+  case 'Waiting for input':
+   if(e.kind==='direction')all(e.type,'Waiting for your direction',['user'])
+   else set(e.actor,e.type,e.text,['user'])
+   break
+  case 'Direction applied':wait([e.to],'Resuming work');set(e.to,'Working','Following your direction');break
   case 'Input received':if(states[e.actor]?.status!=='Voting')set(e.actor,'Working','Resuming with answer');break
   case 'Voting':all('Voting',e.question);break
   case 'Discussion':all('Voting','Investigating anonymous claims');break
@@ -51,13 +55,15 @@ function transition(r,e){
 function inputQueue(signal,emit,r){
  const pending=new Map()
  r.questions=[]
- function ask(actor,text){
+ function ask(actor,text,details){
   signal.throwIfAborted()
   const parts=text.split(/\s*\|\s*/).map(x=>x.trim())
   const options=parts.length>1&&parts[0]?Array.from(new Set(parts.slice(1).filter(x=>x&&!/^other$/i.test(x)))):[]
-  const question={actor,text:options.length?parts[0]:text,options,id:r.events.length+1}
+  const direction=details?.kind==='direction'
+  const context=direction?{kind:'direction',owner:details.owner,stage:details.stage,ticket:details.ticket}:{}
+  const question={actor,text:direction?text:options.length?parts[0]:text,options:direction?details.options:options,id:r.events.length+1,...context}
   r.questions.push(question)
-  emit('Waiting for input',question.text,{actor,request:question.id,options})
+  emit('Waiting for input',question.text,{actor,request:question.id,options:question.options,...context})
   return new Promise((resolve,reject)=>{
    const abort=()=>{pending.delete(question.id);r.questions=r.questions.filter(x=>x.id!==question.id);reject(signal.reason)}
    signal.addEventListener('abort',abort,{once:true})
@@ -65,7 +71,7 @@ function inputQueue(signal,emit,r){
     signal.removeEventListener('abort',abort)
     pending.delete(question.id)
     r.questions=r.questions.filter(x=>x.id!==question.id)
-    emit('Input received',answer,{actor,request:question.id})
+    emit('Input received',answer,{actor,request:question.id,...context})
     resolve(answer)
    })
   })
@@ -95,7 +101,7 @@ function voteScore(events,id){
 
 // Also embedded in the workspace. Keep this independent of Node and the DOM.
 function chainHead(events,running){
- const labels={'Test verification':'Test verification',Layout:'Layout ready','Stage plan':'Development plan','Stage started':'Stage started','Stage approved':'Stage approved','Exploration':'Agent exploration','Action plan':'Action plan','Consultation':'Team feedback','Plan ready':'Plan ready','Skill proposal':'Project skill','Plan rationale':'Plan revised','Pilot failed':'Pilot failed','Repair comparison':'Repair comparison','Baseline checks':'Baseline checks','Candidate checks':'Candidate checks','Test drafted':'Test drafted','Invalid plan':'Invalid plan','Unchanged draft':'Unchanged draft','Invalid tests':'Invalid tests','Feedback delivered':'Changes proposed','Task revision':'Task revised','Task completed':'Task completed',Patch:'Correction ready',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
+ const labels={'Direction applied':'Your direction applied','Test verification':'Test verification',Layout:'Layout ready','Stage plan':'Development plan','Stage started':'Stage started','Stage approved':'Stage approved','Exploration':'Agent exploration','Action plan':'Action plan','Consultation':'Team feedback','Plan ready':'Plan ready','Skill proposal':'Project skill','Plan rationale':'Plan revised','Pilot failed':'Pilot failed','Repair comparison':'Repair comparison','Baseline checks':'Baseline checks','Candidate checks':'Candidate checks','Test drafted':'Test drafted','Invalid plan':'Invalid plan','Unchanged draft':'Unchanged draft','Invalid tests':'Invalid tests','Feedback delivered':'Changes proposed','Task revision':'Task revised','Task completed':'Task completed',Patch:'Correction ready',Contribution:'Contribution ready','Input received':'Answer received',Objective:'Goal confirmed',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests proposed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Diagnosis:'Diagnosis','Operator finding':'Issue reported','Review findings':'Findings'}
  const checkpoints=[],active=new Map()
  let work='',round=null,received=0
  const add=(e,title)=>{checkpoints.push({id:e.id,title});work='';round=null}
@@ -112,7 +118,7 @@ function chainHead(events,running){
   }
   if(round){work=(round.phase||(round.protocol?'Initial voting':'Voting'))+' · '+received+'/'+round.expected;continue}
   if(['Preparing','Working','Repair','Planning','Investigating','Testing','Draft retry','Waiting for input','Delegated','Dependencies','Connecting'].includes(e.type))
-   work=e.type==='Waiting for input'?e.type:e.type==='Preparing'?'Preparing '+e.stage:e.text
+   work=e.type==='Waiting for input'?e.kind==='direction'?'Your direction needed':e.type:e.type==='Preparing'?'Preparing '+e.stage:e.text
  }
  if(active.size)work=active.size===1?'Preparing '+[...active.values()][0]:active.size+' agents preparing tasks'
  return {checkpoints,head:checkpoints.at(-1)?.title||'Start',working:running?(work||'Preparing next step'):null}

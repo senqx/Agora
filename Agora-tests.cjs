@@ -123,7 +123,7 @@ test('Model selection uses exact agent, role, team and global precedence',()=>{
  assert.throws(()=>local('http://127.0.0.1:8000/v1?model=test'))
  assert.throws(()=>resolve(1,null,{providers:[],bindings:[]}))
 })
-async function contract(mode,project){
+async function contract(mode,project,operator){
  let overflow=0
  let patchPeak=0,patching=0
  let drafts=0,active=0,peak=0,version=0,retries=0,scopeCalls=0
@@ -265,7 +265,7 @@ async function contract(mode,project){
   if(mode==='regressed')return [{name:'Load',passed:inspect?!h.includes('Protocol 2'):h.includes('Protocol 3'),error:'Fixture failure'}]
   return [{name:'Load',passed:inspect?mode!=='brokenPilot':mode==='parallelFix'?h.includes('new heading\nnew footer'):mode!=='failedTests'}]
  }
- try{await (project?.develop||workflow)({workspace:project?.workspace,askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):null,runChecks,prior:mode==='targeted'||mode==='alternatives'?{src:'<html>\nbroken\n</html>',session:0,version:2,digest:require('./Agora-Checks.cjs').hash('<html>broken</html>'),feedback:'Check widget',suite:JSON.stringify([{name:'Load',steps:[['count','body',1]]}])}:mode==='followup'?{src:'<html><body>previous content</body></html>',feedback:'Previous defect'}:null,actors,r,p:{id:project?.id,brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(project)project.write(name,src);if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
+ try{await (project?.develop||workflow)({workspace:project?.workspace,askUser:mode==='waiting'?()=>new Promise(resolve=>{resume=resolve}):operator,runChecks,prior:mode==='targeted'||mode==='alternatives'?{src:'<html>\nbroken\n</html>',session:0,version:2,digest:require('./Agora-Checks.cjs').hash('<html>broken</html>'),feedback:'Check widget',suite:JSON.stringify([{name:'Load',steps:[['count','body',1]]}])}:mode==='followup'?{src:'<html><body>previous content</body></html>',feedback:'Previous defect'}:null,actors,r,p:{id:project?.id,brief:'fixture',criteria:'protocol',name:'Dry run'},session,emit,write:(name,src)=>{if(project)project.write(name,src);if(name.endsWith('.html'))files.push(name)},signal:new AbortController().signal,auth:()=>''})}
  catch(e){error=e}
  finally{service.closeAllConnections();service.close()}
  return {files,events,r,error,patchPeak,retries,messages,peak,session}
@@ -498,6 +498,26 @@ test('A fault inside an embedded helper goes back to the owning engineer as a vo
  assert.deepEqual(patch.owners,[4])
  assert.equal(patch.file,'increment.js')
  assert(events.some(e=>e.type==='Decision'&&e.yes&&e.question.includes('increment.js')))
+})
+test('A direction reopens only the exhausted work and never waives failing checks',async()=>{
+ let prompts=0
+ const direction='Keep the requirement and check the smallest correction first.'
+ const result=await contract('stageBroken',null,async(actor,text,details)=>{
+  assert.equal(actor,0)
+  assert.equal(details.kind,'direction')
+  assert.equal(details.owner,1)
+  assert.match(text,/Correction budget exhausted/)
+  if(++prompts===2)throw Error('Operator chose to stop')
+  return direction
+ })
+ assert.match(result.error?.message||'',/Operator chose to stop/)
+ assert.equal(prompts,2)
+ assert.equal(result.files.length,6)
+ assert.equal(result.events.filter(e=>e.type==='Tests approved').length,1)
+ assert.equal(result.events.filter(e=>e.type==='Direction applied').length,1)
+ assert.ok(result.messages.some(m=>m.includes(direction)))
+ assert.ok(!result.events.some(e=>e.type==='Voting'&&e.question.includes(direction)))
+ assert.ok(!result.events.some(e=>e.milestone===2||e.type==='Approved'))
 })
 test('A broken pilot stops after three attempts without assigning updates or releasing',async()=>{
  const {events,error,files}=await contract('stageBroken')
@@ -869,7 +889,14 @@ test('orchestrator handles every suggestion and stops after round three',async()
   drafts++
   return JSON.stringify({plan:'Version '+drafts,tasks:[{title:'Build',owner:1,work:'Implement',after:[]}],responses:[{id:1,applied:false,reason:'Outside the requested scope.'}]})
  }
- const out=await require('./Agora-Plan.cjs').consult({actors,ask,manager:{id:0},goal:'Original request',event:(type,text)=>events.push({type,text})})
+ let escalations=0
+ const resolveDispute=async reason=>{
+  escalations++
+  assert.match(reason,/Expose data/)
+  assert.equal(drafts,3)
+ }
+ const out=await require('./Agora-Plan.cjs').consult({actors,ask,manager:{id:0},goal:'Original request',event:(type,text)=>events.push({type,text}),resolveDispute})
+ assert.equal(escalations,1)
  assert.equal(JSON.parse(out.draft).plan,'Version 4')
  assert.equal(events.filter(e=>e.type==='Plan feedback').length,6)
  assert.equal(events.filter(e=>e.type==='Plan rationale'&&e.text.includes('Outside')).length,3)

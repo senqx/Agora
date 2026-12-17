@@ -1,6 +1,35 @@
 const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
 const browser=require('./Agora-BrowserReview.cjs')
+test('Orchestrator chat sends a pending direction to its project and request without a second approval',async t=>{
+ const checks=require('./Agora-Checks.cjs')
+ if(!checks.browser())return t.skip('Install a supported browser')
+ const panel=fs.readFileSync(path.join(__dirname,'Orchestrator.html'),'utf8').split('</script>')[0]+'</script>'
+ const source=`<main id="stageShell"></main><output id="posted"></output><script>
+ const spaceId=0,selectedProject=0
+ window.fetch=async (url,options)=>{
+  if(options?.body){
+   const data=JSON.parse(options.body)
+   document.getElementById('posted').textContent=[url,data.op,data.project,data.request,data.text].join(' / ')
+  }
+  return {ok:true,json:async()=>({model:'fixture',rows:[]})}
+ }
+ </script>`+panel+`<script>
+ window.agoraUpdate({running:true,questions:[{id:37,kind:'direction',actor:0,text:'How should we continue?'}]},8,'Timer')
+ document.getElementById('oAlert').click()
+ // The test iframe disallows native form navigation. Dispatch the submit event locally.
+ document.getElementById('oSend').onclick=e=>{
+  e.preventDefault()
+  e.currentTarget.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))
+ }
+ </script>`
+ const [result]=await checks.run(JSON.stringify([{name:'Direct reply',steps:[
+  ['attr','#oText','placeholder','Give the team your direction…'],
+  ['input','#oText','Preserve the clock.'],['click','#oSend'],
+  ['text','#posted','/local / input / 8 / 37 / Preserve the clock.']
+ ]}]),source)
+ assert.equal(result.passed,true,result.error)
+})
 test('Task cards display priority and sort both sources without changing scheduler state',()=>{
  const page=fs.readFileSync(path.join(__dirname,'Workspace.html'),'utf8')
  const src=page.slice(page.indexOf('const priorityNames='),page.indexOf('function openLiveTicket('))

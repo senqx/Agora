@@ -17,7 +17,12 @@ function create(name){
  fs.mkdirSync(path.dirname(d),{recursive:true})
  assert(!fs.existsSync(d),'Run already exists. Choose a new name.')
  fs.mkdirSync(d)
- fs.cpSync(path.join(root,'Agora-Benchmark'),path.join(d,'Agora-Benchmark'),{recursive:true})
+ const fixture=path.join(root,'Agora-Benchmark')
+ fs.mkdirSync(path.join(d,'Agora-Benchmark'))
+ for(const entry of fs.readdirSync(fixture,{withFileTypes:true})){
+  if(!entry.isFile()||!/.(?:js|cjs|html|md|txt|json)$/.test(entry.name))continue
+  fs.copyFileSync(path.join(fixture,entry.name),path.join(d,'Agora-Benchmark',entry.name))
+ }
  for(const f of [...runtime,'Estuary.json','preflight.cjs'])fs.copyFileSync(path.join(root,f),path.join(d,f))
  save(path.join(d,'Agora-teams.json'),[seed.team])
  save(path.join(d,'Agora-team-1.json'),seed.state)
@@ -31,7 +36,7 @@ function report(name){
  assert(fs.existsSync(file('projects/1/journal.json')),'Start project 1 in '+name+' first')
  const journal=read(file('projects/1/journal.json'))
  assert(!journal.running,'Wait for the run to stop before reporting')
- const audit=JSON.parse(execFileSync(process.execPath,[file('Agora-audit.cjs'),'1'],{encoding:'utf8'}))
+ const audit=JSON.parse(execFileSync(process.execPath,[file('Agora-audit.cjs'),'1'],{encoding:'utf8',maxBuffer:32*1024*1024,windowsHide:true}))
  const observations=read(file('checks.json'))
  assert.deepEqual(observations.checks.map(c=>c.test),base.checks.map(c=>c.test),'Preserve check names and order')
  for(const c of observations.checks){
@@ -46,7 +51,7 @@ function report(name){
  const project=read(file('projects/index.json')).find(p=>p.id===1)
  const inputMatches=project?.brief===seed.project.brief&&project?.criteria===seed.project.criteria&&
   JSON.stringify(journal.actors.map(({id,role,brief})=>({id,role,brief})))===JSON.stringify(actors)
- const code=runtime.slice(0,5).map(f=>fs.readFileSync(file(f),'utf8').replace(/\r\n/g,'\n'))
+ const code=runtime.map(f=>[f,sha(fs.readFileSync(file(f),'utf8').replace(/\r\n/g,'\n'))])
  const sessions=journal.sessions.map(s=>s.assignments.map(({actor,model,provider})=>({actor,model,provider})))
  const result={name,version:'0.1.0',inputMatches,codeHash:sha(JSON.stringify(code)),sessions,audit,observations}
  save(file('report.json'),result)

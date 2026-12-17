@@ -30,34 +30,64 @@ async function models(p){
  return list.map(x=>x.id)
 }
 const runtime=['Brand.html','Workspace.html','TeamHub.html','TeamLab.html','Sizing.html','agora.cjs','Agora-Assignments.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-Voting.cjs','Agora-Checks.cjs','Agora-Plan.cjs','Agora-Changes.cjs','Agora-Plugins.cjs','Agora-Public.cjs','Agora-Smoke.cjs','Agora-Evidence.cjs','Agora-Investigation.cjs','Agora-BrowserReview.cjs','Agora-Workspace.cjs','Smoke.html','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
-module.exports={runtime,resolve,load,auth,local,models,save}
-async function main([op,a,b,c,d]){
+function dashboardPort(){
+ const port=Number(process.env.AGORA_PORT||4317)
+ if(!Number.isInteger(port)||port<1024||port>65535)throw Error('AGORA_PORT must be between 1024 and 65535.')
+ return port
+}
+function workspaceInstance(port){
+ const file=path.join(__dirname,'.agora-runtime.lock')
+ if(!fs.existsSync(file))throw Error('Start this workspace first with node agora.cjs serve.')
+ let lock
+ try{lock=JSON.parse(fs.readFileSync(file,'utf8'))}catch{}
+ if(!lock?.instance||lock.port!==port)throw Error('Check the workspace folder and AGORA_PORT. Use the same installation in both terminals.')
+ return lock.instance
+}
+function connect(){
+ const port=dashboardPort(),url='http://127.0.0.1:'+port
+ let instance
+ return async function service(route,body){
+  instance??=workspaceInstance(port)
+  const headers={'X-Agora-Instance':instance}
+  if(body)Object.assign(headers,{origin:url,'Content-Type':'application/json'})
+  let r
+  try{
+   r=await fetch(url+route,{method:body?'POST':'GET',headers,redirect:'error',body:body?JSON.stringify(body):undefined})
+  }catch(e){
+   if(e.cause?.code==='ECONNREFUSED')throw Error('No Agora server at '+url+'. Start this workspace with node agora.cjs serve.')
+   throw e
+  }
+  if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Unexpected response. Check the Agora address and AGORA_PORT.')
+  const result=await r.json()
+  if(!r.ok)throw Error(result.error||'Agora returned HTTP '+r.status)
+  return result
+ }
+}
+module.exports={connect,runtime,resolve,load,auth,local,models,save,dashboardPort}
+async function main(args){
+ const [op,a,b,c,d]=args
  if(Number(process.versions.node.split('.')[0])<24)throw Error('Agora requires Node.js 24 or newer.')
+ if(!op||['help','-h','--help'].includes(op))return help()
  if(op==='doctor'){
   const absent=runtime.filter(file=>!fs.statSync(path.join(__dirname,file),{throwIfNoEntry:false})?.isFile())
   if(absent.length)throw Error('Incomplete installation. Missing '+absent.join(', '))
   fs.accessSync(__dirname,fs.constants.W_OK)
   const cfg=load()
-  const port=Number(process.env.AGORA_PORT||4317)
-  if(!Number.isInteger(port)||port<1024||port>65535)throw Error('AGORA_PORT must be between 1024 and 65535.')
+  const port=dashboardPort()
   console.log('Dashboard files and writable workspace OK. Open http://127.0.0.1:'+port+'/ after starting Agora.')
   console.log(require('./Agora-Checks.cjs').browser()?'Browser detected for automated checks.':'Browser checks require Chrome, Chromium or Edge. Set AGORA_BROWSER to the executable path.')
   console.log(cfg.providers.length+' registered providers. '+(cfg.providers.length?'Run node agora.cjs models to check connections.':'Open Models to connect your first model.'))
   return
  }
+ if(op==='bridge')return require('./Agora-Bridge.cjs')(a,b)
+ if(op==='serve'){require('./Agora-Control.cjs');return}
  const cfg=load()
- const url='http://127.0.0.1:'+(process.env.AGORA_PORT||4317)
- async function service(route,body){
-  const r=await fetch(url+route,body?{method:'POST',headers:{origin:url,'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
-  const result=await r.json()
-  if(!r.ok)throw Error(result.error)
-  return result
- }
- if(op==='bridge')return require('./Agora-Bridge.cjs')(a,b);if(op==='serve'){require('./Agora-Control.cjs');return}
+ const service=connect()
  if(op==='add'){
   if(!/^[a-z][a-z0-9_]{0,31}$/.test(a||''))throw Error('Choose a short lowercase provider name.')
-  const p={name:a,url:local(b)};if(cfg.providers.some(q=>q.name===a&&q.url!==p.url))throw Error('Use a new provider name or unbind and remove the existing one.')
-  cfg.providers=cfg.providers.filter(x=>x.name!==a).concat(p);save(cfg)
+  const p={name:a,url:local(b)},existing=cfg.providers.find(q=>q.name===a)
+  if(existing&&existing.url!==p.url)throw Error('Use a new provider name or unbind and remove the existing one.')
+  if(!existing){cfg.providers.push(p);save(cfg)}
   return console.log('Registered',p.name,p.url,'· Run models to check availability.')
  }
  if(op==='models'){
@@ -115,6 +145,7 @@ async function main([op,a,b,c,d]){
   return out({id:t.id,status:'live'})
  }
  if(op==='team-new'){
+  if(!a||args.length>3||b&&b!=='--draft')throw Error('Use team-new FILE.json [--draft].')
   const spec=JSON.parse(fs.readFileSync(a,'utf8').replace(/^\uFEFF/,''))
   if(!Array.isArray(spec.agents))throw Error('Supply an agent list.')
   const init=file=>{
@@ -176,8 +207,17 @@ async function main([op,a,b,c,d]){
   return console.log(await service('/local',{op:'repair',registry:true,project:Number(a),feedback:b}))
  }
  if(op==='run'||op==='stop'){
+  if(!Number.isSafeInteger(+a)||+a<1)throw Error('Specify a project ID.')
+  const options=args.slice(2)
+  if(options.length){
+   const allowed=b==='--distributed'&&(
+    options.length===1||
+    options.length===2&&['--resume','--audit-grid'].includes(c)||
+    options.length===3&&(c==='--interfaces'&&!!d||c==='--resume'&&d==='--audit-grid'))
+   if(op==='stop'||!allowed)throw Error('Invalid '+op+' options. Run node agora.cjs help for usage.')
+  }
   const interfaces=c==='--interfaces'?JSON.parse(fs.readFileSync(d,'utf8').replace(/^\uFEFF/,'')):undefined
-  return console.log(await service('/local',{op:op==='run'?'start':'stop',registry:true,distributed:b==='--distributed',resume:c==='--resume',auditGrid:d==='--audit-grid'||c==='--audit-grid',interfaces,project:Number(a)}))
+  return out(await service('/local',{op:op==='run'?'start':'stop',registry:true,distributed:b==='--distributed',resume:c==='--resume',auditGrid:c==='--audit-grid'||c==='--resume'&&d==='--audit-grid',interfaces,project:Number(a)}))
  }
  if(op==='check'){
   const storage=require('./Agora-Storage.cjs'),checks=require('./Agora-Checks.cjs')
@@ -223,8 +263,55 @@ async function main([op,a,b,c,d]){
  if(op==='status'){
   const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.paused?'Paused':r.status,utilization:r.sessions?.at(-1)?.utilization,discussion:require('./Agora-Voting.cjs').summary(r.events||[]),activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
  }
- if(op&&!['help','-h','--help'].includes(op))throw Error('Unknown command. Run node agora.cjs help for usage.')
- console.log('public [start|stop ID] | team-new FILE.json [--draft] | smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop] | launch TEAM [--reviewed] | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | chain PROJECT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')
- console.log('node agora.cjs doctor | serve | bridge ADAPTER PORT | unbind [TEAM [TARGET]] | remove NAME | models | add NAME URL | bind NAME MODEL [TEAM [ROLE_OR_A01]] | teams | agents TEAM | projects | run PROJECT [--distributed [--interfaces FILE.json | --resume | --audit-grid]] | repair PROJECT "BUG REPORT" | status PROJECT | watch PROJECT | pause PROJECT | resume PROJECT | plugins TEAM [ID off|notify|chat] | check PROJECT [SESSION [VERSION]] | stop PROJECT')
+ throw Error('Unknown command. Run node agora.cjs help for usage.')
+}
+function help(){
+ console.log(`Agora  ·  node agora.cjs COMMAND
+
+Start here
+  doctor                         Check this installation
+  serve                          Start Team Hub and the local API
+  models                         Discover models on local providers
+  add NAME URL                   Register a loopback /v1 endpoint
+  bind NAME MODEL [TEAM [ROLE_OR_A01]]
+  unbind [TEAM [TARGET]]         Remove a model assignment
+  remove NAME                    Remove an unused provider
+  bridge ADAPTER [PORT]          Run a trusted local adapter
+
+With the server running in this workspace
+  public [start|stop ID]         Manage built-in models
+  teams                          List teams
+  agents TEAM                    Show roles and model assignments
+  team-new FILE.json [--draft]   Import roles and agent instructions
+  smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop]
+  launch TEAM [--reviewed]
+  projects                       List projects and team IDs
+  project-new TEAM NAME BRIEF CRITERIA
+  chat TEAM TEXT [PROJECT]
+  apply TEAM TOKEN [PROJECT]     Approve a proposed action
+  reject TEAM TOKEN [PROJECT]    Decline a proposed action
+  answer PROJECT REQUEST TEXT
+
+Development
+  run PROJECT [--distributed]
+  run PROJECT --distributed --interfaces FILE.json
+  run PROJECT --distributed [--resume] [--audit-grid]
+  status PROJECT                 Show a snapshot
+  watch PROJECT                  Follow the activity chain
+  pause PROJECT | resume PROJECT | stop PROJECT
+  repair PROJECT "BUG REPORT"
+  chain PROJECT | history PROJECT [KEY]
+  finish PROJECT | archive PROJECT | continue PROJECT
+  delete-project PROJECT NAME
+  check PROJECT [SESSION [VERSION]]   Rerun approved tests locally
+
+Team resources
+  library TEAM
+  publish TEAM FILE [skill]
+  assign-skill TEAM NAME TARGETS_JSON
+  plugins TEAM [ID off|notify|chat]
+
+Use the same installation and AGORA_PORT in both terminals.
+See README.md for setup and Agora-Operator-Guide.md for examples.`)
 }
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message);process.exitCode=1})

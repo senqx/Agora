@@ -1,0 +1,11 @@
+{
+  "name": "agora-workspace",
+  "private": true,
+  "description": "A local workspace for agent teams, private votes and executable review",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node agora.cjs serve",
+    "doctor": "node agora.cjs doctor",
+    "test": "node --test Agora-tests.cjs portable.test.cjs smoke.test.cjs workflow.test.cjs"
+  }
+}

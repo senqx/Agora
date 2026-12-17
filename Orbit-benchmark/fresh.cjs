@@ -1,8 +1,9 @@
-const fs=require('fs'),url='http://127.0.0.1:'+Number(process.env.AGORA_PORT||4317)
-async function api(path,body){const r=await fetch(url+path,body?{method:'POST',headers:{origin:url,'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const x=await r.json();if(!r.ok)throw Error(x.error);return x}
+'use strict'
+const fs=require('fs')
 const path=require('path'), {execFileSync}=require('child_process')
 const root=path.dirname(__dirname);process.chdir(root)
 const registry=require('../agora.cjs')
+const api=registry.connect()
 const cli=(...args)=>execFileSync(process.execPath,['agora.cjs',...args],{encoding:'utf8',windowsHide:true})
 const spec=require('./team.json')
 async function main(){
@@ -12,7 +13,7 @@ async function main(){
  if(teams.some(t=>t.running||t.name!==spec.name)||projects.some(p=>p.running||p.name!=='Orbit Lab'))throw Error('Only idle Orbit benchmark fixtures can be reset.')
  const ids=new Set(teams.map(t=>t.id))
  if(projects.some(p=>!ids.has(p.team)||p.brief!==spec.purpose))throw Error('Unrelated project detected')
- const old=JSON.parse(fs.readFileSync('Agora-teams.json')).filter(t=>ids.has(t.id))
+ const old=teams.length?JSON.parse(fs.readFileSync('Agora-teams.json')).filter(t=>ids.has(t.id)):[]
  if(old.length!==teams.length||old.some(t=>t.purpose!==spec.purpose))throw Error('Unrelated team detected')
  const checkDir=dir=>{
   if(!fs.existsSync(dir))return
@@ -45,7 +46,6 @@ async function main(){
  if((await api('/teams')).length||(await api('/projects')).length)throw Error('Reset failed')
  console.log(JSON.stringify(old.map(t=>t.id)))
  if(process.argv[2]==='reset')return
- if(process.argv[2]!=='setup')throw Error('Pass reset or setup')
  cli('team-new',path.join(__dirname,'team.json'))
  const team=(await api('/teams')).find(x=>x.name===spec.name)
  const id=team.id
@@ -61,5 +61,5 @@ async function main(){
  if(profiles.length!==16||new Set(profiles).size!==16)throw Error('Check profiles')
  console.log({team:id,project:p.id,groups:info.mesh.groups.map(g=>[g.name,g.lead,g.members.length]),profiles:profiles.length,links:info.mesh.links})
 }
-if(!['reset','setup'].includes(process.argv[2]))throw Error('Pass reset or setup explicitly')
+if(process.argv.length!==3||!['reset','setup'].includes(process.argv[2]))throw Error('Pass reset or setup explicitly')
 main().catch(e=>{console.error(e.message);process.exitCode=1})

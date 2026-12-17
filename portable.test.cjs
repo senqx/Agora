@@ -3,10 +3,64 @@ const test=require('node:test'), assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http')
 const {spawn,execFile}=require('node:child_process'),run=require('node:util').promisify(execFile)
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
+function fixtureEnv(port){
+ const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^AGORA_/i.test(k)))
+ env.AGORA_PORT=String(port)
+ if(process.env.AGORA_BROWSER)env.AGORA_BROWSER=process.env.AGORA_BROWSER
+ return env
+}
 async function listen(server){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
  return server.address().port
 }
+test('Clean Orbit setup, workspace isolation and safe CLI defaults',{timeout:120000},async t=>{
+ const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
+ const reserved=http.createServer(),port=await listen(reserved)
+ await new Promise(done=>reserved.close(done))
+ const env=fixtureEnv(port),url='http://127.0.0.1:'+port
+ let server
+ t.after(async()=>{
+  if(server&&server.exitCode===null&&server.signalCode===null)await new Promise(done=>{server.once('exit',done);server.kill()})
+  fs.rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:100})
+ })
+ for(const f of [...require('./agora.cjs').runtime,'Orbit-benchmark','Agora-Benchmark'])
+  fs.cpSync(path.join(__dirname,f),path.join(root,f),{recursive:true,filter:src=>!['output','releases'].includes(path.basename(src))})
+ const node=async(...args)=>(await run(process.execPath,args,{cwd:root,env,windowsHide:true})).stdout
+ const cli=(...args)=>node('agora.cjs',...args)
+ const orbit=(...args)=>node('Orbit-benchmark/fresh.cjs',...args)
+ await assert.rejects(cli('teams'),/Start this workspace/)
+ await assert.rejects(cli('run','1','--distributd'),/Invalid run options/)
+ await assert.rejects(cli('team-new','missing.json','--draf'),/--draft/)
+ const registry=path.join(root,'agora.models.json')
+ const provider={name:'fixture',url:'http://127.0.0.1:1234/v1',managed:'fixture',disabled:true}
+ fs.writeFileSync(registry,JSON.stringify({providers:[provider],bindings:[]}))
+ await cli('add',provider.name,provider.url)
+ assert.deepEqual(JSON.parse(fs.readFileSync(registry)).providers,[provider])
+ server=spawn(process.execPath,['agora.cjs','serve'],{cwd:root,env,windowsHide:true,stdio:['ignore','ignore','pipe']})
+ let errors=''
+ server.stderr.on('data',chunk=>errors+=chunk)
+ for(let i=0;i<200;i++){
+  if(server.exitCode!==null)throw Error(errors)
+  if(await fetch(url+'/runtime').then(r=>r.ok).catch(()=>false))break
+  await wait(100)
+ }
+ const other=await fetch(url+'/setup',{method:'POST',headers:{'Content-Type':'application/json',origin:url,'X-Agora-Instance':'other'},body:JSON.stringify({action:'create',name:'Wrong workspace'})})
+ assert.equal(other.status,400)
+ assert.match((await other.json()).error,/Wrong Agora workspace/)
+ assert.deepEqual(await (await fetch(url+'/teams')).json(),[])
+ assert(!fs.existsSync(path.join(root,'Agora-teams.json')))
+ await orbit('setup')
+ const teams=async()=>await (await fetch(url+'/teams')).json()
+ const [team]=await teams()
+ assert.equal(team.id,0)
+ assert.equal(team.overview.agents,15)
+ assert.equal((await (await fetch(url+'/projects')).json()).length,1)
+ await assert.rejects(orbit('reset','unexpected'),/explicitly/)
+ assert.equal((await teams()).length,1)
+ await orbit('reset')
+ assert.deepEqual(await teams(),[])
+ assert.deepEqual(await (await fetch(url+'/projects')).json(),[])
+})
 test('Fresh portable instance with two fixture models, all ballots and comparison',{timeout:240000},async t=>{
  const root=fs.mkdtempSync(path.join(__dirname,'agora-test-'))
  const dir=path.join(root,'runs','trial')
@@ -17,7 +71,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const answers=[start,{action:'check'},draft,draft,{action:'reply',message:'The team reviews the plan.'},start,
   {action:'clarify',message:'What would you like the class to see?'},clock,{action:'check'},clock]
  const details=['2048 game','2048 game','clock website','website']
- let needInput=false
+ let needInput=false,disputed=false
  const calls=[]
  const fixture=http.createServer(async(req,res)=>{
   if(req.url==='/v1/models')return res.end(JSON.stringify({data:[{id:'alpha'},{id:'beta'}]}))
@@ -25,7 +79,12 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const {messages,model}=JSON.parse(body)
   calls.push({model,prompt:messages.map(m=>m.content).join(" ")})
   hits.set(model,(hits.get(model)||0)+1)
-  const content=messages[0].content.includes('Confirm the assignment')?JSON.stringify({plan:'Complete the assigned task.',answer:messages[1].content.includes('Proposal')?'task plan':'integrated build'}):messages[0].content.includes('All supplied documents')?
+  const needsRevision=disputed&&!messages.some(m=>m.content.includes('Use the approved single panel'))
+  const content=needsRevision&&messages.at(-1).content.includes('As Planner')
+   ?JSON.stringify({plan:'Output must be 2.',tasks:[{title:'Widget',owner:1,work:'Make a widget',after:[]}]})
+   :needsRevision&&messages[0].content.includes('All supplied documents')&&!messages[0].content.includes('Assess the assigned')
+   ?JSON.stringify({vote:'NO',kind:'conflict',reason:'The required output is one.',evidence:'E2',required:'Output must be 1.',observed:'Output must be 2.',correction:'Restore the requested output.'})
+   :messages[0].content.includes('Confirm the assignment')?JSON.stringify({plan:'Complete the assigned task.',answer:messages[1].content.includes('Proposal')?'task plan':'integrated build'}):messages[0].content.includes('All supplied documents')?
    JSON.stringify(messages[0].content.includes('Assess the assigned')?{reason:'The widget is visible.',evidence:'E2'}:{vote:'YES',kind:'approve',reason:'The widget satisfies its scope.',evidence:'E2',correction:''}):
    messages.at(-1).content.startsWith('Suggest project skills')?JSON.stringify({skills:[{name:'Validation',guide:'Inspect results',agents:[1]}]}):messages.at(-1).content.startsWith('Read the user brief')?JSON.stringify({accept:true,suggestion:''}):messages.at(-1).content.startsWith('Create the initial action plan')?JSON.stringify({plan:'Build widget',tasks:[{owner:1,title:'Build',work:'Create widget',after:[]}]}):needInput&&messages.at(-1).content.includes('As Planner')?(needInput=false,'WAIT_FOR_INPUT Which layout?'):messages[0].content.startsWith('You are Agora')?(turns.push(messages),JSON.stringify(answers.shift())):messages[0].content.startsWith('Review whether')?JSON.stringify({feature:details.shift()}):messages.at(-1).content.includes('As Planner')?JSON.stringify({plan:'Deliver widget',tasks:[{title:'Widget',owner:1,work:'Make a widget',after:[]}]}):messages.at(-1).content.includes('Write executable browser tests')&&!messages.at(-1).content.includes('Binary question:')?'[{"name":"Load","steps":[["text","body","Fixture"]]}]':messages.at(-1).content.includes('Return only a complete standalone')?'<!doctype html><html><body>Fixture</body></html>':'YES. Contract test only.'
   res.end(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]}))
@@ -39,10 +98,14 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const base='http://127.0.0.1:'+await listen(fixture)+'/v1'
  const reserved=http.createServer(),port=await listen(reserved)
  await new Promise(done=>reserved.close(done))
- const env={...process.env,AGORA_PORT:String(port),AGORA_TOKEN_FIXTURE:''}
+ const env=fixtureEnv(port)
  for(const f of fs.readdirSync(__dirname))if(f.endsWith('.cjs')||f.endsWith('.svg')||f.endsWith('.html')||['Agora-Benchmark','Estuary.json','Historical.json'].includes(f))fs.cpSync(path.join(__dirname,f),path.join(root,f),{recursive:true})
  const node=async(cwd,...args)=>(await run(process.execPath,args,{cwd,env,windowsHide:true})).stdout
+ const privateDir=path.join(root,'Agora-Benchmark','output')
+ fs.mkdirSync(privateDir,{recursive:true})
+ fs.writeFileSync(path.join(privateDir,'history.json'),'[]')
  await node(root,'benchmark.cjs','new','trial')
+ assert(!fs.existsSync(path.join(dir,'Agora-Benchmark','output')))
  await assert.rejects(node(root,'benchmark.cjs','new','trial'),/already exists/)
  const cli=(...args)=>node(dir,'agora.cjs',...args)
  await cli('add','fixture',base)
@@ -119,6 +182,11 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  const report=JSON.parse(fs.readFileSync(path.join(dir,'report.json')))
  assert(report.inputMatches)
  assert.equal(report.audit.completed,5)
+ const voter=path.join(dir,'Agora-Voting.cjs'),source=fs.readFileSync(voter,'utf8')
+ fs.appendFileSync(voter,'\n// Different runtime\n')
+ await node(root,'benchmark.cjs','compare','trial')
+ assert.notEqual(JSON.parse(fs.readFileSync(path.join(dir,'report.json'))).codeHash,report.codeHash)
+ fs.writeFileSync(voter,source)
  assert.equal(report.audit.sessions[0].discussion.decisions,5)
  const proof=journal.events.find(e=>e.type==='Test verification')
  const vote=journal.events.find(e=>e.type==='Voting'&&e.check?.kind==='suite')
@@ -295,6 +363,47 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert.equal(JSON.parse(await cli('history',String(project.id))).length,3)
  await cli('delete-project',String(project.id),'Notes')
  assert(!fs.existsSync(path.join(dir,'projects',String(project.id))))
+ // A rejected plan cannot cancel the goal or force a fresh project.
+ disputed=true
+ const stalled=JSON.parse(await cli('project-new','0','Direction','Output must be 1.','Use a single panel'))
+ const projectId=String(stalled.id)
+ await cli('run',projectId)
+ const journalFor=async()=>await (await fetch(url+'/journal/'+projectId)).json()
+ for(let i=0;i<300;i++){
+  const log=await journalFor()
+  if(!log.running||log.questions?.length)break
+  await wait(100)
+ }
+ const pending=await journalFor()
+ assert.equal(pending.status,'Waiting for input',JSON.stringify(pending.events.slice(-2).map(x=>x.text.slice(0,130))))
+ const question=pending.questions[0]
+ assert.equal(question.actor,0)
+ assert.equal(question.kind,'direction')
+ assert.equal(question.options.length,3)
+ assert.ok(Object.values(pending.states).every(x=>x.waitingFor.includes('user')))
+ assert.equal(pending.events.filter(e=>e.type==='Decision'&&!e.yes).length,1)
+ assert.equal(pending.events.filter(e=>e.type==='Unchanged draft').length,3)
+ assert.equal((await (await fetch(url+'/teams')).json()).find(t=>t.id===0).state,'Waiting')
+ const direction='Use the approved single panel'
+ const reply=()=>fetch(url+'/local',{method:'POST',headers:{origin:url,'content-type':'application/json'},body:JSON.stringify({op:'input',project:stalled.id,request:question.id,text:direction})})
+ assert.equal((await reply()).status,200)
+ assert.equal((await reply()).status,400)
+ for(let i=0;i<300&&(await journalFor()).running;i++)await wait(100)
+ const completed=await journalFor()
+ assert.equal(completed.status,'Ready for inspection',completed.events.at(-1).text)
+ assert.equal(completed.sessions.length,1)
+ assert.equal(completed.events.filter(e=>e.type==='Direction applied'&&e.request===question.id&&e.text===direction).length,1)
+ const after=completed.events.slice(completed.events.find(e=>e.type==='Direction applied').id)
+ assert.ok(after.some(e=>e.type==='Delegated'))
+ assert.ok(after.some(e=>e.type==='Voting'&&e.cards.E1.includes(direction)))
+ assert.ok(!after.some(e=>e.type==='Voting'&&e.question.includes(direction)))
+ assert.ok(after.some(e=>e.type==='Test results'))
+ const thread=JSON.parse(fs.readFileSync(path.join(dir,'Agora-chat-0.json')))[projectId]
+ assert.ok(thread.some(x=>x.role==='user'&&x.text===direction))
+ assert.ok(thread.some(x=>x.role==='assistant'&&x.text===question.text))
+ const audited=JSON.parse(await node(dir,'Agora-audit.cjs',projectId))
+ assert.equal(audited.incomplete.length,0)
+ assert.equal(audited.completed,completed.events.filter(e=>e.type==='Voting').length)
  const checklist=path.join(dir,'checks.json')
  const data=JSON.parse(fs.readFileSync(checklist))
  assert.equal(data.sha256,report.audit.files[0].sha256)

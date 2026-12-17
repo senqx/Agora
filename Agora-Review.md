@@ -6,7 +6,7 @@ Run the verification command in [README](README.md) from a clean copy. The suite
 
 | Area | Change | Remaining risk |
 | --- | --- | --- |
-| Startup | Bind loopback before loading data. Reserve a single writer per workspace. Verify the instance before benchmark reset. | A forced exit can leave a lock. A reused process ID needs operator inspection. |
+| Startup | Bind loopback before loading data. Reserve a single writer per workspace. Match the CLI and benchmark commands to the active installation. | A forced exit can leave a lock. A reused process ID needs operator inspection. |
 | Storage | Write through a temporary file and atomic replacement. Preserve revisions and reconcile interrupted sessions and ledgers. | Individual file replacement cannot make a multi-file operation transactional. Back up idle workspaces. |
 | Engineering | A dedicated planner can assign small independent functions with explicit examples. Retry only unfinished contributions. | One example can miss edge cases. Integration can still discard correct work or introduce defects. |
 | Review | Check examples in isolated browser frames. Keep votes private and measure completed decisions separately from product behavior. | Agreement can be correlated. Compare both private majorities against executable checks. Incomplete development ballots block the decision. |
@@ -15,7 +15,7 @@ Run the verification command in [README](README.md) from a clean copy. The suite
 
 The static review covered application scripts, inline page scripts and tests. It searched for suspicious branches and unresolved names. It cannot establish branch coverage or verify every runtime path. The supported deployment here is a trusted local workspace. Internet exposure, unattended multi-user service and execution of arbitrary native code are outside this verification. Repeat clean launches on each target platform and verify the actual provider before a rollout.
 
-Run `node Agora-audit.cjs ID` from the installation holding a project to verify the ballot sequence and submitted file hashes. For each completed decision, `yes` includes both `explicitApprovals` and `defaultApprovals`. Inspect those counts separately before interpreting a majority as confidence.
+Run `node Agora-audit.cjs ID` from the installation holding a project to verify the ballot sequence and submitted file hashes. For each completed decision, compare explicit approvals, default approvals and unverified objections. The policy-adjusted majority can differ from the raw tally. Direction requests and responses are checked separately from ballots.
 
 ## Earlier checkpoint evidence
 ### Scope

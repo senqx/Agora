@@ -2125,15 +2125,15 @@ function projectJump(i,play=false){
  refreshMap()
 }
 function pendingInput(){
- const q=journalData?.running&&journalData.questions?.[0]
- return q?'<button class=needsInput onclick="inputDialog('+q.id+')">Answer '+esc(agent(q.actor))+'</button>':''
+ const q=journalData?.running&&(journalData.questions?.find(x=>x.kind==='direction')||journalData.questions?.[0])
+ return q?'<button class=needsInput onclick="inputDialog('+q.id+')">'+(q.kind==='direction'?'Give direction':'Answer '+esc(agent(q.actor)))+'</button>':''
 }
 function inputDialog(id){
  const q=journalData.questions.find(q=>q.id===id),project=followedProject()
  if(!q)return
  const options=q.options||[]
  const choices=options.length?[...options,'Other'].map((value,i)=>'<label style="display:flex;gap:8px;align-items:center"><input style="width:auto" type=radio name=choice required value="'+i+'">'+esc(value)+'</label>').join(''):''
- modal('Orchestrator · '+namedAgent(q.actor),'<p>'+esc(q.text)+'</p><form id=inputAnswer>'+choices+'<textarea aria-label="Your answer" placeholder="Your answer" maxlength=1800 '+(options.length?'hidden':'required')+'></textarea><button class=primary>Send answer</button></form>')
+ modal(q.kind==='direction'?'Orchestrator · Your direction needed':'Orchestrator · '+namedAgent(q.actor),'<p>'+esc(q.text)+'</p><form id=inputAnswer>'+choices+'<textarea aria-label="Your answer" placeholder="Your answer" maxlength=1800 '+(options.length?'hidden':'required')+'></textarea><button class=primary>Send answer</button></form>')
  const form=$('inputAnswer'),other=form.querySelector('textarea')
  form.onchange=()=>{
   if(!options.length)return

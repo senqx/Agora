@@ -8,7 +8,7 @@ This version has two kinds of work. A **project opened through Projects** can as
 
 ### Five-minute setup checklist
 
-1. Extract the portable package to a new writable directory. Keep the included filenames and capitalization. Do not extract over another installation containing live data. No npm install is needed.
+1. Clone the private Git repository or extract the portable package to a new writable directory. Keep the included filenames and capitalization. Keep existing workspaces separate. No package installation is needed.
 2. Use Node 24 or later. The runtime uses built-in modules and should run on Linux or macOS. Test your host before a presentation. The bundled code does not include a model, OS-specific AI server, credentials or personal project history.
 3. Start a local inference server that speaks the model contract below. Keep it on loopback. Its address must be reachable **from the Node process**. A terminal inside a container, virtual machine, remote SSH session, WSL or managed desktop environment may have a different loopback interface.
 4. In a terminal in this directory, run the following commands. Replace the address and model ID with your own.
@@ -71,7 +71,7 @@ Run commands from the directory containing agora.cjs. A terminal from Codex, Cla
 | stop PROJECT | Aborts outstanding work and records the interruption. The inference server may finish a request already received. |
 | bridge MODULE PORT | Runs a trusted CommonJS adapter on a separate loopback port. Keep this process running while using it. |
 
-The service uses port 4317 by default. Set AGORA_PORT in all relevant terminals before starting the service or querying it. For example, use `$env:AGORA_PORT='4320'` in PowerShell or `export AGORA_PORT=4320` on Linux. Adjust browser URLs accordingly.
+The default port is 4317. Set AGORA_PORT in all relevant terminals before starting the service or querying it. Use `$env:AGORA_PORT='4320'` in PowerShell or `export AGORA_PORT=4320` on Linux. Adjust browser URLs accordingly. Run each workspace command from the installation that owns the server. The CLI checks `.agora-runtime.lock` and sends the expected instance ID with each request to guard against using the wrong copy. The ID is a routing check. It provides no account authentication.
 
 ### Changing an agent’s model
 
@@ -260,38 +260,38 @@ Choose an active, launched team. An odd roster of at least three and a passing s
 |---|---|---|
 | Connection | Service | Resolve every binding, including the orchestrator. Check each provider's model list. Stop if any assigned ID is missing. |
 | Objective | A00 | Record the approved goal and delegate planning without a ballot. |
-| Planning | Dedicated or temporary Planner | Propose an integration plan with concrete checks, component owners and prerequisite task numbers. The team retains the same voter count. |
-| Creation vote | All voting agents | Approve the plan and vote on each proposed component before its ticket opens. |
+| Planning | Planner or A00 | A dedicated Planner proposes a plan for review. In the general workflow without a Planner, A00 gathers feedback over two or three consultations. An unresolved split after the last consultation goes to the user. |
+| Creation vote | Voting agents | Review a Planner’s proposal and each component before opening its ticket. The user’s goal and directions never go on the ballot. |
 | Assignment | Service | Select the first engineering or developer role as author, the first distinct tester or QA role as reviewer, and a third design role. Use distinct roster entries as fallbacks. |
 | Interface guidance | Designer | Produce layout, theme and interaction guidance for the author. |
-| Test plan | Reviewer | Author executable JSON scenarios and edge cases. |
-| Design vote | All voting agents | Decide whether to adopt the proposed design. |
-| Acceptance vote | All voting agents | Decide whether these scenarios are sufficient to begin. |
-| Implementation | Author | Generate a complete HTML document with inline CSS and JavaScript. No earlier game or template is supplied to the first attempt. |
-| Static inspection | Service | Save exact normalized candidate, calculate SHA-256, check document bounds, detect selected dependencies, parse inline JavaScript without executing it and detect unchanged repairs. |
+| Implementation | Engineers and integrator | Prepare independently owned contributions and integrate a runnable document. |
+| Static inspection | Service | Save the candidate, calculate its SHA-256, validate document boundaries and check startup in the browser. |
+| Test proposal | Tester | Inspect the runnable version and supply executable actions and assertions. |
+| Test verification | Service | Repeat the cases in isolated frames and challenge the assertions. Return inconsistent or ineffective suites for revision. |
+| Acceptance vote | Voting agents | Review the verified tests for this candidate. Adopt the approved suite with its recorded digest. |
 | Browser checks | Service | Execute the approved suite against the candidate. Record results alongside the file. |
 | Review | Reviewer | Inspect the source and recorded results. Explain any remaining defects. |
 | Handoff vote | All voting agents | Answer whether the candidate meets acceptance criteria. Reviewers receive the source, design, tests, QA report and static findings. |
 | Repair vote | All voting agents | If a candidate needs changes and attempts remain, decide whether to authorize revision. The next prompt includes the previous source and findings. |
 | Inspection | Operator | A majority-approved candidate with passing static and browser checks is available for functional inspection. Decide whether to finish the project. |
 
-The implementation budget is three versions. No number of voting rounds is required to fill a quota. Each decision opens a distinct question. The operator can see whose request is in progress and the received answers. Any voter can disagree with the author. The author votes as well. A00 coordinates and does not vote. With 21 voters, at least 11 yes answers are required and all 21 must have replied. A rejected draft enters recovery. The approved objective stays active. A failed handoff goes to the repair decision when budget remains. A failed static or browser check blocks handoff even if the model vote passes.
+Each stage allows three candidate submissions before the orchestrator needs direction. A standard session has one stage. A fresh distributed session builds a working pilot before an update. Each decision opens a distinct question.
 
 ### Parallel work and private voting
 
-The orchestrator delegates to the first role containing the word Planner. Without one, it chooses the first manager, analyst or lead, then falls back to the design agent. This is a session assignment. It changes neither the saved role nor the model binding. The journal records the objective, planner, author of the approved draft and implementation owner.
+A dedicated Planner owns planning where available. Otherwise the orchestrator coordinates the initial plan with team feedback. The journal records assignments, reviewed proposals and owners. The optional Orbit interface preset supplies a fixed division of work.
 
-The HTML workflow starts ready component, design and testing tasks concurrently, with at most one task per owner per batch. Each active stage finishes its current request before voting starts. The team pauses new development and the simulation timer skips work during the vote. Each prepared proposal receives a separate round in stable order. Work resumes after all pending questions are decided. Accepted drafts survive retries. The runner supports one live project per team and multiple component tickets with one final integration per session. It does not suspend a provider mid-generation.
+Ready independent assignments can run in parallel. Each owner works on one task per batch. Testing waits for a runnable submission. In-flight model requests settle before review. Work resumes after the pending decisions. Already accepted contributions survive retries. The runner supports one live project per team.
 
-Each voter receives the same question and evidence plus role and initialization text in a separate concurrent request. Considering means that Agora has scheduled a review. It includes time waiting for a slot. Ballots arrive in completion order. The completed decision stores them in roster order. No early majority ends a round. If a voter fails, pending requests are cancelled and drained before the session closes. A partial round remains visible for audit.
+A development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
 
-Only the operator should have access to the local journal and control panel. They contain ballot identities, reasons, timestamps and tallies. Voting prompts exclude other ballots, reasons and tallies. The chat context exposes accepted or rejected outcomes. After the last valid ballot, each no creates a comment addressed to the decision author. The operator sees the complete attributed set on the Decision event. The author receives unlabelled, sorted suggestions with repeated comments collapsed, common agent ID formats stripped and a bounded length. The author should verify claims against the brief. Free text can still reveal identity. Comments are untrusted data. A handoff correction uses change requests alongside QA and static findings. A repair authorization vote does not receive voter notes. A restarted session with the same objective can reuse advice from the last rejected task. Keep shared files, provider logs and operator messages free of private voting information. This isolation depends on a stateless model endpoint and is not a cryptographic secret ballot.
+The journal contains raw individual responses, reasons and tallies. Keep it private. Voters share anonymous arguments and evidence. The proposer receives consolidated feedback. Shared model families, prompts and evidence still allow correlated mistakes. Confidentiality depends on the operator and the model provider.
 
-The first rejection triggers revision. The next recovery stage prompts a new formulation. The fourth attempt transfers to another agent. Recovery consumes an attempt when an agent repeats a rejected draft, ignoring whitespace and Unicode formatting differences. The same draft receives no duplicate ballot. If no draft passes after four attempts the session becomes Blocked. Review the latest work, clarify the request if necessary and start another session. The objective remains active. Cancellation and transport failures appear as Stopped.
+A rejected draft receives feedback and up to four total attempts. The runner can transfer a planning draft to another agent. Repeated drafts consume attempts without repeating the same vote. See [operator direction](#operator-direction) for what happens next.
 
 This separation limits imitation. Prompts are not isolated minds. A shared source, common QA report, common model and shared misconceptions can still correlate errors. No deliberate scoring bug or scripted answer is inserted into a live run.
 
-On llama.cpp the runner requests a JSON ballot with exactly two fields. For example, {"vote":"NO","reason":"Add a restart test that verifies the initial score."} A server rejecting the schema with HTTP 400 or 422 gets a request without schema enforcement. Other servers receive a plain text prompt requiring YES or NO followed by a reason. The parser supports both forms, including emphasis or an Answer prefix for text. A response marked truncated is invalid. An invalid format triggers one explicit reformat request. A second failure stops the session. Network failure, missing model, empty response and invalid ballots never count as no, yes or abstention. A partial round does not become a decision. The service requests temperature 0.25. It limits ballot output to 160 tokens, format retries to 192, plan drafts to at most 4,000, executable test drafts to 1,400, QA to 650 and implementation to 6,500. A truncated task, design or test proposal is discarded. The agent gets one concise rewrite request at double the output limit. A second truncation blocks that session before the draft reaches voters. Other small outputs can be cut short by a provider. The implementation runner rejects long responses flagged as truncated. Model availability checks allow 12 seconds in the runner. Browser catalog discovery allows eight seconds.
+Current development votes use structured JSON. A valid approval can be `{"vote":"YES","kind":"approve","evidence":"E2","reason":"The proposal names an owner for each component.","correction":""}`. A blocking objection must identify either a recorded failed test or a verifiable conflict. Unsupported objections remain visible in raw results and are nonblocking under the current policy. Clarifications and suggestions are advisory. A malformed or truncated response gets one format retry. A second invalid response stops the decision without inferring a vote. Older journal protocols retain their original semantics.
 
 Each project session runs one queue per endpoint. The runner detects llama.cpp from the model catalog and reads total_slots from /props, falling back to four if unavailable. Other providers default to the team size. Set AGORA_MODEL_SLOTS to a positive integer before starting the control server to override auto-detection. For example, use 2 for a server supporting two concurrent generations. External clients and other teams can still occupy provider slots.
 
@@ -304,7 +304,7 @@ Each new component adds a creation and delivery vote. A correction adds a repair
 The Projects page is the entry point for project-specific work. The project URL carries the project ID. Switching between Workspace and Tasks retains that ID. The regular team workspace remains available for team structure changes outside a monitored session. The project view is read-only for the graph so an operator cannot accidentally drag a running team into a different topology.
 
 * Workspace shows the project status, teams, participating agents, current event or question, messages and vote markers. Select an agent to inspect its assigned role, model binding, actions and recorded votes. Green edges visualize the exchange represented by the current event. A green check is a yes, a red cross a no. Pending requests are distinct from no. Select Activity for all saved events.
-* Tasks shows the current question or action, its answer, ticket status and owner. An implementation ticket moves through Working, Review, Repair or Approved. Blocked means a session stopped without completing that ticket. Open the ticket for its event history. Use Activity for the proposal that preceded ticket creation. Opening Activity shows a snapshot. Reopen it for newer events.
+* Tasks lists open, accepted tickets, with creator, current owner, status and priority. The most urgent tickets appear first. Missing priorities display as P2 Normal. Priority sorting changes presentation only.
 * Browser refreshes read state from the service. The monitor polls the journal approximately every 900 ms. If several events arrive within one interval, the current graph may skip intermediate frames. They remain in the journal. The graph is an event visualization, not a network packet trace.
 * The live runner routes requests through the service. Author, QA and designer exchange explicit artifacts through the orchestrator. Existing workspace group links describe the configured team network. The local runner does not implement independent peer processes, direct provider-to-provider conversations or automatic lead routing. It does not send messages to third parties.
 * A completed run and a finished project are different states. Ready for inspection means the model and static gates passed. The operator can finish after functional verification. Finish or archive unlocks retrospective playback. Playback walks recorded events, with a slider, pause and play. It makes no inference calls. It uses a presentation interval, not original event timing. The event timestamps preserve the actual order and elapsed time.
@@ -312,11 +312,32 @@ The Projects page is the entry point for project-specific work. The project URL 
 
 ### Interpreting statistics
 
-Project activity counts actual ballot responses, submitted versions and reviews per identity. It does not assign a correctness percentage to an unverified live answer. The raw yes rate measures approval tendency. Agreement with a majority measures consensus. Neither one establishes whether a proposed change worked. An agent's approval can be wrong even when everyone approves.
+Agent agreement is the share of the agent’s counted votes that matched the final decision. Nonblocking objections are excluded from this score. Decisions with no known correct answer do not establish accuracy. Compare the raw responses, the outcome after applying the evidence policy, and independent tests separately.
 
 For measured accuracy, independently determine the correct label for each binary question and preserve its provenance. Exclude policy choices without a ground truth. For agent i use the number of matching labels divided by the number of labeled answers by i, alongside the denominator. Report false acceptance of known defects, rejection of valid changes, outcomes after correction and time to release separately. The earlier controlled test had a known mutation and can be scored. The local development workflow does not yet implement a general labeling system. A single successful project cannot demonstrate 95% end-to-end reliability.
 
 For a future reliability study, keep independent held-out projects. Randomize task order and record the model family, version, effort, prompt and test lineage. Compare single-model and multi-model teams under the same costs. Measure whether errors occur together at the project level. Do not treat the 21 answers to the same question as 21 independent projects.
+
+## Operator direction
+
+When a choice remains unresolved, A00 asks you for direction in the active project's built-in chat. The alert stays visible until you open it. If a notification plugin is enabled it gets a short notice. Give binding instructions in the local UI or CLI. Inbound messages from plugins remain ordinary conversation.
+
+- After four unsuccessful proposal drafts, the orchestrator reopens only that assignment. Previously accepted work and dependencies stay in place.
+- Without a Planner, the general planning consultation escalates when the third review still lacks a majority. A00 uses your direction in the concluding plan.
+- A declined repair or an exhausted three-submission budget pauses the build. Your instruction opens a new window of up to three submissions on the same stage. A failed targeted edit also needs fresh direction after three invalid patches.
+- A missing model, an unreadable artifact or an incomplete vote remains an error. Fix the underlying problem before retrying.
+
+Reply in the chat composer, choose a suggested direction or write your own in Other. The operator can also run the following commands in the same installation. Substitute the IDs from `status`.
+
+```sh
+node agora.cjs status PROJECT_ID
+node agora.cjs answer PROJECT_ID REQUEST_ID "Keep the existing data format. Fix the calculation first."
+node agora.cjs watch PROJECT_ID
+```
+
+Each request accepts one nonempty answer of up to 1,800 characters. Past votes stay recorded. A00 forwards the answer as an instruction for the current session. Follow-up proposals and implementations still require review. A direction cannot waive tests, file ownership or a matching revision. A new impasse waits for another answer. Use `node agora.cjs stop PROJECT_ID` to end the run. Stopping the service ends the pending conversation with the live workflow. Review the journal before starting another session.
+
+The project history includes the question, reply and delegation. If you pause while an answer is pending, the service records your answer and waits for resume before continuing. Keep the dashboard running while waiting.
 
 ## Storage and operational recovery
 
@@ -388,7 +409,7 @@ If a ballot is invalid twice the session stops. The round stays incomplete, even
 
 ## Verify and audit
 
-Run `node --test Agora-tests.cjs` from the application directory. It exercises isolated cases, including assignment precedence, parallel dispatch, private ballots, task revision, planner transfer, bounded blocking, normal handoff, revision, missing models, invalid ballots and a report against an earlier submission. The suite runs without downloaded weights. Its fixture cannot establish inference quality.
+Run `node --run test` from the repository root or use the full test command in [README](README.md). The suite uses temporary workspaces and local fixture providers. Install a supported browser for executable testing. No downloaded model weights are required.
 
 Run `node Agora-audit.cjs 4` to inspect project 4. Replace 4 with the project ID. A journal must already exist in the same directory. For a private machine-readable report, redirect stdout to a file in a location you control. The audit checks sequential event IDs, parseable times, odd voter count, unique identities, full participation on closed decisions, consistent question and vote association, majority arithmetic and candidate digests. Pending rounds appear under incomplete. A running session can therefore have an incomplete round without a failure. For each completed round, dispatchMilliseconds measures the interval between the first and last Considering records. allDispatchedBeforeFirstBallot checks event order. Neither value measures the number of simultaneous inference slots. The audit checks structural consistency. It does not prove the truth of an answer, the origin of a response, the absence of tampering, or functional correctness of source code.
 
@@ -528,12 +549,12 @@ To add another adapter, set AGORA_CHANNEL_MODULES to absolute CommonJS filenames
 
 ## Parallel work and verified delivery
 
-1. Describe the goal in built-in chat. Inspect the project summary and apply it. The orchestrator delegates planning to the planner or a temporary planner. The operator’s goal stays active even when a proposed solution is rejected.
+1. Describe the goal in built-in chat. Inspect the project summary and apply it. The orchestrator delegates planning to a Planner or coordinates the initial consultation. The operator’s goal stays active even when a proposed solution is rejected.
 2. The proposed plan contains an ordered tasks array. Each entry has a numeric owner, title, work and an after array referencing earlier tasks by one-based position. Only eligible team members can own tasks. Unknown owners, duplicates in after and cycles require another draft. The plan vote includes the integration, design and testing responsibilities. Each additional component requires a creation vote.
 3. Agora dispatches ready work to distinct owners in parallel. A physical server slot limit can queue requests. If an agent needs input it yields, and independent workers can continue. Pending model responses finish before the team enters private voting. Work resumes after the batch of decisions. Dependencies unlock only after approval. An agent can have multiple assigned tasks but works on one at a time.
 4. A group is fully connected internally. Direct links and the full mesh allow direct exchanges. Linked groups relay through leads. Coordination between unlinked groups goes through their leads and the orchestrator. Independent agents contact the orchestrator directly. The journal records the route in via. Relays pass envelopes and do not receive another voter’s answer in their model context.
-5. The tester proposes a JSON array of named cases with steps. The team approves it before execution. A candidate runs in a temporary headless Chromium profile with separate sandboxed frames and a restrictive content policy. Test authors can specify click, input, exact text, attribute and count checks with CSS selectors. The runner supports synchronous standalone HTML. It does not provide shell access, networked services, arbitrary tester scripts or asynchronous waits. This is a browser sandbox, not a virtual machine for hostile code.
-6. Every candidate gets the same approved suite. The tester and voters see the results. The final handoff requires a majority, static checks and every browser assertion. A repair of a previously tested submission reuses the suite after a hash check. A failed handoff can lead to two revisions. If the budget runs out, the orchestrator reports the block. A successful handoff appears in built-in chat with the download. Completion still requires operator inspection.
+5. QA proposes structured cases on a runnable version. Agora verifies the cases before voting. Approved cases become the regression suite. See [test authority and correction rules](Agora-Corrections.md). The browser runner uses isolated frames with a restrictive content policy for synchronous standalone HTML. Review untrusted source separately.
+6. The final handoff requires a majority plus all mandatory checks. Repairs of a previously tested submission reuse the approved suite after a hash check. Unresolved decisions can require your direction. A successful handoff appears in built-in chat. Check the actual result before deployment.
 
 Example case for a counter project
 

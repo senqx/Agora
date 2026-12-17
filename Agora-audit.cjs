@@ -9,7 +9,7 @@ assert.equal(r.project,id)
 assert.equal(roster.size,r.actors.length)
 assert(!roster.has(0)&&roster.size%2===1,'Voting roster must be odd and exclude A00')
 const rounds=new Map(),files=[],sessions=[],issues=[]
-const proofs=new Map(),approvedTests=new Map()
+const proofs=new Map(),approvedTests=new Map(),directions=new Map()
 const verifiedSessions=new Set(r.sessions.filter(s=>s.testVerification==='executable-v1').map(s=>s.id))
 function verifyCandidate(entry){
  const p=entry.proof,checks=require('./Agora-Checks.cjs')
@@ -37,6 +37,20 @@ function verifyMessage(e,q,discussion=false){
 for(const [i,e] of r.events.entries()){
  assert.equal(e.id,i+1,'Event sequence gap')
  assert(Number.isFinite(Date.parse(e.time)),'Timestamp missing')
+ if(e.kind==='direction'&&e.type==='Waiting for input'){
+  assert(e.actor===0&&e.request===e.id&&e.text.trim(),'Invalid request for operator direction')
+  directions.set(e.id,{question:e})
+ }
+ if(e.kind==='direction'&&e.type==='Input received'){
+  const item=directions.get(e.request)
+  assert(item&&!item.answer&&item.question.session===e.session&&e.actor===0&&e.text.trim(),'Invalid or repeated operator reply')
+  item.answer=e.text
+ }
+ if(e.type==='Direction applied'){
+  const item=directions.get(e.request)
+  assert(item?.answer&&item.question.session===e.session&&item.question.owner===e.to&&item.answer===e.text&&e.actor===0,'Direction differs from operator reply')
+  directions.delete(e.request)
+ }
  if(e.type==='Test verification')verifyCandidate(e)
  if(e.type==='Tests approved'&&verifiedSessions.has(e.session)){
   // A resumed integration may reuse the previously approved regression suite.

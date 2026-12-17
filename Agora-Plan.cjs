@@ -199,7 +199,7 @@ async function skills({actors,manager,ask,event,goal,available=[]}){
  for(const [index,s] of result.entries())event('Skill proposal','# '+s.name+'\n\n'+s.guide+'\n\nAssigned to '+s.agents.map(id=>'A'+id).join(', '),{actor:0,fileTitle:'skill-'+s.name,sequence:index+1,agents:s.agents})
  return result
 }
-async function consult({actors,manager,ask,event,goal,shared,auditGrid,helpers}){
+async function consult({actors,manager,ask,event,goal,shared,auditGrid,helpers,resolveDispute}){
  const eligible=actors.filter(a=>/engineer|develop|programmer/i.test(a.role))
  const owners=helpers||(eligible.length?eligible:actors)
  const reviewFormat=format('plan_feedback',record({accept:{type:'boolean'},suggestion:{type:'string',maxLength:260}}))
@@ -248,6 +248,9 @@ async function consult({actors,manager,ask,event,goal,shared,auditGrid,helpers})
   const comments=[...new Set(replies.filter(x=>!x.accept).map(x=>x.suggestion.trim()))].map((text,i)=>({id:i+1,text}))
   event('Consultation','Round '+round+' · '+(replies.filter(x=>x.accept).length)+' of '+actors.length+' accepted · '+comments.length+' suggestions',{actor:0,round})
   if(!comments.length&&round>=2)break
+  if(round===3&&resolveDispute&&replies.filter(x=>x.accept).length<=actors.length/2){
+   await resolveDispute('After three reviews the team still disagrees on the plan. '+comments.map(x=>x.text).join(' '))
+  }
   if(comments.length)plan=await draft(plan,comments)
  }
  event('Plan ready',markdown(),{actor:0})

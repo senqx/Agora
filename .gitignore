@@ -1,6 +1,11 @@
 /runs/
+/Orbit-benchmark-results/
+/dist/
+/coverage/
+/.agora-runtime.lock
 /agora-test-*/
 /*.json
+!/package.json
 !/Estuary.json
 !/Historical.json
 /Agora-artifacts/
@@ -23,5 +28,3 @@ node_modules/
 !/team.example.json
 !/team.distributed.json
 /.agora-models/
-
-/.agora-runtime.lock

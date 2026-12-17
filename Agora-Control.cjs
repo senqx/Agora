@@ -467,8 +467,7 @@ function reserveWorkspace(port){
   throw Error('This workspace is already running at http://127.0.0.1:'+current.port+'/')
  }
 }
-const port=Number(process.env.AGORA_PORT||4317),host='127.0.0.1:'+port
-if(!Number.isInteger(port)||port<1024||port>65535)throw Error('AGORA_PORT must be between 1024 and 65535.')
+const port=require('./agora.cjs').dashboardPort(),host='127.0.0.1:'+port
 const service=http.createServer()
 service.on('error',err=>{
  console.error(err.code==='EADDRINUSE'?'Port '+port+' is in use. Check http://'+host+'/ or choose another AGORA_PORT.':err.message)
@@ -1073,7 +1072,7 @@ function projectRuntime(c){
   if(type==='Voting'||type==='Decision')team.setVoting(type==='Voting')
   activity.transition(r,e);r.events.push(e);r.status=r.questions?.length&&type==='Dependencies'&&!e.agents?.length?'Waiting for input':type;save()
   if(['Ready for inspection','Blocked','Stopped','Waiting for input'].includes(type)){
-   const summary=type==='Waiting for input'?'I need your input. Open the question in built-in chat.':type==='Ready for inspection'?'The team approved the result. Open built-in chat to review it.':'Work stopped. Open built-in chat to review the issue.'
+   const summary=e.kind==='direction'?'The team is waiting for your direction. Reply in built-in chat.':type==='Waiting for input'?'I need your input. Open the question in built-in chat.':type==='Ready for inspection'?'The team approved the result. Open built-in chat to review it.':'Work stopped. Open built-in chat to review the issue.'
    try{channelsService.notify(p.team,p.name+' · '+summary)}catch{console.error('Could not queue an optional channel notification.')}
   }
   return e
@@ -1093,6 +1092,23 @@ function projectRuntime(c){
  }
  controller.answers=activity.inputQueue(controller.signal,emit,r)
  const localChat=assistant.file(p.team)
+ async function postToProject(...messages){
+  while(assistant.isBusy(p.team)&&!controller.signal.aborted)await new Promise(resolve=>setTimeout(resolve,150))
+  await gate.wait()
+  const db=fs.existsSync(localChat)?JSON.parse(fs.readFileSync(localChat,'utf8')):{}
+  const rows=db[p.id]??=[]
+  rows.push(...messages)
+  rows.splice(0,Math.max(0,rows.length-100))
+  atomic(localChat,db)
+ }
+ async function askUser(actor,text,details){
+  const answer=await controller.answers.ask(actor,text,details)
+  if(details?.kind==='direction'){
+   await postToProject({role:'assistant',text},{role:'user',text:answer},
+    {role:'assistant',text:'I’ll send your direction to the team and resume '+details.stage+'. The team will review the work against it.'})
+  }
+  return answer
+ }
  const transcript=fs.existsSync(localChat)?JSON.parse(fs.readFileSync(localChat,'utf8'))[0]||[]:[]
  const originIndex=transcript.findIndex(row=>row.proposal?.projectId===p.id&&row.proposal?.op==='create'&&row.proposal?.brief===p.brief)
  const originalRequest=originIndex>0&&transcript[originIndex-1].role==='user'?transcript[originIndex-1].text:''
@@ -1102,7 +1118,7 @@ function projectRuntime(c){
  const develop=require('./Agora-Local.cjs')
  emit('Connecting','Checking '+session.model+' on '+session.endpoint)
  liveRuns.set(p.id,controller)
- develop({meter,gate,originalRequest,managerBrief:view.managerBrief,availableSkills:assignments.teamSkills(view),workspace,p:c.direction?{...structuredClone(p),brief:p.brief+'\nAdditional request for this session: '+c.direction}:structuredClone(p),r,actors,session,emit,write,prior,handoffs,askUser:controller.answers.ask,signal:controller.signal,auth:registry.auth})
+ develop({meter,gate,originalRequest,managerBrief:view.managerBrief,availableSkills:assignments.teamSkills(view),workspace,p:c.direction?{...structuredClone(p),brief:p.brief+'\nAdditional request for this session: '+c.direction}:structuredClone(p),r,actors,session,emit,write,prior,handoffs,askUser,signal:controller.signal,auth:registry.auth})
  .then(async()=>{
   const approved=r.events.findLast(e=>e.session===session.id&&e.type==='Approved')
   if(!approved)throw Error('Missing approved build')
@@ -1111,11 +1127,7 @@ function projectRuntime(c){
   const launch='Open '+file+' in a modern browser. No installation or server is required.'
   write('README.md',['# '+p.name,'## Launch',launch,'## Goal',p.brief,'## Acceptance criteria',p.criteria,'## Verification','From the Agora directory run `node agora.cjs check '+p.id+' '+session.id+' '+approved.version+'`.','SHA-256 '+approved.digest].join('\n\n')+'\n')
   const text='Ready for inspection in '+folder+' relative to Agora. '+launch+' See README.md in the same folder.'
-  while(assistant.isBusy(p.team)&&!controller.signal.aborted)await new Promise(resolve=>setTimeout(resolve,150))
-  await gate.wait()
-  const chat=assistant.file(p.team),db=fs.existsSync(chat)?JSON.parse(fs.readFileSync(chat,'utf8')):{}
-  ;(db[p.id]??=[]).push({role:'assistant',text})
-  atomic(chat,db)
+  await postToProject({role:'assistant',text})
   emit('Ready for inspection',text)
  })
  .catch(e=>{for(const t of r.tickets)if(t.session===session.id&&!t.done)t.status='Blocked'
@@ -1200,6 +1212,8 @@ async function hubRoute(req,res){
  const send=(data,status=200,html=false)=>{res.writeHead(status,{'Content-Type':(html?'text/html':'application/json')+'; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY'});res.end(html?data:JSON.stringify(data))};
  try{
   requireThat(req.headers.host===host,'Use the printed loopback address');
+  const expected=req.headers['x-agora-instance']
+  requireThat(expected===undefined||expected===instance,'Wrong Agora workspace. Check the installation folder and AGORA_PORT.')
   const change=req.url.match(/^\/teams\/(\d+)\/models\/(\d+)$/)
   if(change){
    const team=+change[1],id=+change[2],t=teams.find(x=>x.id===team&&x.status==='live')
