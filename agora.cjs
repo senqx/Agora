@@ -4,7 +4,8 @@ const config=path.join(__dirname,'agora.models.json')
 function load(){return fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8').replace(/^\uFEFF/,'')):{providers:[],bindings:[]}}
 function save(c){require('./Agora-Storage.cjs').atomic(config,c)}
 function local(url){
- const u=new URL(url)
+ let u
+ try{u=new URL(url)}catch{throw Error('Use http://127.0.0.1:PORT/v1')}
  if(u.protocol!=='http:'||!['localhost','127.0.0.1'].includes(u.hostname)||!u.port||Number(u.port)<1024||u.pathname.replace(/\/$/,'')!=='/v1'||u.username||u.password||u.hash||u.search)throw Error('Use http://127.0.0.1:PORT/v1')
  return 'http://127.0.0.1:'+u.port+'/v1'
 }

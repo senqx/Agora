@@ -339,6 +339,31 @@ function valid(t){
 }
 
 function requireThat(ok,why='Invalid input'){if(!ok)throw Error(why)}
+// A refusal carries a message written for the operator. A filesystem error, a
+// malformed body or a defect must not send paths or internals to the browser.
+function failure(e){
+ if(e?.syscall||typeof e?.errno==='number')return e.code==='ENOENT'?[404,'Not found']:[500,'Storage error. Check the Agora terminal.']
+ if(e instanceof SyntaxError)return [400,'Malformed JSON']
+ if(e instanceof TypeError||e instanceof RangeError)return [400,'Invalid request']
+ if(!(e instanceof Error)||e instanceof ReferenceError)return [500,'Internal error. Check the Agora terminal.']
+ return [400,e.message]
+}
+function reject(res,e){
+ const [status,error]=failure(e)
+ if(status>=500)console.error('Request failed:',e?.stack||e)
+ if(res.headersSent||res.writableEnded)return res.destroy()
+ res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+ res.end(JSON.stringify({error}))
+}
+// Pages use inline scripts and styles. The policy still confines requests, frames,
+// forms and plugins to this origin, so injected markup cannot send data elsewhere.
+const pagePolicy="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const pageHeaders=html=>({'Content-Type':(html?'text/html':'application/json')+'; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...(html?{'Content-Security-Policy':pagePolicy}:{})})
+// Routes match the path. Only the Team Hub page reads its own query string.
+function pathOf(req){
+ const at=req.url.indexOf('?')
+ return at<0?req.url:req.url.slice(0,at)
+}
 const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads');
 function validatePlan(c){
  const number=(x,l,h)=>Number.isFinite(x)&&x>=l&&x<=h,integer=(x,l,h)=>number(x,l,h)&&Number.isInteger(x);
@@ -455,6 +480,8 @@ function reserveWorkspace(port){
     try{if(fs.readFileSync(filename,'utf8')===owner)fs.unlinkSync(filename)}
     catch(err){if(err.code!=='ENOENT')console.error('Cannot clear service lock:',err.message)}
    })
+   // A signal ends the process without an exit event. Exit explicitly so the lock is released.
+   for(const [signal,code] of [['SIGINT',130],['SIGTERM',143],['SIGHUP',129]])process.once(signal,()=>process.exit(code))
    return
   }catch(err){if(err.code!=='EEXIST')throw err}
   const current=JSON.parse(fs.readFileSync(filename,'utf8'))
@@ -867,6 +894,7 @@ function runBenchmark(inject,paced){
  run({command,route:routeFor,getEngine:id=>engines.get(id),report,update,release,inject,hold})
  .then(()=>report.status='passed',e=>{report.status='failed';report.error=e.message;console.error(e)})
  .finally(()=>{report.finished=new Date().toISOString();report.elapsed=Date.parse(report.finished)-Date.parse(report.started);atomic(pathLib.join(root,'Agora-run-'+report.team+'.json'),report);update();importRun(report)})
+ .catch(e=>{report.status='failed';report.error='Could not save the benchmark report.';console.error('Benchmark report not saved:',e.message)})
  return report
 }
 async function localBody(req,limit=4096){
@@ -875,8 +903,9 @@ async function localBody(req,limit=4096){
  return JSON.parse(body)
 }
 async function forwardChannel(req){
- const token=process.env.AGORA_BRIDGE_TOKEN
- requireThat(!req.headers.origin&&token?.length>=32&&req.headers.authorization==='Bearer '+token,'Bridge disabled or unauthorized')
+ const token=process.env.AGORA_BRIDGE_TOKEN,crypto=require('node:crypto')
+ const digest=text=>crypto.createHash('sha256').update(String(text)).digest()
+ requireThat(!req.headers.origin&&token?.length>=32&&crypto.timingSafeEqual(digest(req.headers.authorization),digest('Bearer '+token)),'Bridge disabled or unauthorized')
  const c=await localBody(req)
  const channels=JSON.parse(process.env.AGORA_BRIDGE_BINDINGS||'[]')
  const endpoint=channels.find(x=>x.provider===c.provider&&x.address===c.address&&x.team===c.team)
@@ -997,7 +1026,7 @@ function projectRuntime(c){
  const p=projects.find(x=>x.id===c.project)
  requireThat(p&&p.status==='Active','Choose an active project.')
  const team=engines.get(p.team)
- requireThat(team?.admitted(),'Team does not pass the modeled admission test.');requireThat(team,'Assign a launched team first.')
+ requireThat(team,'Assign a launched team first.');requireThat(team.admitted(),'Team does not pass the modeled admission test.')
  storage.dir('projects',String(p.id))
  const file=journalFile(p.id)
  if(c.op==='pause'||c.op==='resume'){
@@ -1014,7 +1043,8 @@ function projectRuntime(c){
  if(c.direction!=null)requireThat(c.op==='start'&&goodText(c.direction,1100),'Invalid session request.')
  requireThat(!smoke.active.has(p.team),'Wait for the smoke test to finish.')
  const actors=team.people(),controller=new AbortController()
- const base=new URL(c.url||'http://127.0.0.1:11434/v1')
+ let base
+ try{base=new URL(c.url||'http://127.0.0.1:11434/v1')}catch{throw Error('Enter http://127.0.0.1:PORT/v1')}
  requireThat(base.protocol==='http:'&&base.hostname==='127.0.0.1'&&base.port&&Number(base.port)>=1024&&base.pathname.replace(/\/$/,'')==='/v1'&&!base.username&&!base.password&&!base.search&&!base.hash,'Enter http://127.0.0.1:PORT/v1')
  const old=readJournal(p.id);if(!old.events)old.events=undefined
  const r=old.events?old:{project:p.id,team:p.team,actors,mesh:team.channels(),events:[],tickets:[],sessions:[]}
@@ -1209,9 +1239,10 @@ const channelsService=require('./Agora-Plugins.cjs').create({
 })
 setInterval(()=>channelsService.tick().catch(()=>{}),15000).unref()
 async function hubRoute(req,res){
- const send=(data,status=200,html=false)=>{res.writeHead(status,{'Content-Type':(html?'text/html':'application/json')+'; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY'});res.end(html?data:JSON.stringify(data))};
+ const send=(data,status=200,html=false)=>{res.writeHead(status,pageHeaders(html));res.end(html?data:JSON.stringify(data))};
  try{
   requireThat(req.headers.host===host,'Use the printed loopback address');
+  req.url=pathOf(req)
   const expected=req.headers['x-agora-instance']
   requireThat(expected===undefined||expected===instance,'Wrong Agora workspace. Check the installation folder and AGORA_PORT.')
   const change=req.url.match(/^\/teams\/(\d+)\/models\/(\d+)$/)
@@ -1305,7 +1336,9 @@ async function hubRoute(req,res){
    requireThat(report.status==='passed','No verified build')
    const html=fs.readFileSync(pathLib.join(root,'Tideglass-'+id+'.html'),'utf8')
    requireThat(require('node:crypto').createHash('sha256').update(html).digest('hex')===report.hash,'Release hash mismatch')
-   return send(html,200,true)
+   // A released game is project output. Run it in an opaque origin, away from the local API.
+   res.writeHead(200,{...pageHeaders(true),'Content-Security-Policy':"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"})
+   return res.end(html)
   }
   if(req.method==='POST'&&req.url==='/benchmark/run'){
    requireThat(req.headers.origin==='http://'+host,'Local panel only')
@@ -1323,7 +1356,7 @@ async function hubRoute(req,res){
   }
   if(req.method==='POST'&&req.url==='/bridge/message')return send(await forwardChannel(req))
   let m=req.url.match(/^\/team\/(\d+)(\/.*)$/);
-  if(m){let e=engines.get(+m[1]);requireThat(e,'Team is not launched.');req.url=m[2].split('?')[0];return e.handle(req,res)}
+  if(m){let e=engines.get(+m[1]);requireThat(e,'Team is not launched.');req.url=m[2];return await e.handle(req,res)}
   if(req.method==='GET'){
    if(/^\/Agora-(?:Iris-17|Loading)-(?:light|dark)\.svg$/.test(req.url)){
     const asset=fs.readFileSync(pathLib.join(root,req.url.slice(1)));
@@ -1331,7 +1364,7 @@ async function hubRoute(req,res){
    }
    if(req.url==='/Agora.html')return send(sizing,200,true);
    if(req.url==='/Agora-Team.html')return send(lab,200,true);
-   if(req.url==='/'||/^\/\?team=\d+&project=\d+$/.test(req.url))return send(home.replace('</html>',()=>smokeUI+'</html>'),200,true);
+   if(req.url==='/')return send(home.replace('</html>',()=>smokeUI+'</html>'),200,true);
    if(req.url==='/preferences')return send(preferences());
    if(req.url==='/runtime')return send({instance})
    if(req.url==='/teams')return send(list());
@@ -1349,9 +1382,9 @@ async function hubRoute(req,res){
    return send(req.url==='/preferences'?preferences(JSON.parse(body)):teamCommand(JSON.parse(body)))
   }
   send({error:'Unknown route'},404)
- }catch(e){send({error:e.message},400)}
+ }catch(e){reject(res,e)}
 }
-service.on('request',hubRoute)
+service.on('request',(req,res)=>{hubRoute(req,res).catch(e=>reject(res,e))})
 
 
 
@@ -1732,8 +1765,7 @@ function command(c){
 }
 function state(){const development=latestRun();return {modelMap:assignments.mapping(meta.id,people()),skills:shared(meta).filter(x=>x.kind==='skill'),libraryRevision:meta.library?.revision||0,teamName:meta.name,channel:meta.channel,...db,model,development,liveProject:!!development?.running,heartbeat:now()}}
 const handle=async(req,res)=>{
- res.setHeader('Cache-Control','no-store');res.setHeader('X-Frame-Options','DENY');res.setHeader('X-Content-Type-Options','nosniff');
- function send(data,code=200,type='application/json'){res.writeHead(code,{'Content-Type':type+'; charset=utf-8'});res.end(type==='application/json'?JSON.stringify(data):data)}
+ function send(data,code=200,type='application/json'){res.writeHead(code,pageHeaders(type==='text/html'));res.end(type==='application/json'?JSON.stringify(data):data)}
  try{
   requireThat(req.headers.host===host,'Use the printed loopback address');
   if(req.method==='GET'&&req.url==='/')return send(panel.replace('/*ACTIVITY_HELPERS*/',()=>activity.voteScore.toString()+'\n'+activity.chainHead.toString()).replace('</html>',()=>conversationPanel+'</html>'),200,'text/html');
@@ -1743,7 +1775,7 @@ const handle=async(req,res)=>{
   if(req.method==='GET'&&req.url==='/state')return send(state());
   if(req.method==='GET'&&req.url==='/preview')return send(preview());
   if(req.method==='GET'&&req.url==='/events'){
-   res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});
+   res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
    streams.add(res);res.write('data: ready\n\n');res.on('close',()=>streams.delete(res));return
   }
   if(req.method==='POST'&&req.url==='/command'){
@@ -1752,7 +1784,7 @@ const handle=async(req,res)=>{
    command(JSON.parse(body));return send(state())
   }
   send({error:'Unknown route'},404)
- }catch(e){send({error:e.message},400)}
+ }catch(e){reject(res,e)}
 }
 
 function summary(){
