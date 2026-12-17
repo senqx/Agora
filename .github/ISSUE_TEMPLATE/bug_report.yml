@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a reproducible problem in the workspace, CLI or development flow.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Use sample data and omit credentials, private URLs, local paths, prompts and journals.
+        For vulnerabilities, [report privately](https://github.com/senqx/Agora/security/advisories/new).
+  - type: input
+    id: revision
+    attributes:
+      label: Agora version or commit
+      description: Use the release tag or the output of git rev-parse --short HEAD if available.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - Installation or CLI
+        - Team Hub or Workspace
+        - Models or plugins
+        - Planning or implementation
+        - Voting or correction
+        - Tests or delivery
+        - Something else
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a clean workspace if possible. Mention whether a live model is needed.
+      placeholder: |
+        1. Import team.example.json
+        2. Open Mosaic Lab
+        3. Select a group
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include the smallest relevant error or observation. Redact screenshots and logs.
+    validations:
+      required: true

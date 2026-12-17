@@ -2,7 +2,7 @@
 
 ## Current release checks
 
-Run the verification command in [README](README.md) from a clean copy. The suite exercises model selection, structured output validation, task scheduling, corrections, browser assertions, voting, storage, CLI and HTTP workflows. Record the revision and environment separately with each live result.
+Run the [verification suite](CONTRIBUTING.md#run-a-clean-checkout) from a clean copy. The suite exercises model selection, structured output validation, task scheduling, corrections, browser assertions, voting, storage, CLI and HTTP workflows. Record the revision and environment separately with each live result.
 
 | Area | Change | Remaining risk |
 | --- | --- | --- |

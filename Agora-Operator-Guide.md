@@ -1,14 +1,16 @@
 # Agora operator guide
 
+[Quickstart](README.md#quickstart) · [Models](#local-models-and-the-team-smoke-test) · [CLI](#terminal-reference) · [Review](#parallel-work-and-private-voting) · [Recovery](#operator-direction) · [Troubleshooting](#troubleshooting)
+
 ## Start here
 
 Agora is a local Node.js service with a browser control panel. The service owns the project journal, model calls, votes and output files. Closing a browser tab does not stop a running team. Stopping the service interrupts live work.
 
 This version has two kinds of work. A **project opened through Projects** can ask real models to develop a standalone HTML application. **Team-level task simulation** remains available for experimenting with policy and reliability. It generates simulated decisions and never calls a model. The older Tideglass regression harness is retained for historical comparisons. It assembles fixed sources. Estuary uses the project runner and starts from the written brief.
 
-### Five-minute setup checklist
+### Setup checklist
 
-1. Clone the private Git repository or extract the portable package to a new writable directory. Keep the included filenames and capitalization. Keep existing workspaces separate. No package installation is needed.
+1. Clone [Agora](https://github.com/senqx/Agora) or extract the repository ZIP to a new writable directory. Keep the included filenames and capitalization. Keep existing workspaces separate. No package installation is needed.
 2. Use Node 24 or later. The runtime uses built-in modules and should run on Linux or macOS. Test your host before a presentation. The bundled code does not include a model, OS-specific AI server, credentials or personal project history.
 3. Start a local inference server that speaks the model contract below. Keep it on loopback. Its address must be reachable **from the Node process**. A terminal inside a container, virtual machine, remote SSH session, WSL or managed desktop environment may have a different loopback interface.
 4. In a terminal in this directory, run the following commands. Replace the address and model ID with your own.
@@ -25,7 +27,7 @@ node agora.cjs serve
 6. Create a team. Describe the goal, choose a focus, answer the model question, select in-app chat and inspect the orchestrator's suggested roster. Edit or build the team manually. Give every agent an assignment, choose colors for ordinary roles, complete the simulated admission check and launch the workspace.
 7. Open [Models](http://127.0.0.1:4317/#models) to check available models or add a provider. Team Hub shows how many agents use each model. Open the team and select an agent in Workspace to set or change its model. Check the orchestrator separately.
 8. Open [Projects](http://127.0.0.1:4317/#projects), create a project and supply a brief and acceptance criteria. You can save it unassigned, then assign a launched team. Answer any clarification through its project card. Select Workspace or Tasks. Use Local model or Start development to review the resolved assignments. Confirm the start once.
-9. Watch the question, responses and assignments in either view. Open Activity or the ticket to inspect the sequence. An approved file still needs a functional review. Download a version, examine the source and test in an isolated browser before using it.
+9. Watch the question, responses and assignments in either view. Select a checkpoint in Team activity or open the ticket to inspect the sequence. An approved file still needs a functional review. Download a version, examine the source and test in an isolated browser before using it.
 10. Finish the project after reviewing the result. Review history becomes available on the project. Archive it to clear active work, or continue it to retain its history. The team remains available. A new model session starts a new implementation from the brief. It does not automatically edit the last artifact.
 
 ## What connects to what
@@ -63,7 +65,7 @@ Run commands from the directory containing agora.cjs. A terminal from Codex, Cla
 | unbind TEAM | Clears that team default. Other overrides remain. |
 | unbind | Clears the global default. |
 | remove NAME | Removes an unreferenced provider. Unbind it first. |
-| teams | Lists teams through the running service. |
+| teams | Lists team IDs, names, statuses and voting agent counts. |
 | agents TEAM | Shows the roster and resolved provider, endpoint and model. Unassigned means no binding. Use models to check reachability. |
 | projects | Lists project IDs, states and assigned teams. |
 | run PROJECT | Starts one real session. The acknowledgement means the request was accepted. Follow status for the actual result. |
@@ -409,7 +411,7 @@ If a ballot is invalid twice the session stops. The round stays incomplete, even
 
 ## Verify and audit
 
-Run `node --run test` from the repository root or use the full test command in [README](README.md). The suite uses temporary workspaces and local fixture providers. Install a supported browser for executable testing. No downloaded model weights are required.
+Run `node --run test` from the repository root or use the full test command in [Contributing](CONTRIBUTING.md#run-a-clean-checkout). The suite uses temporary workspaces and local fixture providers. Install a supported browser for executable testing. No downloaded model weights are required.
 
 Run `node Agora-audit.cjs 4` to inspect project 4. Replace 4 with the project ID. A journal must already exist in the same directory. For a private machine-readable report, redirect stdout to a file in a location you control. The audit checks sequential event IDs, parseable times, odd voter count, unique identities, full participation on closed decisions, consistent question and vote association, majority arithmetic and candidate digests. Pending rounds appear under incomplete. A running session can therefore have an incomplete round without a failure. For each completed round, dispatchMilliseconds measures the interval between the first and last Considering records. allDispatchedBeforeFirstBallot checks event order. Neither value measures the number of simultaneous inference slots. The audit checks structural consistency. It does not prove the truth of an answer, the origin of a response, the absence of tampering, or functional correctness of source code.
 
@@ -429,12 +431,12 @@ Run `node Agora-audit.cjs 4` to inspect project 4. Replace 4 with the project ID
 | Work stops after restarting | Open the journal, preserve any submitted files, inspect the failure, then start a new session or request a correction. The software does not reconstruct unanswered votes. |
 | Approved candidate has defects | Preserve the exact hash and describe the defect. Use a correction request. Keep the project active until a human or independent test confirms it. |
 | Votes appear to agree too often | Inspect shared evidence and model identities. Try a different provider for QA and an independently developed test suite. Consensus alone cannot estimate model accuracy. |
-| No project movement on the map | Enter the project through Projects rather than a team-only URL. Check that the project is active and that the selected URL includes its numeric project ID. Open Activity to inspect events shorter than the poll interval. |
+| No project movement on the map | Enter the project through Projects rather than a team-only URL. Check that the project is active and that the selected URL includes its numeric project ID. Use the Team activity chain to inspect events shorter than the poll interval. |
 
 
 ## Workspace conversation
 
-Open the amber star above the role strip on the right of Workspace. This built-in chat is available to each launched team, even when the older intake preference is Task inbox. Assign A00 through Models or let it inherit a default. Without an assignment, opening the panel shows a local summary and a link to Models. The panel only appears in Workspace. Enter sends, Shift+Enter adds a line and Escape closes.
+Open the chat bubble in the lower right of Workspace. This built-in chat is available to each launched team, even when the older intake preference is Task inbox. Select the orchestrator in Workspace to assign its model or let it inherit a default. Without an assignment, opening the panel shows a local summary and a link to Models. The panel only appears in Workspace. Enter sends, Shift+Enter adds a line and Escape closes.
 
 Each team has an Agora-chat-N.json file. A general team thread and each selected project have separate histories of up to 100 messages. The service stores them in plain text. Deleting the team removes its chat file. The model gets the team purpose, a status summary, current project brief and criteria when applicable, excerpts from the five latest project events, and up to twelve earlier messages. The chat reads current project state even when viewing earlier activity. Responses may take longer during a run on a shared server.
 
@@ -479,16 +481,26 @@ Start the loopback service in the application directory with `node agora.cjs ser
 ```sh
 node agora.cjs team-new team.example.json
 node agora.cjs teams
-node agora.cjs models
-node agora.cjs bind lab MODEL_ID 1
-node agora.cjs agents 1
-node agora.cjs chat 1 "Build a standalone interval timer with start, pause and reset."
-node agora.cjs apply 1 PROPOSAL_ID
-node agora.cjs projects
-node agora.cjs status 1
 ```
 
-Replace example IDs, provider and model with registered values. Review the draft before applying. Use `reject` in place of `apply` to decline it. For project-specific chat, append the project ID to both chat and apply commands. Alternatively create an explicit brief with `node agora.cjs project-new 1 Timer "Build a standalone interval timer" "Show seconds and reset"` and start the returned ID with `node agora.cjs run 1`.
+The first team in an empty workspace has ID 0. Use the ID printed by `teams` below. These commands assume a [registered provider](#setup-checklist) named `lab`. Use the exact model ID returned by `models`.
+
+```sh
+node agora.cjs models
+node agora.cjs bind lab MODEL_ID TEAM_ID
+node agora.cjs agents TEAM_ID
+node agora.cjs chat TEAM_ID "Build a standalone interval timer with start, pause and reset."
+```
+
+Read the proposed action. If it matches the brief, use the returned approval token. Use the project ID from `projects` for `status`.
+
+```sh
+node agora.cjs apply TEAM_ID TOKEN
+node agora.cjs projects
+node agora.cjs status PROJECT_ID
+```
+
+Use `reject` in place of `apply` to decline it. For project-specific chat, append the project ID to both chat and apply commands. Alternatively create an explicit brief with `node agora.cjs project-new TEAM_ID Timer "Build a standalone interval timer" "Show seconds and reset"` and start the returned ID with `node agora.cjs run PROJECT_ID`.
 
 **Waiting for input** means an agent has an outstanding dependency. In the live journal, states maps voter IDs to a status, reason and waitingFor list. Numeric entries identify agents. Zero indicates coordination or the decision barrier. Agents awaiting a Planner, design, tests, code or review update automatically. Each ballot temporarily supersedes normal work. A completed voter waits for the team outcome. When a session ends, the roster returns to idle. Blocked is a session outcome.
 
