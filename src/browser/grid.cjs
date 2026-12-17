@@ -28,7 +28,7 @@ function rowAdapter(state, action) {
   state.finished = !!state.status
 }
 function uiRuntime(config, ids) {
-  const [container, item, value, reset, theme, status] = ids
+  const [container, , , reset, theme] = ids
   const buttons = { reset, theme }
   const actions = config.keyboard
   function bind() {

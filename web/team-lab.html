@@ -2278,7 +2278,7 @@
           '</select></label>' +
           field('bulk', 'Accuracy %', 75) +
           '<button class=primary id=apply>Apply values</button></div></section><div class=split><section><div class=row><h2>Roles & colors</h2>' +
-          btn('+ Role', "add(\'roles\')") +
+          btn('+ Role', "add('roles')") +
           '</div><p>Click a label to rename. A role describes work. Skills determine the ballot probabilities.</p>' +
           s.roles
             .map(
@@ -2292,7 +2292,7 @@
             )
             .join('') +
           '</section><section><div class=row><h2>Shared errors</h2>' +
-          btn('+ Group', "add(\'names\')") +
+          btn('+ Group', "add('names')") +
           '</div><p>Chance of using a shared draw on each task. A team-wide draw overrides all groups. Set all to 0 for independence.</p><div class="row line"><b>Whole team</b><span>' +
           numberCell(s.global, 's.global') +
           ' %</span></div>' +

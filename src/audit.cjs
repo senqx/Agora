@@ -1,6 +1,5 @@
 'use strict'
 const fs = require('node:fs'),
-  path = require('node:path'),
   crypto = require('node:crypto'),
   assert = require('node:assert/strict')
 const voting = require('./voting.cjs')

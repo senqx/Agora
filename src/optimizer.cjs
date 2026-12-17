@@ -61,7 +61,6 @@ function buildTeam(base, c, counts, lead) {
     rule: 0
   }
   let families = new Map(),
-    leadId,
     idx = 0
   counts.forEach((count, i) => {
     if (!count) return
@@ -75,7 +74,6 @@ function buildTeam(base, c, counts, lead) {
     let g = families.get(key)
     for (let j = 0; j < count; j++) {
       let owner = lead === i && !j
-      if (owner) leadId = idx + 1
       t.agents.push({
         id: idx + 1,
         g,

@@ -21,6 +21,20 @@ node --test test/core.test.cjs test/portable.test.cjs test/smoke.test.cjs test/w
 
 To exercise the UI, follow the [model-free walkthrough](README.md#explore-without-a-model). Stop the idle server with Ctrl+C when you finish.
 
+## Check style and common defects
+
+Running Agora and its tests needs no install step. Formatting and linting use two development tools, so install them once.
+
+```sh
+npm install
+npm run lint
+npm run format
+```
+
+Prettier owns formatting. ESLint reports unused or undefined names and similar defects. Continuous integration runs both, then the suite on Linux, Windows and macOS. Benchmark fixtures that are matched as text are excluded in `.prettierignore`. Leave their formatting alone.
+
+Code in [src/browser](src/browser) is sent to the page as text. Keep each function there self-contained. In the test harness, read test data by index only. The [harness header](src/browser/harness.cjs) explains why.
+
 ## Find the right code
 
 `agora.cjs` is the only file you run. Code is in `src/`, pages in `web/` and suites in `test/`. Workspace data such as teams, projects and the model cache is written to the repository root and ignored by Git.

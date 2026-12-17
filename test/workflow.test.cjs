@@ -210,7 +210,7 @@ test('each voting seat receives an independent test execution', async () => {
   assert.equal(results.get(21).name, 'One')
 })
 test('workspace shares revisions, protects ballots and routes proposals without overwrites', t => {
-  const { root, load } = installation(t, ['workspace', 'storage'])
+  const { load } = installation(t, ['workspace', 'storage'])
   const tree = load('workspace').open(3)
   const e = { id: 7, session: 1, actor: 2, type: 'Design', text: 'Panel layout' }
   tree.publish(e)

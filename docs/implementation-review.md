@@ -6,7 +6,7 @@ Run the [verification suite](../CONTRIBUTING.md#run-a-clean-checkout) from a cle
 
 | Area | Change | Remaining risk |
 | --- | --- | --- |
-| Startup | Bind loopback before loading data. Reserve a single writer per workspace. Match the CLI and benchmark commands to the active installation. | A forced exit can leave a lock. A reused process ID needs operator inspection. |
+| Startup | Bind loopback before loading data. Reserve a single writer per workspace. Match the CLI and benchmark commands to the active installation. | Ctrl+C and termination release the lock. A killed process can still leave one, and a reused process ID needs operator inspection. |
 | Storage | Write through a temporary file and atomic replacement. Preserve revisions and reconcile interrupted sessions and ledgers. | Individual file replacement cannot make a multi-file operation transactional. Back up idle workspaces. |
 | Engineering | A dedicated planner can assign small independent functions with explicit examples. Retry only unfinished contributions. | One example can miss edge cases. Integration can still discard correct work or introduce defects. |
 | Review | Check examples in isolated browser frames. Keep votes private and measure completed decisions separately from product behavior. | Agreement can be correlated. Compare both private majorities against executable checks. Incomplete development ballots block the decision. |

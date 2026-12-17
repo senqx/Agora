@@ -8,7 +8,7 @@ const hash = x => crypto.createHash('sha256').update(x).digest('hex')
 const label = id => (id ? 'A' + String(id).padStart(2, '0') : 'Orchestrator')
 const goal =
   'Build Tideglass, a playable 2048-target game on a 5 by 4 tidal board with two fixed reefs, deterministic undo, keyboard and swipe controls, light and dark modes. Deliver a standalone HTML release after independent checks.'
-const checks = [...read('bench-qa.cjs').matchAll(/^  check\('([^']+)'/gm)].map(m => m[1])
+const checks = [...read('bench-qa.cjs').matchAll(/^ {2}check\('([^']+)'/gm)].map(m => m[1])
 if (checks.length !== 18) throw Error('Missing test contracts')
 const slots = Array.from({ length: 21 }, (_, i) => {
   const id = i + 1,

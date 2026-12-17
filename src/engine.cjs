@@ -505,7 +505,6 @@ function createEngine(file, meta, latestRun, hub) {
         j.status = 'Verify'
         frame(j, t, v.requests)
         for (let m of v.requests) {
-          let to = m.to ? idName(m.to) : 'Test runner'
           for (let k = 1; k < m.via.length; k++) {
             const from = m.via[k - 1],
               dest = m.via[k]

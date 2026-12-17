@@ -909,7 +909,7 @@ async function validateModules(html, signal, run = checks.run) {
   return run(JSON.stringify(tests), guarded + '<script>(' + probe.toString() + ')()</script>', signal)
 }
 async function correctedAssembly(opts) {
-  const { emit, actors, signal, runChecks } = opts
+  const { emit, signal, runChecks } = opts
   let reuse = { ...opts.previous },
     problems = [],
     result,
