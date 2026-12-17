@@ -76,6 +76,13 @@ const states = new Map(),
   children = new Map()
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const size = f => (fs.existsSync(f) ? fs.statSync(f).size : 0)
+// On Windows a bare command name is looked up in the working directory before PATH.
+// Use the copy that ships with the system so a file in the workspace cannot stand in for it.
+function systemTool(name) {
+  if (process.platform !== 'win32') return name
+  const file = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', name + '.exe')
+  return fs.existsSync(file) ? file : name
+}
 async function verify(f, spec) {
   if (size(f) !== spec.size) return false
   const hash = crypto.createHash('sha256')
@@ -92,7 +99,7 @@ async function download(f, spec, progress) {
     const before = size(part)
     try {
       await run(
-        'curl',
+        systemTool('curl'),
         [
           '-q',
           '--proto',
@@ -144,7 +151,7 @@ async function executable(state) {
   await download(file, runtime, state)
   const dir = fs.mkdtempSync(path.join(root, 'bin-'))
   state.dir = dir
-  await run('tar', ['-xf', file, '-C', dir], { windowsHide: true, timeout: 60000 }).catch(() => {
+  await run(systemTool('tar'), ['-xf', file, '-C', dir], { windowsHide: true, timeout: 60000 }).catch(() => {
     throw Error('Could not unpack the verified runtime. Check tar.')
   })
   const name = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'

@@ -15,6 +15,7 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +31,8 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # A hung browser must not hold a runner for the six-hour default.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +47,9 @@ jobs:
           package-manager-cache: false
       # Use the installed Chrome with its normal sandbox and host policy.
       - if: runner.os == 'Linux'
-        run: echo "AGORA_BROWSER=$(command -v google-chrome)" >> "$GITHUB_ENV"
+        run: |
+          chrome="$(command -v google-chrome)" || { echo "google-chrome is not installed on this runner" >&2; exit 1; }
+          echo "AGORA_BROWSER=$chrome" >> "$GITHUB_ENV"
       - run: node agora.cjs doctor
       - run: git --version
       - run: node -e "if (!require('./src/checks.cjs').browser()) throw Error('Browser unavailable on CI runner')"

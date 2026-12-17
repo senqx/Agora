@@ -303,7 +303,7 @@
           r.done +
           '" max="' +
           r.total +
-          '"></progress><button type=button>Stop</button>'
+          '"></progress><button type=button>Stop</button><p role=alert></p>'
         box.querySelector('button').onclick = async e => {
           e.target.disabled = true
           try {
@@ -313,9 +313,17 @@
             e.target.disabled = false
           }
         }
-        setTimeout(() => {
-          if (box.isConnected) paint().catch(error)
-        }, 1800)
+        // The test keeps running when one status request fails. Show the error beside
+        // the progress and Stop button, and keep polling.
+        const again = () =>
+          setTimeout(() => {
+            if (!box.isConnected) return
+            paint().catch(e => {
+              error(e)
+              again()
+            })
+          }, 1800)
+        again()
         return
       }
       let result = ''

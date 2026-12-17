@@ -252,6 +252,28 @@ test('Test verification separates repeatability, product failures and bad contro
   assert.ok(!unobserved.eligible && !unobserved.cases[0].disputed)
   const changed = await checks.verifyTests({ suite, source: 'candidate', upheld: confirmed, run: missing })
   assert.ok(!changed.eligible && !changed.cases[0].productFailure)
+  // When the omitted action is what creates the asserted element, the control fails
+  // on a missing target at its final step. That shows the action matters.
+  const created = await checks.verifyTests({
+    suite,
+    source: 'candidate',
+    run: async (s, html, signal, inspect, options) => {
+      const steps = JSON.parse(s)[0].steps.length
+      return options?.negativeControl
+        ? [{ name: 'Result', passed: false, error: 'Step ' + steps + ' · Missing #state' }]
+        : [{ name: 'Result', passed: true }]
+    }
+  })
+  assert.ok(created.eligible && created.cases[0].control.detected, created.issues.join(' · '))
+  const early = await checks.verifyTests({
+    suite,
+    source: 'candidate',
+    run: async (s, html, signal, inspect, options) =>
+      options?.negativeControl
+        ? [{ name: 'Result', passed: false, error: 'Startup · Missing #state' }]
+        : [{ name: 'Result', passed: true }]
+  })
+  assert.ok(!early.eligible && !early.cases[0].control.detected)
   const otherBuild = await checks.verifyTests({ suite, source: 'new build', upheld: confirmed, run: failing })
   assert.ok(!otherBuild.eligible && otherBuild.cases[0].disputed)
   const unrelated = {

@@ -362,6 +362,8 @@ async function executeSuite(exe, suite, html, signal, inspect, invert = []) {
         '--disable-extensions',
         '--proxy-server=127.0.0.1:1',
         '--proxy-bypass-list=<-loopback>',
+        // The dead proxy does not carry WebRTC. Keep its UDP off the network as well.
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
         '--user-data-dir=' + path.join(dir, 'profile'),
         '--virtual-time-budget=5000',
         '--dump-dom',
@@ -373,12 +375,19 @@ async function executeSuite(exe, suite, html, signal, inspect, invert = []) {
     return result
   } catch (error) {
     signal?.throwIfAborted()
-    const message = error.killed
-      ? 'Browser check timed out. Check available resources.'
-      : 'Browser check could not run. Verify the browser installation and available resources.'
+    const message =
+      error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+        ? 'Browser check produced too much output. Reduce the size of the page.'
+        : error.killed
+          ? 'Browser check timed out. Check available resources.'
+          : 'Browser check could not run. Verify the browser installation and available resources.'
     throw Object.assign(Error(message), { code: 'BROWSER_UNAVAILABLE' })
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    // The browser can hold its profile briefly after it exits. A leftover temporary
+    // folder must not replace the result or be reported as a fault in the tests.
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    } catch {}
   }
 }
 // A suite has fixed case positions. If even one observer finds a failure,
@@ -567,7 +576,12 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
     )
     for (const [i, { row, kind, test }] of controls.entries()) {
       const r = results[i]
-      const detected = !r.passed && r.assertionStep === test.steps.length
+      // The control must fail at its final step. A mismatch there counts, and so does a
+      // target that no longer exists: when the omitted action is what creates the
+      // asserted element, its absence shows that the action matters.
+      const detected =
+        !r.passed &&
+        (r.assertionStep === test.steps.length || !!r.error?.startsWith('Step ' + test.steps.length + ' · Missing '))
       row.control = { kind, detected: !!detected, detail: r.error }
       if (!detected)
         report.issues.push(

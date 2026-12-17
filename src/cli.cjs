@@ -14,11 +14,14 @@ async function main(args) {
     const cfg = load()
     const port = dashboardPort()
     console.log('Dashboard files and writable workspace OK. Open http://127.0.0.1:' + port + '/ after starting Agora.')
+    const found = require('./checks.cjs').browser()
     console.log(
-      require('./checks.cjs').browser()
+      found
         ? 'Browser detected for automated checks.'
         : 'Browser checks require Chrome, Chromium or Edge. Set AGORA_BROWSER to the executable path.'
     )
+    if (process.env.AGORA_BROWSER && found !== process.env.AGORA_BROWSER)
+      console.log('AGORA_BROWSER is set but is not an absolute path to an executable file. It is not in use.')
     console.log(
       cfg.providers.length +
         ' registered providers. ' +

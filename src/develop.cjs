@@ -1708,7 +1708,9 @@ async function develop({
                 if (answer === checks.keepTest) {
                   ;(job.upheld ??= new Set()).add(key)
                   recheck = true
-                } else (job.declined ??= new Set()).add(key)
+                } else if (answer === testOptions[1]) (job.declined ??= new Set()).add(key)
+                // A typed reply is an instruction to the team. It neither upholds the
+                // test nor rules it wrong, so the question returns if the same case does.
               }
               if (recheck) proof = await verify()
             }

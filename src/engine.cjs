@@ -1,6 +1,5 @@
 'use strict'
 // One engine per launched team: its policy, simulated task board, group map and panel routes.
-const fs = require('node:fs')
 const { Worker } = require('node:worker_threads')
 const storage = require('./storage.cjs'),
   assignments = require('./assignments.cjs'),
@@ -47,7 +46,7 @@ function createEngine(file, meta, latestRun, hub) {
     seq: 0,
     revision: 0
   })
-  let db = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : initial()
+  let db = storage.readJson(file) ?? initial()
   diversify(db.s)
   db.mesh ??= newMesh()
   function recordMap(before, c) {
@@ -590,6 +589,7 @@ function createEngine(file, meta, latestRun, hub) {
       job.terminate()
       o.status = 'stopped'
     } else if (c.action === 'undoPlan') {
+      requireThat(!latestRun()?.running, 'Stop the running project before changing the team.')
       requireThat(
         db.previousPolicy && db.revision === c.revision && !runner && !db.jobs.some(unfinished),
         'Cannot restore now.'
@@ -599,6 +599,7 @@ function createEngine(file, meta, latestRun, hub) {
       db = next
       post('Operator', 'Engine', 'Restored previous team.')
     } else {
+      requireThat(!latestRun()?.running, 'Stop the running project before changing the team.')
       requireThat(!db.jobs.some(unfinished), 'Finish or cancel outstanding work first.')
       requireThat(
         o?.status === 'done' && o.best && o.started === c.started && o.revision === db.revision,
@@ -738,6 +739,9 @@ function createEngine(file, meta, latestRun, hub) {
       db.paused = c.action === 'pause'
       post('Operator', 'You', db.paused ? 'Queue paused' : 'Queue resumed')
     } else if (c.action === 'settings') {
+      // A live project run keeps the roster it started with. Changing the team
+      // under it would leave the run and every later start out of step.
+      requireThat(!latestRun()?.running, 'Stop the running project before changing the team.')
       requireThat(!db.jobs.some(unfinished), 'Finish or cancel outstanding work first.')
       requireThat(c.revision === db.revision, 'Configuration changed. Reload the panel.')
       requireThat(
