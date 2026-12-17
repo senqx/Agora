@@ -437,7 +437,10 @@ test('Untrusted model text cannot authorize or execute work',()=>{
 
 test('Pan limits keep the visible graph reachable at any zoom',()=>{
  const panel=fs.readFileSync(path.join(repo,'web','workspace.html'),'utf8')
- const body=panel.slice(panel.indexOf('function constrainCamera'),panel.indexOf(' function apply(){',panel.indexOf('function constrainCamera')))
+ // Take the function by its name and the name of the one that follows, independent of formatting.
+ const start=panel.indexOf('function constrainCamera'),next=panel.indexOf('function apply(',start)
+ assert(start>0&&next>start)
+ const body=panel.slice(start,panel.lastIndexOf('\n',next))
  const clamp=new Function(body+';return constrainCamera')()
  for(const z of [0.1,1,3])for(const sign of [-1,1]){
   const view={x:sign*1e8,y:-sign*1e8,z}

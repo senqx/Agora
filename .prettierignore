@@ -1,0 +1,26 @@
+# Benchmark fixtures are compared and patched as text. Their exact formatting is part of the test.
+benchmarks/tideglass/bench-engine.js
+benchmarks/tideglass/bench-game.html
+benchmarks/tideglass/bench-qa.cjs
+benchmarks/tideglass/browser-check.js
+benchmarks/tideglass/win.json
+benchmarks/estuary/Estuary.json
+benchmarks/estuary/Historical.json
+benchmarks/orbit/*.json
+examples/
+# Prose keeps its own line breaks.
+*.md
+*.txt
+*.svg
+package-lock.json
+# Workspace data and generated output
+/projects/
+/library/
+/runs/
+/Orbit-benchmark-results/
+/agora-test-*/
+/.agora-models/
+/*.json
+!/package.json
+
+/Tideglass-*.html

@@ -33,7 +33,10 @@ test('Orchestrator chat sends a pending direction to its project and request wit
 })
 test('Task cards display priority and sort both sources without changing scheduler state',()=>{
  const page=fs.readFileSync(path.join(repo,'web','workspace.html'),'utf8')
- const src=page.slice(page.indexOf('const priorityNames='),page.indexOf('function openLiveTicket('))
+ // Take the task-board helpers by their first and following declarations, independent of formatting.
+ const start=page.search(/const priorityNames\s*=/),next=page.indexOf('function openLiveTicket(')
+ assert(start>0&&next>start)
+ const src=page.slice(start,next)
  const jobs=[{id:9,priority:3},{id:6,priority:0},{id:4,priority:2},{id:1,priority:2},{id:7,priority:1}]
  const journalData={sessions:[{id:1}],events:[{type:'Assigned',ticket:2,session:1}],tickets:[{id:2,title:'Pilot',session:1,status:'Working'}]}
  const view=require('node:vm').runInNewContext(src+';({openTasks,directoryCard,priorityLabel})',{state:{jobs,model:{t:{agents:[]}}},selectedProject:0,journalData,esc:String,agent:String})

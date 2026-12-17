@@ -1,11 +1,35 @@
 {
   "name": "agora-workspace",
+  "version": "0.1.0",
   "private": true,
   "description": "A local workspace for agent teams, private votes and executable review",
-  "engines": { "node": ">=24" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/senqx/Agora.git"
+  },
+  "homepage": "https://github.com/senqx/Agora#readme",
+  "bugs": {
+    "url": "https://github.com/senqx/Agora/issues"
+  },
+  "bin": {
+    "agora": "agora.cjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node agora.cjs serve",
     "doctor": "node agora.cjs doctor",
-    "test": "node --test test/core.test.cjs test/portable.test.cjs test/smoke.test.cjs test/workflow.test.cjs"
+    "test": "node --test test/core.test.cjs test/portable.test.cjs test/smoke.test.cjs test/workflow.test.cjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "eslint-plugin-html": "8.2.1",
+    "globals": "17.15.0",
+    "prettier": "3.10.3"
   }
 }
