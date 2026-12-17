@@ -440,12 +440,12 @@ function portrait(a){return '<svg class="portrait" viewBox="-30 -30 60 60" aria-
 
 
 const $=id=>document.getElementById(id),html=x=>$('view').innerHTML=x,esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),num=id=>+$(id).value,tag=i=>'A'+String(i+1).padStart(2,'0');
-const stick=(label,color)=>'<span><i class=dot style="background:'+color+'"></i>'+esc(label)+'</span>';
+const stick=(label,color)=>'<span><i class=dot style="background:'+esc(color)+'"></i>'+esc(label)+'</span>';
 let t=null,step='',picked=0,roleEdit=-1,busy=false,epoch=0;
 const gem='<svg class="gem" aria-hidden="true" viewBox="0 0 64 64" width="32" height="32"><g class="beatHead"><circle cx="32" cy="17" r="14" fill="#F4A728"/><g transform="translate(32 15) scale(0.875)"><circle cx="-8" cy="0" r="2.5" fill="#542F17"/><circle cx="8" cy="0" r="2.5" fill="#542F17"/><path fill="none" d="M-5 5Q0 10 5 5" stroke="#542F17" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g></g><path class="beatArms" fill="none" d="M5 31Q19 43 32 38Q46 37 59 16" stroke="#F4A728" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path fill="#F4A728" d="M19 37Q32 30 45 37L40 53Q38 61 32 61Q26 61 24 53Z"/><path class="beatStick" fill="none" d="M54 20L60 3" stroke="#F4A728" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 const strokeIcon=d=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>'
-function theme(d){$('theme').setAttribute('aria-label',d?'Switch to light mode':'Switch to dark mode');document.documentElement.classList.toggle('dark',d);$('theme').innerHTML=d?strokeIcon('M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0')+'Light':strokeIcon('M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z')+'Dark';localStorage.setItem('agora-theme',d?'dark':'light')}
-theme(localStorage.getItem('agora-theme')?localStorage.getItem('agora-theme')==='dark':matchMedia('(prefers-color-scheme:dark)').matches);
+function theme(d){$('theme').setAttribute('aria-label',d?'Switch to light mode':'Switch to dark mode');document.documentElement.classList.toggle('dark',d);$('theme').innerHTML=d?strokeIcon('M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0')+'Light':strokeIcon('M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z')+'Dark';try{localStorage.setItem('agora-theme',d?'dark':'light')}catch{}}
+{let saved=null;try{saved=localStorage.getItem('agora-theme')}catch{}theme(saved?saved==='dark':matchMedia('(prefers-color-scheme:dark)').matches)}
 $('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'));
 async function api(path,payload){return agoraWait(()=>requestHub(path,payload))}
 async function requestHub(path,payload){
@@ -518,14 +518,14 @@ function teamMap(topology){
  const dots=nodes.map(a=>{
  const xy=pos.get(a.id)
  if(!xy)return ''
- return '<circle cx="'+xy[0]+'" cy="'+xy[1]+'" r="'+r+'" fill="'+a.color+'" stroke="var(--paper)" stroke-width=".7"><title>A'+a.id+' · '+esc(a.role)+'</title></circle>'
+ return '<circle cx="'+xy[0]+'" cy="'+xy[1]+'" r="'+r+'" fill="'+esc(a.color)+'" stroke="var(--paper)" stroke-width=".7"><title>A'+a.id+' · '+esc(a.role)+'</title></circle>'
  }).join('')
  return '<svg class="constellation" role="img" aria-label="'+(mesh?'Fully connected':hubs.length?hubs.length+' groups':'Individual agents')+', '+n+' agents" viewBox="-64 -64 128 128"><path d="'+lines.join('')+'" stroke="var(--mut)" opacity=".48" stroke-width=".9" fill="none"/>'+dots+'<circle r="12" fill="var(--honey)"/><g transform="translate(-9 -9)">'+gem.replaceAll('="32"','="18"')+'</g></svg>'
 }
 function roleKey(t){
  if(!t)return ''
  const roles=new Map([['Orchestrator','var(--honey)'],...t.nodes.map(x=>[x.role,x.color])])
- return '<div class="teamKey">'+[...roles].map(([role,color])=>'<span><i style="background:'+color+'"></i>'+esc(role)+'</span>').join('')+(t.full?'<span>Fully connected</span>':'')+'</div>'
+ return '<div class="teamKey">'+[...roles].map(([role,color])=>'<span><i style="background:'+esc(color)+'"></i>'+esc(role)+'</span>').join('')+(t.full?'<span>Fully connected</span>':'')+'</div>'
 }
 function constellation(n){
  let out='<svg class="constellation" viewBox="-62 -62 124 124" aria-hidden="true">',left=n
@@ -663,7 +663,7 @@ function settings(d){
  (live?'<label>Primary contact<select id=channelPref><option value=chat>Built-in chat</option><option value=inbox>Task inbox</option></select></label>':'')+
  '<div class="row end"><span id=saved role=status></span><button class=primary>Save changes</button></div></form>'+
  '<section class=box><h2>Team configuration</h2><a class=settingLink href="#groups/'+d.id+'">Groups & connections <span>→</span></a><a class=settingLink href="#library/'+d.id+'">Shared library <span>→</span></a>'+
- (live?'<a class=settingLink href="'+url+'#policy">Agents, roles and assignments <span>→</span></a><a class=settingLink href="'+url+'#swarm">Simulation and effort levels <span>→</span></a>':
+ (live?'<a class=settingLink href="'+url.replace(/#.*$/,'')+'#policy">Agents, roles and assignments <span>→</span></a><a class=settingLink href="'+url.replace(/#.*$/,'')+'#swarm">Simulation and effort levels <span>→</span></a>':
  '<a class=settingLink href="'+url+'/brief">Orchestrator conversation <span>→</span></a>'+(d.channel?'<a class=settingLink href="'+url+'/choice">Team structure <span>→</span></a>':'')+((d.roles.length||d.manual)?'<a class=settingLink href="'+url+'/agents">Agents and assignments <span>→</span></a>':''))+
  '</section>'+(live?'<details class=box><summary>Communication plugins</summary><p>Built-in chat is always available. Additional channels are optional.</p><div id=channelPlugins>Loading…</div></details>':'')+'<button class=remove id=deleteTeam>Delete team</button></div>')
  if(live){
@@ -879,7 +879,13 @@ function library(lib){
 async function modelPage(){
  $('crumb').hidden=false;document.title='Models · Agora'
  html('<div class=narrow><h1>Models</h1><p>Checking connected models…</p></div>')
- const {providers}=await api('/models')
+ let providers
+ try{({providers}=await api('/models'))}
+ catch(e){
+  html('<div class=narrow><h1>Models</h1><p role=alert>'+esc(e.message||'Could not load models.')+'</p><button id=retryModels>Try again</button></div>')
+  $('retryModels').onclick=()=>modelPage().catch(fail)
+  return
+ }
  if(location.hash!=='#models')return
  const cards=providers.map(p=>'<section class="box providerBox"><div class=row><strong>'+esc(p.name)+'</strong><small>'+esc(p.url)+'</small></div>'+(p.error?'<p>Unavailable · '+esc(p.error)+'</p>':p.ids.length?p.ids.map(id=>'<div class=modelName><span class=stateDot></span>'+esc(id)+'</div>').join(''):'<p>No models loaded.</p>')+'</section>').join('')
  html('<div class=narrow><div class=row><h1>Models</h1><button class=primary id=addModel aria-expanded="false" aria-controls="addProvider">＋ Add model</button></div><form hidden class=box id=addProvider><label>Server name<input name=name required pattern="[a-z][a-z0-9_]{0,31}" placeholder="studio"></label><label>OpenAI-compatible base URL<input name=url required value="http://127.0.0.1:1234/v1"></label><div class="row end"><button type=button id=cancelAdd>Cancel</button><button class=primary>Connect</button></div></form>'+(cards||'<p>No models connected yet.</p>')+'</div>')
@@ -931,7 +937,9 @@ async function projectPage(){
   dialog.showModal()
   return
  }
- post({id:p.id,revision:p.revision,action:b.dataset.action,team:+el.querySelector('select')?.value,answer:el.querySelector('textarea')?.value},b)
+ const choice=el.querySelector('select')?.value
+ if(b.dataset.action==='assign'&&!choice)return fail(Error('Choose a team to assign.'))
+ post({id:p.id,revision:p.revision,action:b.dataset.action,team:choice===undefined||choice===''?undefined:Number(choice),answer:el.querySelector('textarea')?.value},b)
  })
 }
 
@@ -952,18 +960,24 @@ async function hubPreferences(){
   }
  }catch(err){dialog.remove();fail(err)}
 }
-let updatingTeamStatus=false
+let updatingTeamStatus=false,teamStatusMisses=0
 setInterval(async()=>{
  if(document.hidden||updatingTeamStatus||!document.querySelector('[data-hub-team]'))return
  updatingTeamStatus=true
+ let reached=false
  try{
   const teams=await requestHub('/teams')
+  reached=true
   for(const t of teams){
    const dot=document.querySelector('[data-hub-team="'+t.id+'"]')
    if(dot&&dot.textContent!==t.state){dot.dataset.state=t.state;dot.textContent=t.state}
   }
- }catch{for(const dot of document.querySelectorAll('[data-hub-team]')){dot.dataset.state='Off';dot.textContent='Off'}}
- finally{updatingTeamStatus=false}
+ }catch{}
+ finally{
+  teamStatusMisses=reached?0:teamStatusMisses+1
+  if(teamStatusMisses>=2)for(const dot of document.querySelectorAll('[data-hub-team]')){dot.dataset.state='Off';dot.textContent='Off'}
+  updatingTeamStatus=false
+ }
 },2500)
 function hub(items){
  $('crumb').hidden=false
@@ -1046,7 +1060,7 @@ function options(names,sel){return names.map((x,i)=>'<option value="'+i+'" '+(se
 function pick(i){picked=i;draw();if(innerWidth<=770)$('editMember').scrollIntoView({block:'start'})}
 function roleForm(i=-1){
  roleEdit=i;let r=t.roles[i]||{name:'',color:['#4485ed','#a16fe8','#df7837','#15a583','#dd5985'][t.roles.length%5]};
- $('roleForm').innerHTML='<label class=grow>Role name<input required maxlength=36 id=roleName value="'+esc(r.name)+'" placeholder="e.g. Researcher"></label><label>Color<input type=color id=color value="'+r.color+'"></label><button>'+(i<0?'Add role':'Save')+'</button>';
+ $('roleForm').innerHTML='<label class=grow>Role name<input required maxlength=36 id=roleName value="'+esc(r.name)+'" placeholder="e.g. Researcher"></label><label>Color<input type=color id=color value="'+esc(r.color)+'"></label><button>'+(i<0?'Add role':'Save')+'</button>';
  $('roleForm').onsubmit=e=>{e.preventDefault();send('role',{index:i,name:$('roleName').value,color:$('color').value},'agents')};
  if(i>=0)$('roleName').focus()
 }

@@ -548,9 +548,9 @@ body.filesMode #teamBar,body.filesMode #otherWork{display:none}
 <a id=workLibrary aria-label="Team library" title="Team library"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 4h4v16H3zM11 4v16M14 5l4-1 4 15-4 1z"/></svg><span>Team library</span></a><a id=workFiles href="#" title="Project files" aria-label="Project files"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 19V5h8l3 3h9v11zM2 10h20"/></svg><span>Project files</span></a><a id=workGroups title="Groups" aria-label="Groups"><svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-2c0-5 14-5 14 0v2M16 5a3 3 0 0 1 0 6m2 3q4 1 4 5"/></svg><span>Groups</span></a></div><div hidden inert><button id=openQueue></button><div id=mapOptions><div id=mapBar></div><div id=mapFoot></div></div><button id=mapView></button><button id=teamView></button><button id=layout></button><select id=ecoAgent></select><button id=mapPause></button><button id=demo></button><button id=goLive></button><select id=ecoJob></select><b id=ecoSource></b><span id=ecoCount></span><span id=live></span></div><!--AGORA_BRAND-->
 <div class="row title"><div><button id=workBack onclick="tab(5)">← Workspace</button><h1 id=heading>Control room</h1><small id=sub></small></div><button id=pause>Pause queue</button></div><div role=alert id=error></div><div id=stats class=cards></div>
 <main id=pg0><div class=grid><section><h2>Simulation queue</h2><p>Reviews and corrections run in the local service.</p>
-<form id=submit><input required id=title maxlength=120 placeholder="Ticket title" style="width:100%"><div class=tools><label>Original proposal<select id=truth><option>Defective</option><option>Valid</option></select></label><label>Priority<select id=priority><option>P0 · Critical</option><option>P1 · High</option><option selected>P2 · Normal</option><option>P3 · Low</option></select></label><button class=primary id=send>Queue ticket</button></div></form>
+<form id=submit><input required id=title maxlength=120 placeholder="Ticket title" aria-label="Ticket title" style="width:100%"><div class=tools><label>Original proposal<select id=truth><option>Defective</option><option>Valid</option></select></label><label>Priority<select id=priority><option>P0 · Critical</option><option>P1 · High</option><option selected>P2 · Normal</option><option>P3 · Low</option></select></label><button class=primary id=send>Queue ticket</button></div></form>
 <div id=activity class=notice></div><div id=queue class=scroll></div></section>
-<section><div class=row><h2>Communication</h2><select id=channel><option>All</option><option>Direct</option><option>Team</option><option>Operator</option></select></div><div id=feed></div><form id=message><div class=tools><select id=to></select><input required id=note maxlength=500 placeholder="Local note"><button>Post</button></div></form><small>Simulated messages and local notes only. Notes never change votes. No Teams connection.</small></section></div>
+<section><div class=row><h2>Communication</h2><select id=channel aria-label="Channel"><option>All</option><option>Direct</option><option>Relay</option><option>Team</option><option>Operator</option></select></div><div id=feed></div><form id=message><div class=tools><select id=to aria-label="Recipient"></select><input required id=note maxlength=500 placeholder="Local note" aria-label="Local note"><button>Post</button></div></form><small>Simulated messages and local notes only. Notes never change votes. No Teams connection.</small></section></div>
 <section><h2>Agent activity</h2><div class=scroll id=roster></div></section></main>
 <main id=pg1 hidden><section id=math></section><section id=attempts></section></main>
 <main id=pg2 hidden><section><div class=row><h2>Simulation policy</h2><div class=row><a href="/lab" target=_blank>Open separate design lab ↗</a><label class=file>Load lab JSON<input type=file hidden id=import accept=".json"></label></div></div><p>Draft changes take effect after saving. Finish or cancel all outstanding tickets first. Loading a lab workspace copies the team and policy only.</p>
@@ -974,7 +974,7 @@ function updateTicket(){
  const assigned=j.assignee||j.frames?.at(-1)?.owner||j.author
  const status=taskStages[j.status]||j.status
  const timeline=(j.frames||[]).map(f=>'<p>'+new Date(f.time).toLocaleTimeString()+' · '+esc(taskStages[f.status]||f.status)+(f.version?' · v'+f.version:'')+(f.owner?' · '+taskPerson(j,f.owner):'')+'</p>').join('')
- const reviews=(j.decisions||[]).map(x=>voteDetails(j,esc(x.title),j.ids,x.votes,x.passed)).join('')+j.reviews.map(r=>r.rounds?'<div class=taskMeta>v'+r.version+' · '+(r.passed?'Accepted':'Changes requested')+'</div>'+r.rounds.map((round,i)=>voteDetails(j,'Round '+(i+1),j.ids,round.yes,round.passed,round.failedCheck?'<p>Verification failed.</p>':'')).join(''):voteDetails(j,'v'+r.version+' review',j.ids||j.roster.map(p=>p.id),r.yes,r.passed,'<p>'+(r.failedCheck?'Verification failed.':r.failedCheck===false?'Verification passed.':'No check requested.')+'</p>')).join('')
+ const reviews=(j.decisions||[]).map(x=>voteDetails(j,x.title,j.ids,x.votes,x.passed)).join('')+j.reviews.map(r=>r.rounds?'<div class=taskMeta>v'+r.version+' · '+(r.passed?'Accepted':'Changes requested')+'</div>'+r.rounds.map((round,i)=>voteDetails(j,'Round '+(i+1),j.ids,round.yes,round.passed,round.failedCheck?'<p>Verification failed.</p>':'')).join(''):voteDetails(j,'v'+r.version+' review',j.ids||j.roster.map(p=>p.id),r.yes,r.passed,'<p>'+(r.failedCheck?'Verification failed.':r.failedCheck===false?'Verification passed.':'No check requested.')+'</p>')).join('')
  const actions=j.status==='Decision'?'<div class=taskNotice>Three versions were rejected. If withdrawal fails, the task continues within its retry limit.<div class=taskActions><button class=primary id=withdraw>Vote to withdraw</button><button id=continueWork>'+(j.version>=state.limit+1?'Escalate':'Continue work')+'</button></div></div>':''
  body.innerHTML='<div class=taskMeta>'+esc(j.kind||'Task')+' · '+priorityLabel(j)+' · '+esc(status)+'<br>Created by '+taskPerson(j,j.creator)+' · Assigned to '+(assigned?taskPerson(j,assigned):'Unassigned')+'</div>'+(j.description?'<p class=taskText>'+esc(j.description)+'</p>':'')+actions+
  policyDetails(j,'Creation vote',j.vote)+(reviews?'<h3>Work reviews</h3>'+reviews:'')+(j.withdrawals||[]).map(v=>policyDetails(j,'Withdrawal vote',v)).join('')+
@@ -1008,7 +1008,7 @@ function display(d){
  text('sub',t.tasks[t.task]+' · '+t.agents.length+' agents · '+(d.floor?'75% review assumption':'Individual skills')+' · '+d.limit+' repairs · Policy '+d.revision);
  let card=(a,b,c)=>'<div class=card><small>'+a+'</small><b>'+b+'</b><small>'+c+'</small></div>';
  put('stats',card('95% process gate',gate.pass?'Ready':'Locked','Weakest · '+esc(t.tasks[gate.worst.task])+' '+pct(gate.worst.floor))+card('Valid delivery',pct(v.good),'Defective original')+card('Defect accepted',pct(v.bad),'Cumulative probability')+card('Escalation',pct(v.left),t.rule?'Conservative scenario':'Unresolved at the limit'));
- $('send').disabled=!gate.pass;$('save').disabled=d.jobs.some(j=>['Queued','Repair','Review','Verify'].includes(j.status));
+ $('send').disabled=!gate.pass;$('save').disabled=d.jobs.some(j=>['Queued','QueuedFix','Decision','Working','Repair','Review','Verify'].includes(j.status));
  text('activity',!gate.pass?'Locked by the modeled 95% floor. Review the policy.':d.paused?'Paused between steps':running?'#'+running.id+' · '+running.status+' · v'+running.version+' · '+running.title:'Waiting for work · '+d.jobs.filter(j=>j.status==='Queued').length+' queued');
  let queue=d.jobs.map(j=>'<details class=item '+(open.has(j.id)?'open':'')+' data-no="'+j.id+'"><summary><strong>#'+j.id+' · P'+j.priority+' · '+esc(j.title)+'</strong> · '+j.status+'</summary><small>'+esc(j.taskName)+' · Policy '+j.revision+' · '+new Date(j.created).toLocaleString()+'</small>'+j.reviews.map(x=>'<p>v'+x.version+' · '+(x.author?agent(x.author):'Original')+' · '+(x.valid?'Valid':'Defective')+' · '+x.yes.filter(Boolean).length+' yes · '+(x.passed?'Accepted':'Rejected')+' · '+(x.failedCheck===null?'No check':x.failedCheck?'Check failed':'Check passed')+'</p>').join('')+(!j.done&&!j.proposal?'<button onclick="command({action:\'cancel\',id:'+j.id+'})">Cancel</button>':'')+'</details>').join('')||'<p>No tickets yet. Queue a defective proposal to watch a repair.</p>';
  if($('queue').dataset.snapshot!==JSON.stringify(d.jobs.map(j=>[j.id,j.status,j.version]))){put('queue',queue);$('queue').dataset.snapshot=JSON.stringify(d.jobs.map(j=>[j.id,j.status,j.version]));$('queue').querySelectorAll('details').forEach(el=>el.ontoggle=()=>el.open?open.add(+el.dataset.no):open.delete(+el.dataset.no))}
@@ -1016,12 +1016,12 @@ function display(d){
  if($('to').dataset.rev!==String(d.revision)){put('to',choices);$('to').value=old||0;$('to').dataset.rev=d.revision}
  feed();
  let recent=d.jobs.filter(j=>j.revision===d.revision&&j.reviews.length).sort((a,b)=>b.reviews.at(-1).time.localeCompare(a.reviews.at(-1).time))[0];
- put('roster',table(['Agent','Role','Group','Review','Repair','Last ballot'],t.agents.map((a,i)=>['<b style="border-left:4px solid '+t.colors[a.role]+';padding-left:8px">'+agent(a.id)+'</b>',esc(t.roles[a.role]),esc(t.names[a.g]),a.bad?'Deceptive':a.p[t.task]+'%',a.bad?'0%':(a.repair[t.task]??a.p[t.task])+'%',recent?'#'+recent.id+' · '+(recent.reviews.at(-1).yes[i]==null?'Abstained':recent.reviews.at(-1).yes[i]?'Approve':'Reject'):'—'])));
+ put('roster',table(['Agent','Role','Group','Review','Repair','Last ballot'],t.agents.map((a,i)=>['<b style="border-left:4px solid '+esc(t.colors[a.role])+';padding-left:8px">'+agent(a.id)+'</b>',esc(t.roles[a.role]),esc(t.names[a.g]),a.bad?'Deceptive':a.p[t.task]+'%',a.bad?'0%':(a.repair[t.task]??a.p[t.task])+'%',recent?'#'+recent.id+' · '+(recent.reviews.at(-1).yes[i]==null?'Abstained':recent.reviews.at(-1).yes[i]?'Approve':'Reject'):'—'])));
  put('math','<h2>What does 75% buy us?</h2><p>Pre-check voting accuracy on the selected task</p>'+table(['Assumptions','Accuracy'],[['Independent under active policy',pct(c.independent)],['Configured shared draws',pct(c.grouped)],['75% honest minimum alone · equal majority only',pct(c.worst)+' floor']])+'<p>The last row allows arbitrary dependence. An incorrect majority requires at least half the panel rounded up to be wrong. Divide expected errors (one per deceptive voter and 0.25 per honest voter) by that count to bound failure. No assumptions about shared draws are needed.</p><p>Only the configured model controls admission. This is a simulation, not a measured reliability guarantee. Review and repair skill are separate assumptions. Shared mistakes across retries are not modeled.</p>');
  put('attempts','<h2>Initially defective proposal</h2><p>Weighted voting uses a conservative scenario. The gate checks every task and both starting conditions.</p><div class=scroll>'+table(['Repairs','Valid accepted','Defect accepted','Unresolved'],curve.map(x=>[(x.i===d.limit?'● ':'')+x.i,pct(x.good),pct(x.bad),pct(x.left)]))+'</div><h3>Admission by task</h3>'+table(['Task','Valid start','Defective start','Minimum incl. review'],gate.rows.map(row=>[esc(t.tasks[row.task]),pct(row.validStart.good),pct(row.badStart.good),pct(row.floor)])));
  if(!draft)load(d);showSwarm(d);showPlan(d);online=true;ecoView();drawBoard();
 }
-function feed(){put('feed',state.messages.filter(m=>$('channel').value==='All'||m.channel===$('channel').value).map(m=>'<div class=item><small>'+new Date(m.time).toLocaleTimeString()+' · '+m.channel+' '+(m.job?'#'+m.job:'')+'</small><div><b>'+esc(m.from)+'</b> '+esc(m.text)+'</div></div>').join('')||'<p>No messages in this channel.</p>')}
+function feed(){put('feed',state.messages.filter(m=>$('channel').value==='All'||m.channel===$('channel').value).map(m=>'<div class=item><small>'+new Date(m.time).toLocaleTimeString()+' · '+esc(m.channel)+' '+(m.job?'#'+Number(m.job):'')+'</small><div><b>'+esc(m.from)+'</b> '+esc(m.text)+'</div></div>').join('')||'<p>No messages in this channel.</p>')}
 $('channel').onchange=feed;
 
 function load(d){draft=structuredClone({s:d.s,limit:d.limit,role:d.role,repair:d.repair,floor:d.floor});rev=d.revision;index=0;fields()}
@@ -1056,7 +1056,15 @@ $('pause').onclick=()=>command({action:state.paused?'resume':'pause'});
 $('message').onsubmit=async e=>{e.preventDefault();if(await command({action:'note',to:+$('to').value,text:$('note').value}))$('note').value=''};
 $('submit').onsubmit=async e=>{e.preventDefault();if(await command({action:'submit',revision:state.revision,priority:$('priority').selectedIndex,title:$('title').value,valid:!!$('truth').selectedIndex}))$('title').value=''};
 async function poll(){if(!state&&!reading)return agoraWait(readState);return readState()}
-async function readState(){if(reading)return;reading=true;try{let r=await fetch('state');if(!r.ok)throw Error();display(await r.json())}catch{online=false;text('live','Disconnected');ecoView()}finally{reading=false}}
+async function readState(){
+ if(reading)return;reading=true
+ let d
+ try{let r=await fetch('state');if(!r.ok)throw Error();d=await r.json()}
+ catch{online=false;text('live','Disconnected');try{ecoView()}catch(e){console.error(e)}return}
+ finally{reading=false}
+ // A rendering error is a defect in this page, not a lost connection.
+ try{display(d)}catch(e){console.error('Could not render the workspace state.',e)}
+}
 let teamView=false
 let replayJob=null,frameIndex=0,focusAgent=0,playTimer=null,asTable=false,ecoKey='',sample=false,online=true;
 const stages={...taskStages,Review:'Private review',Repair:'Changes requested',Verify:'Peer checks',Delivered:'Done',Escalated:'Escalated','Defect escaped':'Defect escaped',Cancelled:'Cancelled'};
@@ -1116,7 +1124,7 @@ function fitClusters(w,who,busy){
    for(let i=0;i<count;i++){
     const p=who(ids[start+i]),angle=-Math.PI/2+Math.PI*2*i/count+level*.19
     const child={key:'a'+p.id,parent:u.key,person:p,lead:p.id===u.group.lead,active:busy(p),name:meshName(p)+' · '+p.role+' · '+activity(p,w.f),
-     dx:radius*Math.cos(angle),dy:radius*Math.sin(angle),html:'<span class=disc style="--role:'+p.color+'">'+portrait(p)+'</span><span class=unitName>'+meshName(p)+'</span>'}
+     dx:radius*Math.cos(angle),dy:radius*Math.sin(angle),html:'<span class=disc style="--role:'+esc(p.color)+'">'+portrait(p)+'</span><span class=unitName>'+meshName(p)+'</span>'}
     satellites.push(child)
    }
    start+=count;u.bound=radius+58
@@ -1314,7 +1322,7 @@ function worldMarkup(roster,f,net,editable,motion){
  const people=roster.filter(a=>(memberGroup(net,a.id)?.id||0)===inside)
  for(const p of people){
   const lead=group?.lead===p.id
-  units.push({key:'a'+p.id,person:p,name:meshName(p)+' · '+p.role+' · '+activity(p,f),lead,active:busy(p),html:'<span class=disc style="--role:'+p.color+'">'+portrait(p)+'</span><span class=unitName>'+meshName(p)+'</span>'})
+  units.push({key:'a'+p.id,person:p,name:meshName(p)+' · '+p.role+' · '+activity(p,f),lead,active:busy(p),html:'<span class=disc style="--role:'+esc(p.color)+'">'+portrait(p)+'</span><span class=unitName>'+meshName(p)+'</span>'})
  }
  const n=units.length,groups=group?0:net.groups.length
  const weight=n+groups*.9
@@ -1845,7 +1853,7 @@ function drawNetwork(roster,f,jobTag,motion,net,editable){
  if(teamView){
   const tiles=meshMembers(net,roster).map(g=>{
    const members=g.members.map(id=>roster.find(a=>a.id===id)).filter(Boolean)
-   return '<div class=teamLane data-bucket="'+g.id+'"><h3>'+esc(g.name)+' · '+members.length+'</h3><div class=teamGrid>'+members.map(a=>'<button class=petCard data-person="'+a.id+'" draggable="'+editable+'" aria-pressed="'+(selected===a.id)+'" onclick="chooseAgent('+a.id+')">'+portrait(a)+'<b>'+petName(a)+'</b><small>'+agent(a.id)+(g.lead===a.id?' · Lead':'')+'</small><span><i class=colorDot style="background:'+a.color+'"></i>'+esc(a.role)+'</span><small>'+activity(a,f)+(f?' · '+jobTag:'')+'</small></button>').join('')+'</div></div>'
+   return '<div class=teamLane data-bucket="'+g.id+'"><h3>'+esc(g.name)+' · '+members.length+'</h3><div class=teamGrid>'+members.map(a=>'<button class=petCard data-person="'+a.id+'" draggable="'+editable+'" aria-pressed="'+(selected===a.id)+'" onclick="chooseAgent('+a.id+')">'+portrait(a)+'<b>'+petName(a)+'</b><small>'+agent(a.id)+(g.lead===a.id?' · Lead':'')+'</small><span><i class=colorDot style="background:'+esc(a.color)+'"></i>'+esc(a.role)+'</span><small>'+activity(a,f)+(f?' · '+jobTag:'')+'</small></button>').join('')+'</div></div>'
   })
   return (editable?'<div class="dropRail"><small>Move to</small>'+meshMembers(net,roster).map(g=>'<span data-bucket="'+g.id+'">'+esc(g.name)+'</span>').join('')+'</div>':'')+tiles.join('')
  }
@@ -1957,7 +1965,7 @@ function unitProfile(a,d,net,j,f,idx,title,ballot,roster,inReplay){
  const note=scored?(score.total?score.matches+'/'+score.total+' match the team'+(score.accepted?' · Accepted '+score.yes+'/'+score.accepted:'')+(score.rejected?' · Rejected '+score.no+'/'+score.rejected:''):'No completed votes yet'):measuredScore?measuredScore.count+' votes · '+measuredScore.decisions.length+' scored · '+measuredScore.tasks+' tasks · '+measuredScore.reviews+' reviews · '+measuredScore.sent+' sent · '+measuredScore.received+' received':approved?'The team accepted '+passed+' of '+approved+' '+(approved===1?'version':'versions')+' '+esc(petName(a))+' approved.':'No approvals yet'
  const status=workStatus(a.id)||(!inReplay&&!online?'Offline · ':!inReplay&&d.paused?'Paused · ':'')+activity(a,f)
  const brief=(a.brief?.trim()||'No assignment yet.')
- return '<div class=unitProfile><div class=unitIdentity style="--role:'+a.color+'">'+portrait(a)+'<div><h2>'+esc(petName(a))+' <small>'+agent(a.id)+'</small></h2><span>'+esc(a.role)+'</span></div><button aria-label="Close agent panel" onclick="chooseAgent(0)">×</button></div>'+
+ return '<div class=unitProfile><div class=unitIdentity style="--role:'+esc(a.color)+'">'+portrait(a)+'<div><h2>'+esc(petName(a))+' <small>'+agent(a.id)+'</small></h2><span>'+esc(a.role)+'</span></div><button aria-label="Close agent panel" onclick="chooseAgent(0)">×</button></div>'+
  '<div class=unitGroup>Group <b>'+esc(group?.name||'Independent')+(group?.lead===a.id?' · Lead':'')+'</b></div>'+
  '<div class=status>'+status+(j?' · '+title+' · v'+(f?.version??0):'')+(ballot&&ballot.yes[roster.indexOf(a)]!=null?'<br>Voted to '+(ballot.yes[roster.indexOf(a)]?'approve':'reject'):'')+'</div>'+
  assignmentRow(a.id,d,inReplay||watchOn||historical())+'<div class=unitBrief>'+esc(brief)+'</div>'+profileSkills(a,d,net,j,inReplay)+
@@ -2057,7 +2065,10 @@ const paramsDemo=new URLSearchParams(location.search),selectedProject=Number(par
 let projectList=[],watchRun=null,watchStep=0,watchLive=false,watchPlay=false,watchTimer,watchOpen=false,watchOn=false
 function projectOf(j){return projectList.find(p=>p.id===j.projectId||j.measured&&p.run===+spaceId)}
 async function loadProjects(){
- $('allJobs').hidden=!selectedProject;const all=await fetch('/projects').then(x=>x.json())
+ $('allJobs').hidden=!selectedProject
+ // Keep the previous list when the service is briefly unreachable.
+ let all
+ try{const r=await fetch('/projects');if(!r.ok)throw Error();all=await r.json()}catch{return}
  projectList=all.filter(p=>p.team===+spaceId)
  if(selectedProject)$('projectTitle').textContent='Tasks · '+(projectList.find(p=>p.id===selectedProject)?.name||'Project unavailable')
  drawBoard();await syncProject();window.refreshProjectTree?.()
@@ -2200,8 +2211,11 @@ function projectTraffic(id){
  return projectSlice().filter(e=>!id||e.actor===id||e.to===id||e.ballots?.some(b=>b.actor===id)).reverse().map(e=>'<div class=item><b>'+esc(e.question||e.type)+'</b><p>'+esc(statusLine(e))+'</p></div>').join('')
 }
 async function modelSetup(){
-   const cat=await fetch('/models').then(r=>r.json())
+   let cat
+   try{const r=await fetch('/models');if(!r.ok)throw Error();cat=await r.json()}
+   catch{return mapNotice('Could not load the model list. Check that Agora is running and try again.')}
    const team=cat.teams.find(x=>x.id===+spaceId)
+   if(!team)return mapNotice('This team is no longer available. Reload the page.')
    const rows=team.people.map(a=>{
     const targets=['A'+String(a.id).padStart(2,'0'),a.role,'*']
     const b=[spaceId,'*'].flatMap(scope=>targets.map(t=>cat.bindings.find(x=>x.team===scope&&x.target===t))).find(Boolean)
@@ -2289,7 +2303,7 @@ function checkpointChain(events,transport){
  const labels={'Test drafted':'Test drafted','Invalid plan':'Invalid plan','Unchanged draft':'Unchanged draft','Invalid tests':'Invalid tests','Feedback delivered':'Changes proposed','Task revision':'Task revised','Task completed':'Task completed',Contribution:'Contribution ready','Tests approved':'Tests approved','Test results':'Test results','Testing':'Running tests','Waiting for input':'Input requested','Input received':'Answer received','Draft retry':'Draft incomplete',Objective:'Goal confirmed',Planning:'Planning',Proposal:'Task drafted',Assigned:'Task assigned',Design:'Design ready','Acceptance scenarios':'Tests planned',Working:'Implementing',Repair:'Revising',Submitted:'Version submitted',Review:'Review complete',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection',Investigating:'Investigating',Diagnosis:'Diagnosis',Preparing:'Preparing',Connecting:'Connecting','Operator finding':'Issue reported','Review findings':'Findings'}
  const nodes=[],rounds=new Map()
  for(const e of events){
-  if(!nodes.length)nodes.push({e:{...e,type:'Objective',text:activeProject().brief,actor:0},title:'Goal received',sub:'Orchestrator',detail:[]})
+  if(!nodes.length)nodes.push({e:{...e,type:'Objective',text:activeProject()?.brief||'',actor:0},title:'Goal received',sub:'Orchestrator',detail:[]})
   const m=milestone(e)
   const pending=rounds.get(e.decision)
   if(pending&&['Discussion','Final voting'].includes(e.type)){pending.phase=e.type;pending.received=0;continue}
@@ -2356,7 +2370,7 @@ function checkpointChain(events,transport){
   const voteLabel=b=>b.nonblocking?'Unverified objection':b.kind==='suggest'?'Suggestion':b.kind==='clarify'?'Question':b.yes?'Yes':'No'
   const ballots=detail.map(v=>'<div class=item>'+esc(agent(v.actor))+' · '+(v.first?voteLabel(v.first)+' → ':'')+voteLabel(v)+(v.disposition?' · '+esc(v.disposition):'')+'<p>'+esc(v.reason)+'</p>'+(v.correction?'<p>'+esc(v.correction)+'</p>':'')+(v.first?'<details><summary>Initial reason</summary><p>'+esc(v.first.reason)+'</p></details>':'')+'</div>').join('')
   const link=e.digest?'<a href="/artifact/'+followedProject()+'/'+e.session+'/'+e.version+'">Download source</a>':''
-  modal(title,'<small>'+esc(activeProject().name)+' · Block '+button.dataset.check+' · '+esc(new Date(e.time).toLocaleString())+' · <a download=activity.json href="/chain/'+followedProject()+'">Activity JSON</a>'+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(e.question||e.text)+'</p><b>'+esc(sub)+'</b>'+comparison+(e.cards?.E4?'<details><summary>Executable checks</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(e.cards.E4)+'</pre></details>':'')+proposalView(e)+link+(result?.comments?.length?'<p>Change requests sent to '+esc(agent(result.maker))+' · '+result.comments.length+'</p>':'')+ballots)
+  modal(title,'<small>'+esc(activeProject()?.name||'Project')+' · Block '+button.dataset.check+' · '+esc(new Date(e.time).toLocaleString())+' · <a download=activity.json href="/chain/'+followedProject()+'">Activity JSON</a>'+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(e.question||e.text)+'</p><b>'+esc(sub)+'</b>'+comparison+(e.cards?.E4?'<details><summary>Executable checks</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(e.cards.E4)+'</pre></details>':'')+proposalView(e)+link+(result?.comments?.length?'<p>Change requests sent to '+esc(agent(result.maker))+' · '+result.comments.length+'</p>':'')+ballots)
  }
 }
 function showOtherWork(){
@@ -2417,8 +2431,11 @@ function watchSeek(i,playing=false){
 }
 async function watchControl(){
  if(!watchLive)return watchSeek(watchStep===watchRun.events.length-1?0:watchStep,!watchPlay)
- await fetch('/benchmark/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({control:watchRun.paused?'resume':'pause',key:watchRun.key})})
- await loadWatch()
+ try{
+  const r=await fetch('/benchmark/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({control:watchRun.paused?'resume':'pause',key:watchRun.key})})
+  if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'The demo did not respond.')
+  await loadWatch()
+ }catch(e){mapNotice(e.message)}
 }
 function watchDock(){
  const {e,msgs,votes}=watchData(),r=watchRun,total=watchLive?(r.expectedSteps||(r.inject?25:17)):r.events.length
@@ -2479,7 +2496,7 @@ function ecoView(){
  $('pg5').classList.toggle('conducting',!!(online&&(projectMode?journalData?.running&&!historical()&&projectCursor<0:watchOn?watchLive&&!watchRun.paused:!replayJob&&!sample&&(d.liveProject||active&&!d.paused)))); const frames=j?.frames||[],idx=replayJob?frameIndex:frames.length-1,f=projectMode?projectData():watchOn?watchData():frames[idx];
  const roster=(watchOn&&d.jobs.find(x=>x.measured)?.roster)||j?.roster||t.agents.map(a=>({id:a.id,pet:a.pet,role:t.roles[a.role],color:t.colors[a.role],model:a.model,family:t.names[a.g],method:methods[a.method][0],effort:effortLevels[a.effort],brief:a.brief}));
  let a=roster.find(a=>a.id===focusAgent);if(!a)focusAgent=0;
- let tag=sample?'Example':j?'#'+j.id:'—',inReplay=!!replayJob,requests=f?.requests||[];
+ let tag=sample?'Example':j?'#'+j.id:'—',inReplay=!!replayJob&&!!j,requests=f?.requests||[];
  const queued=d.jobs.filter(x=>x.status==='Queued'),mode=sample?'EXAMPLE':inReplay?'REPLAY':!online?'OFFLINE · LAST STATE':d.paused?'PAUSED':'LIVE';
  $('mapOptions').hidden=!onMap
  $('pg5').classList.toggle('replaying',inReplay)
@@ -2505,7 +2522,7 @@ function ecoView(){
   put('network',worldMarkup(roster,f,net,!inReplay&&!watchOn&&!projectMode,projectMode?!!projectTimer||!!journalData?.running:watchOn?watchPlay||watchLive&&!watchRun.paused:online&&!d.paused&&!inReplay||!!playTimer))
   area.scrollTop=area.scrollLeft=0
  }else{
- put('network',drawNetwork(roster,f,tag,online&&!d.paused&&!inReplay||!!playTimer,teamView||asTable||!f?net:j.mesh||net,!inReplay))
+ put('network',drawNetwork(roster,f,tag,online&&!d.paused&&!inReplay||!!playTimer,teamView||asTable||!f?net:j?.mesh||net,!inReplay))
  area.scrollTop=scroll
  }
  if(!inReplay&&!onMap)bindMoves(area,d.mesh,roster,moveMember,'/#groups/'+spaceId)

@@ -31,9 +31,17 @@ window.publicCatalog=async function(){
     refresh({id:m.id,op:m.loaded?'stop':'start'})
    }
    if(pending)setTimeout(()=>{if(box.isConnected)refresh()},1800)
-   else if(box.dataset.refresh&&list.some(p=>p.loaded)){box.dataset.refresh='';modelPage()}
-   else if(body&&body.op==='stop')setTimeout(()=>{if(box.isConnected)modelPage()},1200)
-  }catch(e){box.textContent=e.message}
+   else if(box.dataset.refresh&&list.some(p=>p.loaded)){box.dataset.refresh='';modelPage().catch(fail)}
+   else if(body&&body.op==='stop')setTimeout(()=>{if(box.isConnected)modelPage().catch(fail)},1200)
+  }catch(e){
+   // Keep the list. Show the message and offer another attempt.
+   let note=box.querySelector('[data-problem]')
+   if(!note){note=document.createElement('p');note.dataset.problem='1';note.setAttribute('role','alert');box.append(note)}
+   note.textContent=e.message+' '
+   const again=document.createElement('button');again.type='button';again.textContent='Try again';again.onclick=()=>refresh()
+   note.append(again)
+   for(const button of box.querySelectorAll('button[data-public]'))button.disabled=false
+  }
  }
  await refresh()
 }
@@ -93,7 +101,7 @@ window.setupSmoke=async function(id,setup){
   const intro='<h2>Team smoke test</h2><small>'+esc(state.goal)+'</small>'
   if(r&&['running','stopping'].includes(r.status)){
    box.innerHTML=intro+'<p role=status>'+(r.phase?esc(r.phase)+' · Case '+r.caseNumber+' of '+r.cases.length+' · ':'')+r.done+' / '+r.total+' steps · '+esc(r.status)+'</p><progress value="'+r.done+'" max="'+r.total+'"></progress><button type=button>Stop</button>'
-   box.querySelector('button').onclick=async e=>{e.target.disabled=true;await api(route,{op:'stop'})}
+   box.querySelector('button').onclick=async e=>{e.target.disabled=true;try{await api(route,{op:'stop'})}catch(err){error(err);e.target.disabled=false}}
    setTimeout(()=>{if(box.isConnected)paint().catch(error)},1800)
    return
   }
@@ -123,9 +131,10 @@ window.setupSmoke=async function(id,setup){
       let list=await api('/public-models',{op:'start',id:'qwen08'})
       while(box.isConnected){
        const s=list.find(p=>p.id==='qwen08')
+       if(!s)throw Error('The starter model is not in the catalog.')
        if(s.error)throw Error(s.error)
        if(s.loaded){await paint();return}
-       b.textContent=s.phase+(s.progress?' · '+Math.floor(s.progress/1e6)+' MB':'')
+       b.textContent=(s.phase||'Starting')+(s.progress?' · '+Math.floor(s.progress/1e6)+' MB':'')
        await new Promise(done=>setTimeout(done,2000))
        list=await api('/public-models')
       }
@@ -150,6 +159,10 @@ window.setupSmoke=async function(id,setup){
    try{await paint({op:'run',stamp:state.stamp,cases:read()})}catch(err){error(err);e.target.disabled=false}
   }
  }
- paint().catch(error)
+ paint().catch(err=>{
+  error(err)
+  // Setup disables Launch until the smoke panel loads. Do not leave it stuck when that fails.
+  if(launch&&!state){launch.disabled=false;launch.onclick=()=>send('launch')}
+ })
 }
 </script>

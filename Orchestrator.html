@@ -159,7 +159,7 @@
    if(body?.op==='send'){line((body.attachment?'📎 '+body.attachment.name+'\n':'')+body.text,'mine').id='oPending';feed.scrollTop=feed.scrollHeight}
    if(direction){
     const res=await fetch('/local',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'input',project:direction.project,request:direction.question,text:body.text})})
-    if(!res.ok)throw Error((await res.json()).error)
+    if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'The request failed. Check that Agora is running.')
     el('Pending')?.removeAttribute('id')
     input.value='';grow();note.textContent=''
     if(notice?.key===direction.key)notice=null
@@ -181,7 +181,7 @@
  function open(show){
   el('Launch').hidden=show;el('Launch').setAttribute('aria-expanded',String(show));el('Chat').hidden=!show
   displayNotice()
-  if(show){request();if(!busy)input.focus()}else el('Launch').focus()
+  if(show)request();else el('Launch').focus()
  }
  el('Launch').onclick=()=>open(true);el('Close').onclick=()=>open(false)
  el('Attach').onclick=()=>file.click();el('Remove').onclick=()=>{clear();note.textContent=''}
