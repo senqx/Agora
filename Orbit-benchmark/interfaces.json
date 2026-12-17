@@ -2,7 +2,7 @@
   "pilot": "Build the keyboard-only version of Orbit Merge, a sliding moon puzzle. Use the three installed functions for movement, vacancies and win/loss. Provide start, score, restart and light/dark mode. No touch code yet.",
   "appendScript": true,
   "update": "Add four-way touch controls. Listen on #sky itself for touchstart and touchend. Store touchstart touches[0] coordinates in persistent variables. At touchend compare changedTouches[0] to the starting position, choose the dominant axis, and ignore taps. Reuse the existing movement handler with ArrowLeft, ArrowRight, ArrowUp or ArrowDown exactly once for each swipe. Prevent touch scrolling on the board.",
-  "layout": "Title Orbit Merge. Original orbital night-sky puzzle. Include viewport meta. Responsive centered square #sky is a CSS grid with four equal columns and rows. Leave #sky completely empty. Use CSS for future .slot children, each is a circular numbered moon with bold centered text and high contrast. Style empty .slot[data-value=\"0\"] too. No example tiles in the markup. Required elements are #points (just a number, initial 0), button#again (restart), button#theme, and plain #notice text (initially empty and ALWAYS visible, no opacity, animation, visibility classes or display:none). Use html[data-theme=\"light\"] and html[data-theme=\"dark\"]. Start light. No network fonts, imports, images, overlays or libraries.",
+  "layout": "Moon puzzle called Orbit Merge. Label the theme toggle \"Theme\" in both modes. Remove borders or padding on #notice when empty. Original orbital night-sky puzzle. Include viewport meta. Responsive centered square #sky is a CSS grid with four equal columns and rows. Leave #sky completely empty. Use CSS for future .slot children, each is a circular numbered moon with bold centered text and high contrast. Style empty .slot[data-value=\"0\"] too. No example tiles in the markup. Required elements are #points (just a number, initial 0), button#again (restart), button#theme, and plain #notice text (initially empty and ALWAYS visible, no opacity, animation, visibility classes or display:none). Use html[data-theme=\"light\"] and html[data-theme=\"dark\"]. Start light. No network fonts, imports, images, overlays or libraries.",
   "integration": "Keep cells (16 numbers, row-major, empty 0) and score as shared state. Implement each operation once.\n- spawn calls openSlots(cells) which returns an ARRAY. Choose one random element FROM that array, and set cells at that index to 2. An empty array means no spawn.\n- restart resets cells to 16 zeros, score to 0, calls spawn twice, then renders. Bind button #again. Invoke restart exactly once at startup, after declaring everything.\n- render replaces all #sky children with 16 div.slot elements. Set each data-value to the number including zero. Set slot.textContent to its actual number for every occupied moon. Set empty slots to blank text. Empty markup with just attributes makes the game invisible. Use createElement and appendChild. Set #points to numeric score. Set #notice text to outcome(cells), always visible.\n- move(key) accepts only ArrowLeft, ArrowUp, ArrowRight or ArrowDown. Pass the unmodified key to shiftBoard(cells,key). If changed is false do nothing. Otherwise assign its returned cells, add its gain to score, spawn exactly once, render. Listen for document keydown.\n- window.loadFixture({cells,score}) must overwrite both state variables, then render with no spawn.\n- Use document.documentElement for the theme. Start light. #theme toggles data-theme between dark and light. Never assume global variables for DOM elements.\nBoth the numeric data-value attribute AND the number as visible text are mandatory. Only move if outcome(cells) is empty. All three external functions already exist. Do not implement them.",
   "qa": "Use selector body for key and fixture. A fixture passes a JSON string with cells (flat array of sixteen numbers, 0 means empty) and score to window.loadFixture, which restores that exact state without spawning. Fresh load and #again start with score 0 and two moons. Use kind text with selector #points to read numeric score. Attribute checks are for data-theme and data-value only. #sky .slot data-value includes 0. #theme toggles html data-theme from light to dark. A swipe targets #sky. For a deterministic merge use a fixture containing a single equal pair and then one real action, asserting #points as the sum of that pair. Row-major board. Consecutive positions 0 and 1 are in the SAME ROW for a horizontal action. Positions 0 and 4 are in the SAME COLUMN for vertical. Two 2s merge for a gain of 4, even with empty space between. Use exactly one action after each fixture. A key action takes the full name like ArrowLeft, swipe uses left. Do not combine unrelated actions. Check a keyboard merge and fresh score for the pilot. During the update exercise a horizontal and a vertical swipe. For exploration check theme or restart.",
   "tasks": [
@@ -167,7 +167,7 @@
       ],
       "result": "message",
       "returns": "string: \"You win\", \"Game over\" or empty string",
-      "work": "Flat row-major 4 by 4 board. If ANY cell anywhere contains 2048, return \"You win\" first. Otherwise if ANY zero exists, return empty string. On a full board, return empty string whenever any horizontal or vertical neighbors match. Check horizontal neighbors inside each row only (column 3 has no right neighbor) and vertical neighbors inside each column only (row 3 has no lower neighbor). Otherwise return \"Game over\".",
+      "work": "Flat row-major 4 by 4 board. If ANY cell anywhere contains 2048, return \"You win\" first. Otherwise if ANY zero exists, return empty string. On a full board, return empty string whenever any horizontal or vertical neighbors match. Check horizontal neighbors inside each row only (column 3 has no right neighbor) and check vertical pairs in ALL four columns, including the first (indices 0 and 4, 4 and 8, 8 and 12), across adjacent rows. Otherwise return \"Game over\".",
       "examples": [
         [
           [
@@ -208,6 +208,12 @@
         [
           [
             [2,4,2,4,4,2,4,2,2,4,2,4,4,2,4,4]
+          ],
+          ""
+        ],
+        [
+          [
+            [128,4,2,4,128,2,4,2,2,4,2,4,4,2,4,2]
           ],
           ""
         ]
@@ -400,6 +406,31 @@
             "visible",
             "#notice",
             true
+          ]
+        ]
+      },
+      {
+        "name": "A full board with a legal vertical move must stay playable",
+        "steps": [
+          [
+            "fixture",
+            "body",
+            "{\"cells\":[2,4,2,4,32,2,4,2,32,4,2,4,4,2,4,2],\"score\":0}"
+          ],
+          [
+            "text",
+            "#notice",
+            ""
+          ],
+          [
+            "key",
+            "body",
+            "ArrowUp"
+          ],
+          [
+            "text",
+            "#points",
+            "64"
           ]
         ]
       }

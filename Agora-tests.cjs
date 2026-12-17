@@ -295,6 +295,21 @@ test('Agent browser cases can address document or window key handlers without cr
  assert.deepEqual(result.map(r=>r.passed),[true,true,false])
  assert.match(result[2].error,/Missing/)
 })
+test('Orbit boundary suite covers every on-board edge exactly once',()=>{
+ const {edges}=require('./Orbit-benchmark/verify.cjs')
+ const pairs=new Set()
+ for(const {steps} of edges()){
+  const {cells}=JSON.parse(steps[0][2])
+  const matches=[]
+  for(let i=0;i<16;i++)for(const j of [i+1,i+4]){
+   if(j>=16||j===i+1&&j%4===0)continue
+   if(cells[i]===cells[j])matches.push(i+'-'+j)
+  }
+  assert.equal(matches.length,1)
+  pairs.add(matches[0])
+ }
+ assert.equal(pairs.size,24)
+})
 test('Composed modules call approved prerequisites inside the isolated browser',async()=>{
  const plan=require('./Agora-Plan.cjs'),checks=require('./Agora-Checks.cjs'),changes=require('./Agora-Changes.cjs')
  const parent={fn:'double',signature:'double(x)',file:'double.js',source:'function double(x){return 2*x}'}

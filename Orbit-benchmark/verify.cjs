@@ -34,13 +34,30 @@ function cases(){
  add('Winning number is printed',...win,['text','#sky .slot:nth-child(1)','2048'],['visible','#notice',true])
  return tests
 }
+// One legal move on a full board. A distinct pair replaces two cells of a
+// checkerboard so there is no unrelated move that can hide a boundary bug.
+function edges(){
+ const tests=[]
+ for(let i=0;i<16;i++){
+  for(const [gap,dir] of [[1,'Left'],[4,'Up']]){
+   if(gap===1?i%4===3:i>=12)continue
+   const cells=Array.from({length:16},(_,j)=>(Math.floor(j/4)+j)%2?4:2)
+   cells[i]=cells[i+gap]=16
+   tests.push({name:'Only legal pair at '+i+' and '+(i+gap),steps:[
+    ['fixture','body',JSON.stringify({cells,score:0})],['text','#notice',''],
+    ['key','body','Arrow'+dir],['text','#points','32']
+   ]})
+  }
+ }
+ return tests
+}
 async function verify(id,ver){
  const r=JSON.parse(readFileSync(storage.journal(id),'utf8'))
  const e=r.events.findLast(x=>x.type==='Submitted'&&(!ver||x.version===ver))
  if(!e)throw Error('No submitted build yet.')
  const html=readFileSync(storage.artifact(id,e.session,e.version),'utf8')
  if(checks.hash(html)!==e.digest)throw Error('Candidate digest mismatch')
- const results=[],suite=cases()
+ const results=[],suite=[...cases(),...edges()]
  for(let i=0;i<suite.length;i+=8)results.push(...await checks.run(JSON.stringify(suite.slice(i,i+8)),html))
  const passed=results.filter(row=>row.passed).length
  return {project:id,session:e.session,version:e.version,sha256:e.digest,accepted:r.events.some(x=>x.type==='Approved'&&x.digest===e.digest),passed,total:results.length,results}
@@ -49,4 +66,4 @@ if(require.main===module)verify(Number(process.argv[2]),Number(process.argv[3]))
  console.log(JSON.stringify(report,null,2))
  if(report.passed!==report.total)process.exitCode=1
 }).catch(error=>{console.error(error.message);process.exitCode=2})
-module.exports={cases,verify}
+module.exports={cases,edges,verify}
