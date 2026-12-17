@@ -103,7 +103,11 @@ function interfaces(raw,actors){
   }
  }
  if((gates.pilot?.length||0)+(gates.update?.length||0)>8)throw Error('Use at most eight public browser checks across both stages.')
- return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks,gates,appendScript:raw.appendScript===true,swipesAsArrows:raw.swipesAsArrows===true}
+ const fixture=raw.fixture
+ if(fixture!==undefined&&(!fixture||typeof fixture!=='object'||Array.isArray(fixture)||JSON.stringify(fixture).length>400||
+  Object.values(fixture).some(n=>n!=='number'&&(!Number.isSafeInteger(n)||n<1||n>100))))throw Error('Invalid fixture shape.')
+ if(fixture)require('./Agora-Checks.cjs').validateFixtures(Object.values(gates).flat(),fixture)
+ return {pilot:raw.pilot,update:raw.update,layout:raw.layout,integration:raw.integration,qa:raw.qa,tasks,gates,fixture,appendScript:raw.appendScript===true,swipesAsArrows:raw.swipesAsArrows===true}
 }
 module.exports.interfaces=interfaces
 async function schedule(manager,goal,prompt,ask){

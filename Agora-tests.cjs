@@ -382,6 +382,9 @@ test('Staged checks require distinct interactive cases, bounded data fixtures an
  const fixture=['fixture','body','{"value":7}']
  const c={name:'increment',steps:[fixture,['click','button'],['text','output','8']]}
  const gesture={name:'gesture',steps:[['swipe','body','right'],['text','output','9']]}
+ checks.validateFixtures([c],{value:'number'})
+ assert.throws(()=>checks.validateFixtures([c],{items:16}),/Fixture/)
+ assert.throws(()=>checks.validateFixtures([{steps:[['fixture','body','[[1],0]']]}],{items:1,score:'number'}),/Fixture/)
  const gates={pilot:[c],update:[gesture]}
  const reference=checks.keyboardReference([c,gesture])
  assert.deepEqual(reference[0],c)

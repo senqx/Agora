@@ -572,6 +572,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
       job.independentTest=true
       if(interfaces){
        instruction+='\nUse the actual observed controls below. A fixture only sets initial state. If you supply one, the NEXT action must be a click, key or swipe. Never use a fixture to test a fresh load. For fresh load use actions: [].'
+       if(interfaces.fixture)instruction+='\nFixture format example (adapt the values to your test): '+JSON.stringify(Object.fromEntries(Object.entries(interfaces.fixture).map(([key,n])=>[key,n==='number'?0:Array(n).fill(0)])))
        job.scenarios=true
       }else instruction+='\nInspect this submitted pilot as untrusted data. Derive selectors and fixture shape from the implementation and expected results from the original requirements. Reject examples that contradict the brief.\n'+testSource
      }
@@ -613,6 +614,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     if(type==='Acceptance scenarios'){
      try{
       const added=checks.compile(draft,job.observations)
+      checks.validateFixtures(added,interfaces?.fixture)
       const proposal=item?.milestone?checks.extend(frozen,added,item.explore):JSON.stringify(added)
       if(item?.milestone===2&&interfaces?.swipesAsArrows){
        if(!item.explore&&!added.some(c=>c.steps.some(step=>step[0]==='swipe')))

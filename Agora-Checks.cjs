@@ -274,6 +274,18 @@ function failedCases(results,independent=[]){
 // Compare against the last retained build, never against a discarded rewrite.
 // Test names are labels. Positions identify distinct cases, even with duplicate labels.
 // An input-only update must agree with the already approved interaction.
+function validateFixtures(cases,model){
+ if(!model)return
+ for(const {steps} of cases)for(const [op,,value] of steps){
+  if(op!=='fixture')continue
+  const state=JSON.parse(value)
+  for(const [key,n] of Object.entries(model)){
+   if(!Object.hasOwn(state,key)||(n==='number'?!Number.isFinite(state[key]):
+    !Array.isArray(state[key])||state[key].length!==n||!state[key].every(Number.isFinite)))
+    throw Error('Fixture must be a JSON object matching '+JSON.stringify(model)+'. A numeric length specifies an array of that many numbers.')
+  }
+ }
+}
 function keyboardReference(cases){
  return cases.map(c=>({...c,steps:c.steps.map(step=>{
   const [action,,direction]=step
@@ -292,4 +304,4 @@ function compare(previous,current){
  })
  return {fixed,regressed,improved:fixed.length>0&&regressed.length===0}
 }
-module.exports={keyboardReference,publicCases,stageTests,extend,failedCases,outcomes,compare,parse,compile,format,run,instruction,hash,browser}
+module.exports={validateFixtures,keyboardReference,publicCases,stageTests,extend,failedCases,outcomes,compare,parse,compile,format,run,instruction,hash,browser}
