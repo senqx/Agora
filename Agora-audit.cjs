@@ -9,6 +9,25 @@ assert.equal(r.project,id)
 assert.equal(roster.size,r.actors.length)
 assert(!roster.has(0)&&roster.size%2===1,'Voting roster must be odd and exclude A00')
 const rounds=new Map(),files=[],sessions=[],issues=[]
+const proofs=new Map(),approvedTests=new Map()
+const verifiedSessions=new Set(r.sessions.filter(s=>s.testVerification==='executable-v1').map(s=>s.id))
+function verifyCandidate(entry){
+ const p=entry.proof,checks=require('./Agora-Checks.cjs')
+ assert.equal(checks.hash(entry.source),p.suiteHash,'Test content changed')
+ const submitted=r.events.find(e=>e.session===entry.session&&e.type==='Submitted'&&e.id<entry.id&&e.version===entry.version)
+ assert.equal(submitted?.digest,p.digest,'Verification belongs to another build')
+ const cases=checks.parse(entry.source)
+ assert.equal(cases.length,p.cases.length)
+ if(p.eligible){
+  assert(p.repetitions>=3&&!p.issues.length,'Missing test executions')
+  for(const [i,t] of p.cases.entries()){
+   assert.equal(t.name,cases[i].name)
+   if(t.productFailure)assert(t.passes===0&&t.failures.length===p.repetitions&&['reference','contract'].includes(t.basis))
+   else assert(t.passes===p.repetitions&&t.control?.detected,'Missing negative control')
+  }
+  proofs.set(entry.id,entry)
+ }
+}
 function verifyMessage(e,q,discussion=false){
  assert(!e.truncated&&!e.defaulted&&e.raw&&q.cards[e.evidence],'Invalid private response')
  const parsed=q.protocol===voting.protocol?voting.classify(e.raw,q.cards,q.tests,discussion,q.submission):voting.parse(e.raw,Object.keys(q.cards),discussion)
@@ -18,7 +37,33 @@ function verifyMessage(e,q,discussion=false){
 for(const [i,e] of r.events.entries()){
  assert.equal(e.id,i+1,'Event sequence gap')
  assert(Number.isFinite(Date.parse(e.time)),'Timestamp missing')
+ if(e.type==='Test verification')verifyCandidate(e)
+ if(e.type==='Tests approved'&&verifiedSessions.has(e.session)){
+  // A resumed integration may reuse the previously approved regression suite.
+  const inherited=r.events.some(v=>v.id<e.id&&v.suiteHash===e.suiteHash&&(
+   (v.session===e.session&&v.type==='Baseline checks')||
+   (v.session!==e.session&&v.type==='Tests approved'&&r.sessions.find(s=>s.id===e.session)?.integrationFrom)))
+  assert(e.authority||inherited,'Missing test approval record')
+  approvedTests.set(e.session,e.suiteHash)
+ }
+ if(['Testing','Test results'].includes(e.type)&&verifiedSessions.has(e.session)){
+  assert(e.suiteHash&&e.suiteHash===approvedTests.get(e.session),'Execution differs from approved suite')
+ }
+ if(e.type==='Tests approved'&&e.authority){
+  const q=rounds.get(e.authority.question),proof=proofs.get(e.authority.verification)
+  assert(q?.accepted&&proof&&q.session===e.session&&q.check.verification===proof.id,'Missing approval for verified suite')
+  assert.equal(proof.proof.digest,e.authority.digest)
+  assert.equal(proof.proof.suiteHash,e.suiteHash)
+ }
  if(e.type==='Voting'){
+  if(e.check?.kind==='suite'){
+   const verified=proofs.get(e.check.verification)
+   assert(verified&&verified.session===e.session&&verified.ticket===e.ticket,'Verification must precede the vote')
+   assert.equal(verified.proof.digest,e.check.digest)
+   assert.equal(verified.proof.suiteHash,e.check.suiteHash)
+   assert.deepEqual(e.tests.map(t=>t.verification),verified.proof.cases,'Review evidence differs from verification')
+   assert.deepEqual(e.tests.map(({name,steps})=>({name,steps})),JSON.parse(verified.source).map(({name,steps})=>({name,steps})))
+  }
   // Scope questions may be followed by a sentence clarifying boundaries.
   assert(typeof e.question==='string'&&/\S\?(?:\s|$)/.test(e.question),'Decision missing a question')
   assert.equal(e.expected,roster.size)
@@ -75,6 +120,7 @@ for(const [i,e] of r.events.entries()){
     assert.deepEqual(e.comments,e.ballots.filter(b=>!b.yes).map(b=>({from:b.actor,to:e.maker,text:q.protocol?voting.message(b):b.reason})),'Missing or misrouted rejection comment')
     q.comments=e.comments.length
    }
+   q.accepted=e.yes
    q.end=e.time
   }
  }

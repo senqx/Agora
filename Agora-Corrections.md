@@ -6,6 +6,22 @@ Reproduce a defect against the retained source, isolate the change, then run the
 
 A majority and all mandatory checks must agree before a project becomes ready for inspection. The coordinator cannot override a failing check. A proposal vote authorizes work. A handoff vote judges that work. A vote to attempt another correction does not approve the current product.
 
+## When a proposed test becomes binding
+
+A ballot decides whether to adopt a test. It cannot replace running it. A proposed test that exposes a real defect can qualify even when the current build fails.
+
+1. QA supplies an executable case with setup, actions and a final assertion. Agora checks for invalid actions, contradictory expectations, required starting state and duplicates. Earlier approved cases stay in the suite.
+2. Before the first ballot, Agora executes the proposed suite on the submitted build in three fresh browser runs. A case that sometimes passes and sometimes fails goes back to QA with the actual diagnostic. Repeated failures need a matching operator case or an independently approved reference that passes the same expectation. Without that evidence the failure remains unresolved. QA must investigate the setup and the requirement. Copying the product's output into the expected value is inappropriate.
+3. Each consistently passing interaction is run again with its last user action omitted. If the assertion still passes, the test has not demonstrated that action's effect. For example, checking reset on a counter already at zero is too weak. Start above zero. Fresh-state checks use a deliberately incorrect expected value in a disposable copy. Explicit invariants invert the final unchanged comparison. Failure before reaching the control's final assertion is inconclusive.
+4. Reviewers receive the actions, outcomes and control evidence. Two private votes surround one anonymous exchange. The adopted test suite and submitted build have separate SHA-256 digests, bound to the verification record and decision. A change to the tests needs a fresh verification and vote. Product revisions retain the approved suite and run all its cases again.
+5. A mandatory failure still blocks promotion. The journal distinguishes the test's eligibility from the product result. A rejected draft or inconclusive test stays in the audit trail. It has no authority to demand a product edit. Existing approved suites on repairs are retained, without retroactively claiming that an older run performed these checks.
+
+The shared rule is `eligible = well_formed AND consistent AND repeatable AND (sensitive OR reference_backed_failure)`. Adoption requires eligibility and a team decision about that same candidate. For a suite, every case must qualify. The current execution adapter operates on browser applications. Other runners can apply the same rule with their own isolated inputs, fault controls and trusted references.
+
+Three identical outcomes do not prove stability. If a flaky case independently passes each time with probability p, three trials expose a mixture with probability 1 − p³ − (1 − p)³. For p = 0.25 that is only 56.25%. Input constraints, independent references, negative controls and full regression checks remain important. A passing control demonstrates sensitivity to that one perturbation. It cannot prove that an expectation matches the user's intent.
+
+The exploratory slot must add a distinct action sequence or assertion. Changing only fixture data can be useful for regression tests, but it does not add a new path here. When the contract requires an action to have no effect, an exploratory author can propose `{"kind":"unchanged","selector":"output","expected":"text"}` as the assertion. Agora remembers the text immediately before the last action and checks it afterward. Use `"count"` to preserve the number of matching elements. These checks only protect the selected observable. Other state still needs separate coverage.
+
 ## What happens in one session
 
 1. For an explicit repair with an approved suite, Agora verifies the stored hashes, reruns that suite and gives the observed failures to QA. The planner proposes a focused repair. The team votes on it. The workflow does not require a new set of helper functions for an existing defect. A new build without approved tests follows normal planning and pilot inspection.

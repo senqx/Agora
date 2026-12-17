@@ -254,7 +254,8 @@ async function contract(mode,project){
   if(type==='Decision'&&resume&&!answered){answered=true;resume('Blue')}
   return e}
  let error
- const runChecks=async(s,h,signal,inspect)=>{
+ const runChecks=async(s,h,signal,inspect,options)=>{
+  if(options?.preflight)return JSON.parse(s).map(t=>({name:t.name,passed:!options.negativeControl,error:options.negativeControl?'Step '+t.steps.length+' · assertion rejected control':undefined}))
   if(mode==='alternatives')return JSON.parse(s).map(t=>({name:t.name,passed:!!inspect||h.includes('good')}))
   if(mode==='stageOwner'&&inspect&&h.includes('n+1'))return JSON.parse(s).map(t=>({name:t.name,passed:false,error:'Error at document line 5'}))
   if(staged&&inspect&&h.includes('bad'))return JSON.parse(s).map((t,i)=>({name:t.name,passed:i!==1,error:'Fault at document line 1'}))
@@ -535,6 +536,14 @@ test('Staged checks require distinct interactive cases, bounded data fixtures an
  assert.deepEqual(prop('data-value'),['attr','output','data-value','8'])
  const suite=checks.extend(null,[c,gesture])
  assert.throws(()=>checks.extend(suite,[c],true),/already covered/)
+ const similar={name:'Another start',steps:[['fixture','body','{"value":3}'],...c.steps.slice(1)]}
+ assert.throws(()=>checks.extend(suite,[similar],true),/Only the starting data/)
+ const unchanged=actions=>checks.compile(JSON.stringify({cases:[{name:'Protected',actions,assertion:{kind:'unchanged',selector:'output',expected:'text'}}]}))
+ const setup={kind:'fixture',selector:'body',value:'{"value":7}'}
+ assert.throws(()=>unchanged([setup]),/needs an action/)
+ const [invariant]=unchanged([setup,{kind:'key',selector:'body',value:'Escape'}])
+ assert.deepEqual(invariant.steps,[fixture,['remember','output','text'],['key','body','Escape'],['unchanged','output','text']])
+ assert.equal(JSON.parse(checks.extend(suite,[invariant],true)).length,3)
  assert.throws(()=>checks.extend(null,[{name:'no action',steps:[fixture,['text','output','8']]},gesture]),/Fixture is setup/)
  assert.throws(()=>checks.extend(null,[{name:'load',steps:[['count','button',1]]}],true),/interaction/)
  for(const steps of [[fixture],[['fixture','body','false'],['count','body',1]],[['swipe','button','back']]])assert.throws(()=>checks.parse(JSON.stringify([{name:'bad',steps}])))

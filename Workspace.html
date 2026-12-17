@@ -522,7 +522,13 @@ header .globalNav a:focus-visible{outline:2px solid var(--focus);outline-offset:
 @media(max-width:740px){header .brandBar .brand{font-size:0}header .brandBar .agora-mark{margin:0}header .brandBar .globalNav .homeLink span{display:none}header .brandBar .globalNav .homeLink{padding:8px;justify-content:center;min-width:36px}header .brandBar .globalNav svg{display:block}}
 #pg6 #taskBoard{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px;align-items:stretch}
 #pg6 .openCard{display:flex;flex-direction:column;gap:10px;margin:0;min-width:0;overflow-wrap:anywhere}
-#pg6 .openCard .cardInfo{width:100%;display:flex;align-items:center;justify-content:space-between;color:var(--mut)}
+#pg6 .openCard .cardInfo{width:100%;display:flex;align-items:center;gap:7px;color:var(--mut)}
+#pg6 .cardInfo .statusChip{margin-left:auto}
+.priorityLabel{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;line-height:1.5;white-space:nowrap;color:var(--mut)}
+.priorityLabel:before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.priorityLabel.p0{color:#ae2638}.priorityLabel.p1{color:#955107}.priorityLabel.p2:before{background:#5882b4}
+.priorityLabel.p3:before{box-sizing:border-box;background:none;border:1px solid}
+.dark .priorityLabel.p0{color:#ff97a2}.dark .priorityLabel.p1{color:#ffc17f}.dark .priorityLabel.p2:before{background:#91bdec}
 #pg6 .openCard strong{font-size:16px;line-height:1.35;margin:0}
 #pg6 .statusChip{padding:3px 9px;border-radius:9px;background:var(--wash);color:var(--ink)}
 .cardPeople{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;color:var(--mut);margin-top:auto}
@@ -830,6 +836,13 @@ mode(localStorage.getItem('agora-theme')?localStorage.getItem('agora-theme')==='
 const taskDialog=$('taskDialog')
 const taskStages={Queued:'Ready',Working:'In progress',Review:'Work submitted',Verify:'Peer checks',Repair:'Changes requested',Decision:'Three rejections',Retained:'Withdrawal declined',QueuedFix:'Revision queued',Withdrawn:'Withdrawn',Delivered:'Done','Defect escaped':'Done · defect escaped',Escalated:'Escalated',Cancelled:'Cancelled'}
 const priorityNames=['Critical','High','Normal','Low']
+function taskPriority(t){
+ return Number.isInteger(t.priority)&&priorityNames[t.priority]?t.priority:2
+}
+function priorityLabel(t){
+ const level=taskPriority(t)
+ return '<span class="priorityLabel p'+level+'" title="'+(level===t.priority?'Task priority':'Default priority')+'">P'+level+' '+priorityNames[level]+'</span>'
+}
 let viewedTask=0,boardKey=''
 function taskPerson(j,id,avatar=false){
  const p=(j.people||j.roster||state.model.t.agents).find(p=>p.id===id)
@@ -845,7 +858,7 @@ function openTasks(){
  const open=t=>!t.done&&!/^(?:approved|closed|completed|done|cancelled|canceled|withdrawn|rejected|proposed|draft|creating|pending approval|creation vote)$/i.test(t.status)
  const normal=state.jobs.filter(t=>open(t)&&(!selectedProject||projectOf(t)?.id===selectedProject))
  const live=(journalData?.tickets||[]).filter(t=>open(t)&&t.session===current&&journalData.events.some(e=>e.type==='Assigned'&&e.ticket===t.id&&e.session===t.session))
- return normal.concat(live.map(t=>({...t,liveTicket:true})))
+ return normal.concat(live.map(t=>({...t,liveTicket:true}))).sort((a,b)=>taskPriority(a)-taskPriority(b)||a.id-b.id)
 }
 function taskStatus(t){
  if(t.liveTicket&&t.status==='Queued'&&t.dependsOn?.some(id=>!journalData.tickets.find(j=>j.id===id)?.done))return 'Waiting'
@@ -854,14 +867,14 @@ function taskStatus(t){
 function directoryCard(t){
  const assignee=t.liveTicket?t.owner:t.assignee||t.frames?.at(-1)?.owner||t.author
  const creator=!t.liveTicket&&!t.creator?'You':ticketName(t.creator)
- return '<button type=button class="taskCard openCard" '+(t.liveTicket?'data-live':'data-job')+'="'+Number(t.id)+'"><span class=cardInfo>#'+(t.liveTicket?'L':'')+Number(t.id)+'<span class=statusChip>'+esc(taskStatus(t))+'</span></span><strong>'+esc(t.title)+'</strong><span class=cardPeople><span>Assigned to</span><b>'+esc(ticketName(assignee))+'</b><span>Created by</span><b>'+esc(creator)+'</b></span></button>'
+ return '<button type=button class="taskCard openCard" '+(t.liveTicket?'data-live':'data-job')+'="'+Number(t.id)+'"><span class=cardInfo>#'+(t.liveTicket?'L':'')+Number(t.id)+priorityLabel(t)+'<span class=statusChip>'+esc(taskStatus(t))+'</span></span><strong>'+esc(t.title)+'</strong><span class=cardPeople><span>Assigned to</span><b>'+esc(ticketName(assignee))+'</b><span>Created by</span><b>'+esc(creator)+'</b></span></button>'
 }
 function openLiveTicket(id){
  const t=openTasks().find(t=>t.liveTicket&&t.id===id)
  if(!t)return
  const needs=t.dependsOn?.map(n=>journalData.tickets.find(x=>x.id===n)).filter(x=>x&&!x.done)||[]
  const people='Assigned to '+ticketName(t.owner)+' · Created by '+ticketName(t.creator)
- modal('#L'+id+' · '+t.title,'<p>'+esc(people)+'</p><p class=taskDescription>'+esc(t.description||t.title)+'</p>'+(needs.length?'<h3>Waiting for</h3>'+needs.map(x=>'<p>#L'+x.id+' · '+esc(x.title)+' · '+esc(ticketName(x.owner))+'</p>').join(''):'')+(t.pilot?'<p>Browser build v'+Number(t.pilot.version)+'</p>':'')+(t.range?'<p>index.html · lines '+t.range.start+'–'+t.range.end+'</p>':''))
+ modal('#L'+id+' · '+t.title,priorityLabel(t)+'<p>'+esc(people)+'</p><p class=taskDescription>'+esc(t.description||t.title)+'</p>'+(needs.length?'<h3>Waiting for</h3>'+needs.map(x=>'<p>#L'+x.id+' · '+esc(x.title)+' · '+esc(ticketName(x.owner))+'</p>').join(''):'')+(t.pilot?'<p>Browser build v'+Number(t.pilot.version)+'</p>':'')+(t.range?'<p>index.html · lines '+t.range.start+'–'+t.range.end+'</p>':''))
 }
 function drawBoard(){
  if(!state||$('pg6').hidden)return
@@ -963,7 +976,7 @@ function updateTicket(){
  const timeline=(j.frames||[]).map(f=>'<p>'+new Date(f.time).toLocaleTimeString()+' · '+esc(taskStages[f.status]||f.status)+(f.version?' · v'+f.version:'')+(f.owner?' · '+taskPerson(j,f.owner):'')+'</p>').join('')
  const reviews=(j.decisions||[]).map(x=>voteDetails(j,esc(x.title),j.ids,x.votes,x.passed)).join('')+j.reviews.map(r=>r.rounds?'<div class=taskMeta>v'+r.version+' · '+(r.passed?'Accepted':'Changes requested')+'</div>'+r.rounds.map((round,i)=>voteDetails(j,'Round '+(i+1),j.ids,round.yes,round.passed,round.failedCheck?'<p>Verification failed.</p>':'')).join(''):voteDetails(j,'v'+r.version+' review',j.ids||j.roster.map(p=>p.id),r.yes,r.passed,'<p>'+(r.failedCheck?'Verification failed.':r.failedCheck===false?'Verification passed.':'No check requested.')+'</p>')).join('')
  const actions=j.status==='Decision'?'<div class=taskNotice>Three versions were rejected. If withdrawal fails, the task continues within its retry limit.<div class=taskActions><button class=primary id=withdraw>Vote to withdraw</button><button id=continueWork>'+(j.version>=state.limit+1?'Escalate':'Continue work')+'</button></div></div>':''
- body.innerHTML='<div class=taskMeta>'+esc(j.kind||'Task')+' · P'+j.priority+' '+priorityNames[j.priority]+' · '+esc(status)+'<br>Created by '+taskPerson(j,j.creator)+' · Assigned to '+(assigned?taskPerson(j,assigned):'Unassigned')+'</div>'+(j.description?'<p class=taskText>'+esc(j.description)+'</p>':'')+actions+
+ body.innerHTML='<div class=taskMeta>'+esc(j.kind||'Task')+' · '+priorityLabel(j)+' · '+esc(status)+'<br>Created by '+taskPerson(j,j.creator)+' · Assigned to '+(assigned?taskPerson(j,assigned):'Unassigned')+'</div>'+(j.description?'<p class=taskText>'+esc(j.description)+'</p>':'')+actions+
  policyDetails(j,'Creation vote',j.vote)+(reviews?'<h3>Work reviews</h3>'+reviews:'')+(j.withdrawals||[]).map(v=>policyDetails(j,'Withdrawal vote',v)).join('')+
  '<details><summary>Activity</summary>'+timeline+'</details>'+(j.measured?'<a href="/benchmark'+(j.done?'#run-'+spaceId:'')+'">Benchmark monitor</a>':j.vote?'<details><summary>Simulation rules</summary><p>Idea and withdrawal decisions require two winning majority rounds. The creator sits out the idea vote. The assignee sits out reviews and withdrawal. When needed, one more agent sits out to keep the panel odd.</p><p>Each review round requires a majority and no failed check. '+(j.repeat?'This task needs two winning rounds to meet the reliability floor. ':'')+' Idea merit is sampled at 75%. Withdrawal is modeled as appropriate when the third version is defective. The simulation uses the team’s accuracy and correlation settings.</p><p>Assuming independent rounds, modeled reliability is '+(j.floor*100).toFixed(2)+'% through the first three attempts or the configured limit, whichever comes first.</p></details>':'')
  body.querySelectorAll('details').forEach((el,i)=>el.open=!!opened[i])
@@ -2250,7 +2263,7 @@ function liveReport(){
 }
 function latestProjectDock(){checkpointChain(journalData.events,'')}
 function milestone(e){
- const titles={'Read-back result':e.status==='unconfirmed'?'Check understanding':null,'Action plan':'Action plan','Consultation':'Team feedback','Plan ready':'Plan ready','Skill proposal':'Project skill','Plan rationale':'Plan revised','Pilot failed':'Pilot failed',Voting:'Proposed',Decision:e.yes?'Accepted':'Rejected',Assigned:'Assigned','Task completed':'Task completed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Implementation submitted',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection','Waiting for input':'Input requested','Input received':'Input received','Operator finding':'Issue reported'}
+ const titles={'Test verification':e.proof?.eligible?'Tests verified':'Tests returned to QA','Read-back result':e.status==='unconfirmed'?'Check understanding':null,'Action plan':'Action plan','Consultation':'Team feedback','Plan ready':'Plan ready','Skill proposal':'Project skill','Plan rationale':'Plan revised','Pilot failed':'Pilot failed',Voting:'Proposed',Decision:e.yes?'Accepted':'Rejected',Assigned:'Assigned','Task completed':'Task completed','Tests approved':'Tests approved','Test results':'Test results',Submitted:'Implementation submitted',Approved:'Approved',Blocked:'Blocked',Stopped:'Stopped',Interrupted:'Interrupted','Ready for inspection':'Ready for inspection','Waiting for input':'Input requested','Input received':'Input received','Operator finding':'Issue reported'}
  const type=titles[e.type]
  if(!type)return null
  const text=e.type==='Submitted'?'Version '+e.version+' submitted for review':e.type==='Test results'&&Array.isArray(e.results)?(e.passedCount??e.results.filter(x=>x.passed).length)+' of '+e.results.length+' checks passed':e.type==='Tests approved'?e.text.split(' · ')[0]:e.question||e.text||type

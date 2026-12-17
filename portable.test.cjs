@@ -120,6 +120,21 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
  assert(report.inputMatches)
  assert.equal(report.audit.completed,5)
  assert.equal(report.audit.sessions[0].discussion.decisions,5)
+ const proof=journal.events.find(e=>e.type==='Test verification')
+ const vote=journal.events.find(e=>e.type==='Voting'&&e.check?.kind==='suite')
+ const authority=journal.events.find(e=>e.type==='Tests approved')
+ assert.ok(proof.proof.eligible&&proof.proof.cases[0].control.detected)
+ assert.ok(proof.id<vote.id&&vote.id<authority.id)
+ assert.equal(vote.check.verification,proof.id)
+ assert.equal(authority.authority.question,vote.id)
+ assert.equal(authority.suiteHash,proof.proof.suiteHash)
+ // Exercise the auditor against a separate copy, leaving the running service intact.
+ const copy=path.join(root,'projects','1')
+ fs.cpSync(path.join(dir,'projects','1'),copy,{recursive:true})
+ const broken=JSON.parse(fs.readFileSync(path.join(copy,'journal.json'),'utf8'))
+ delete broken.events[authority.id-1].authority
+ fs.writeFileSync(path.join(copy,'journal.json'),JSON.stringify(broken))
+ await assert.rejects(node(root,'Agora-audit.cjs','1'),/Missing test approval record/)
  assert.equal(journal.events.filter(e=>e.type==='Assessment').length,105)
  assert.equal(journal.events.filter(e=>e.type==='Initial ballot').length,105)
  for(const d of report.audit.sessions[0].decisions){

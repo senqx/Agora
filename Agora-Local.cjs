@@ -524,6 +524,8 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
   await planning.handshake({item,actor,type,call:privateReview,event,signal,fixtureBefore:session.interfaces?.fixtureBefore,fixedStages:!!session.interfaces?.gates?.pilot?.length})
  }
  let repairBase,merged,testSource,frozen,approvedPilot
+ const verifiedSuites=new Map()
+ session.testVerification='executable-v1'
  async function reviewed(...items){
   const jobs=items.map(([agent,type,instruction,question,context='',limit=360,item,observations])=>({observations,agent,type,instruction,question,context,limit,item,attempt:0,draft:'',seen:new Set()}))
   // Carry advice across an explicit restart only for the same rejected task and goal.
@@ -667,18 +669,23 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
       const added=checks.compile(draft,job.observations)
       checks.validateFixtures(added,interfaces?.fixture,interfaces?.fixtureBefore)
       const proposal=item?.milestone?checks.extend(frozen,added,item.explore):JSON.stringify(added)
-      if(item?.milestone===2&&interfaces?.swipesAsArrows){
-       if(!item.explore&&!added.some(c=>c.steps.some(step=>step[0]==='swipe')))
-        throw Error('Use a swipe in an update case.')
-       const reference=checks.keyboardReference(added)
-       const verified=await verifyBuild(JSON.stringify(reference),approvedPilot,signal)
-       const failures=verified.filter(c=>!c.passed)
-       if(failures.length)throw Error('Proposed expectations contradict the approved keyboard pilot. Check fixture positions and the stated requirements. '+failures.map(x=>x.name+' '+x.error).join(' · ').slice(0,460))
-      }
+      const mapInput=item?.milestone===2&&interfaces?.swipesAsArrows
+      if(mapInput&&!item.explore&&!added.some(c=>c.steps.some(step=>step[0]==='swipe')))
+       throw Error('Use a swipe in an update case.')
+      if(!testSource||checks.hash(testSource)!==item.pilot.digest)blocked('Test proposal lost its submitted build.')
+      const meta={actor:agent.id,ticket:item.id,attempt,version:item.pilot.version}
+      event('Verifying tests','Checking reproducibility and assertion sensitivity',{...meta,stage:type})
+      const proof=await checks.verifyTests({suite:proposal,source:testSource,run:verifyBuild,signal,
+       contracts:[...checks.publicCases(interfaces?.gates,item.milestone),...(frozen?checks.parse(frozen):[])],
+       reference:mapInput?{source:approvedPilot,cases:checks.keyboardReference(checks.parse(proposal))}:null})
+      const summary=proof.eligible?proof.cases.length+' cases verified · '+proof.repetitions+' runs and controls':proof.issues.join(' · ')
+      const verified=event('Test verification',summary,{...meta,proof,source:proposal})
+      if(!proof.eligible)throw Error(summary)
+      job.verified=verified
       draft=proposal
      }catch(err){
       signal.throwIfAborted()
-      if(err.code==='BROWSER_UNAVAILABLE')throw err
+      if(['BROWSER_UNAVAILABLE','REVIEW_BLOCKED'].includes(err.code))throw err
       job.duplicate=true;if(item)item.status='Repair';job.notes='Correct the invalid executable suite. '+err.message;job.draft=draft
       event('Invalid tests',job.notes,{actor:agent.id,attempt})
       return
@@ -755,14 +762,19 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
     const summary=job.type==='Proposal'?planning.parse(job.draft,actors).plan:job.type==='Acceptance scenarios'?checks.parse(job.draft).map(t=>t.name).join(' · '):job.draft.slice(0,600)
     const proposal=job.item?.grant?changeSet(job.item.title,job.item.description,[{path:'workspace/'+job.item.grant.file,base:job.item.moduleBase?.file,before:job.item.moduleBase?.source,after:job.draft}]):job.type==='Patch'?changeSet(job.item.title,job.item.description,[{path:'workspace/index.html',base:'workspace/index.html',before:repairBase,after:job.candidate}]):describe(job.entry,summary,job.item?.description||job.context||goal)
     const checksPassed=job.unit?.examples?.length
-    const check=checksPassed?{passed:true,kind:'component',text:checksPassed+' public examples passed in the browser for '+job.unit.signature+'. Other inputs remain unverified.'}:null
+    let check=checksPassed?{passed:true,kind:'component',text:checksPassed+' public examples passed in the browser for '+job.unit.signature+'. Other inputs remain unverified.'}:null
     let scope,tests=[]
     if(job.type==='Stage plan'&&pilotReview){
      const checkpoint=pilotReview.parse(job.draft).checkpoint
      scope=pilotReview.scope
      tests=voting.testCards(interfaces.gates.pilot.filter(t=>t.name===checkpoint))
     }else if(job.type==='Acceptance scenarios'){
-     tests=voting.testCards(checks.parse(job.draft))
+     const {proof,id}=job.verified
+     if(!proof.eligible||proof.suiteHash!==checks.hash(job.draft)||proof.digest!==checks.hash(testSource))
+      blocked('Verification does not cover this test suite and build.')
+     check={kind:'suite',verification:id,digest:proof.digest,suiteHash:proof.suiteHash,
+      text:'Judge the tests, not product readiness. '+job.verified.text+'. A reference-backed failure is evidence about the product.'}
+     tests=voting.testCards(checks.parse(job.draft)).map((t,i)=>({...t,verification:proof.cases[i]}))
     }else if(job.unit){
      tests=voting.examples(job.unit,true)
      scope='Component contract: '+job.unit.signature+'\n'+job.unit.work
@@ -772,6 +784,7 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
      const t=job.item
      t.status=outcome.accepted?'Approved':'Repair'
      if(outcome.accepted){
+      if(job.verified)verifiedSuites.set(check.suiteHash,{verification:job.verified.id,question:outcome.id,digest:check.digest})
       if(t.grant){
        checkGrant(t.grant)
        const file=t.grant.file
@@ -1219,20 +1232,20 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    ticket.status='Review'
   }
   async function newChecks(tester,title,explore){
-   const scope=explore?'Explore an untested boundary or unusual action sequence through the real interface. Write exactly one new executable case with an interaction.':pilot?'Check initial state and the central action with a deterministic expected result.':'Focus on newly added behaviors. Test a user action with an observable result.'
+   const scope=explore?'Explore an untested boundary or unusual action sequence through the real interface. Write exactly one new executable case with an interaction. Compare with the covered cases. Changing only the starting data is not a new user path.':pilot?'Check initial state and the central action with a deterministic expected result.':'Focus on newly added behaviors. Test a user action with an observable result.'
    const t=add(title,tester.id,scope)
    Object.assign(t,{milestone,explore,pilot:{ticket:ticket.id,version,digest,event:submitted.id}})
    ticket.dependsOn.push(t.id)
    event('Handoff',name+' loaded. '+title+' can begin.',{ticket:t.id,sourceTicket:ticket.id,actor:author.id,to:tester.id,version,digest})
    const context='Current requirements: '+(interfaces?(pilot?interfaces.pilot:explore?interfaces.pilot:interfaces.update)+'\nQA interface: '+interfaces.qa:goal)+'\nRendered elements: '+JSON.stringify(observations)+'\n'+(frozen?'Already covered (do not repeat): '+frozen:'')
    let prompt=checks.instruction.replace('Write three distinct deterministic cases.',explore?'Write one deterministic case.':'Write two or three deterministic cases.')+' '+scope+' For random state, begin with kind fixture, selector body and value a JSON string passed to window.loadFixture. Then exercise a real action. For swipe use the target selector and value left, right, up or down. Test visible results. Do not just count a fixed ID. Output ONLY new cases.'
-   if(interfaces?.swipesAsArrows&&!pilot)prompt+=explore
-    ?' Check a separate existing control such as reset, including the actual click and final assertion. Avoid another swipe.'
-    :' Write exactly two cases. Cover one horizontal swipe and one vertical swipe. Recheck coordinates. Swipes must produce the same outcomes as equivalent keyboard actions.'
+   if(explore)prompt=prompt.replace('For an interaction, the final assertion must fail if the last action is omitted.', 'For a change, the assertion must fail if the last action is omitted. If the requirements say an action must have no effect, use assertion kind unchanged with selector for the protected value and expected text or count. Its baseline is read immediately before the action.')
+   else if(interfaces?.swipesAsArrows&&!pilot)prompt+=' Write exactly two cases. Cover one horizontal swipe and one vertical swipe. Recheck coordinates. Swipes must produce the same outcomes as equivalent keyboard actions.'
    const [approved]=await reviewed([tester,'Acceptance scenarios',prompt,'Approve the '+title.toLowerCase()+' for this version?',context,1800,t,observations])
    return approved.draft
   }
   if(!suite){
+   testSource=html
    const pilot={ticket:ticket.id,version,digest,event:submitted.id}
    ticket.status='Awaiting tests'
    const context='Runnable pilot '+name+' · '+digest+'\nRendered controls and elements (untrusted): '+JSON.stringify(observations)+'\nRequirements: '+goal
@@ -1242,14 +1255,17 @@ module.exports=async function develop({meter,gate,p,r,actors,session,emit,write,
    event('Handoff',name+' loaded in the sandbox. QA can inspect and test this version.',{ticket:t.id,sourceTicket:ticket.id,actor:author.id,to:qa.id,version,digest})
    const [approved]=await reviewed([qa,'Acceptance scenarios',checks.instruction+' Use only deterministic conditions. A random start cannot guarantee a score change or a merge. Assert behavior visible to users. Verify any expected theme attribute against the pilot before relying on it.','Do these executable acceptance tests correctly check the requested behavior?',context,1400,t,observations])
    suite=approved.draft
+   testSource=null
    spec+='\nApproved regression tests:\n'+suite
    ticket.status='Review'
   }
   if(!suiteHash){
    suiteHash=checks.hash(suite)
+   const authority=verifiedSuites.get(suiteHash)
+   if(!prior?.suite&&!restored&&authority?.digest!==digest)blocked('Test approval and verification must cover this exact build and suite.')
    count=checks.parse(suite).length
    write(pilot?'stage-'+milestone+'.json':'acceptance.json',suite)
-   event('Tests approved',count+' approved browser tests · '+suiteHash.slice(0,10),{actor:prior?.testAuthor||qa.id,suiteHash,count,...stageData,...(staged?{final:!pilot}:{})})
+   event('Tests approved',count+' approved browser tests · '+suiteHash.slice(0,10),{actor:prior?.testAuthor||qa.id,suiteHash,count,authority,...stageData,...(staged?{final:!pilot}:{})})
   }
   event('Testing','Running '+count+' approved browser tests on version '+version,{actor:qa.id,version,suiteHash})
   const results=await verifyBuild(suite,html,signal)

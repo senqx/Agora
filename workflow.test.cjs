@@ -1,6 +1,62 @@
 const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
 const browser=require('./Agora-BrowserReview.cjs')
+test('Task cards display priority and sort both sources without changing scheduler state',()=>{
+ const page=fs.readFileSync(path.join(__dirname,'Workspace.html'),'utf8')
+ const src=page.slice(page.indexOf('const priorityNames='),page.indexOf('function openLiveTicket('))
+ const jobs=[{id:9,priority:3},{id:6,priority:0},{id:4,priority:2},{id:1,priority:2},{id:7,priority:1}]
+ const journalData={sessions:[{id:1}],events:[{type:'Assigned',ticket:2,session:1}],tickets:[{id:2,title:'Pilot',session:1,status:'Working'}]}
+ const view=require('node:vm').runInNewContext(src+';({openTasks,directoryCard,priorityLabel})',{state:{jobs,model:{t:{agents:[]}}},selectedProject:0,journalData,esc:String,agent:String})
+ const items=view.openTasks()
+ assert.deepEqual(Array.from(items,t=>t.id),[6,7,1,2,4,9])
+ assert.deepEqual(jobs.map(t=>t.id),[9,6,4,1,7])
+ assert.match(view.directoryCard(items[3]),/Default priority.*P2 Normal/)
+ assert.match(view.priorityLabel(items[0]),/P0 Critical/)
+ assert.match(view.priorityLabel(items[1]),/P1 High/)
+ assert.match(view.priorityLabel(items[5]),/P3 Low/)
+})
+test('Test verification separates repeatability, product failures and bad controls',async()=>{
+ const checks=require('./Agora-Checks.cjs')
+ const sample={name:'Result',steps:[['click','#go'],['text','#state','ready']]}
+ const suite=JSON.stringify([sample])
+ async function attempt(pattern,contracts=[],reference){
+  let i=0
+  const run=async(s,html,signal,inspect,options)=>{
+   const passed=html==='known'?true:!!pattern[i++]
+   return [{name:'Result',passed,error:passed?undefined:'Step '+JSON.parse(s)[0].steps.length+' · unexpected value'}]
+  }
+  return checks.verifyTests({suite,source:'candidate',run,contracts,reference})
+ }
+ const ok=await attempt([1,1,1,0])
+ assert.ok(ok.eligible)
+ assert.equal(ok.digest,checks.hash('candidate'))
+ assert.equal(ok.suiteHash,checks.hash(suite))
+ assert.equal((await attempt([1,0,1])).eligible,false)
+ assert.equal((await attempt([1,1,1,1])).eligible,false)
+ assert.equal((await attempt([0,0,0])).eligible,false)
+ const known=await attempt([0,0,0],[sample])
+ assert.ok(known.eligible&&known.cases[0].productFailure)
+ const mapped=await attempt([0,0,0],[],{source:'known',cases:[sample]})
+ assert.ok(mapped.eligible&&mapped.cases[0].productFailure)
+ await assert.rejects(attempt([1,1,1,0],[{name:'Reference',steps:[['click','#go'],['text','#state','other']]}]),/Conflicting/)
+ await assert.rejects(checks.verifyTests({suite,source:'x',run:async()=>[]}),/Missing/)
+})
+test('A browser test must detect missing behavior before its approval vote',async t=>{
+ const checks=require('./Agora-Checks.cjs')
+ if(!checks.browser())return t.skip('Install a supported browser')
+ const source='<button id="go" onclick="document.querySelector(\'output\').textContent=1">Add</button><button id="noop">No change</button><output>0</output>'
+ const suite=JSON.stringify([
+  {name:'Initial',steps:[['text','output','0']]},
+  {name:'Increment',steps:[['click','#go'],['text','output','1']]},
+  {name:'Weak',steps:[['click','#noop'],['text','output','0']]},
+  {name:'Invariant',steps:[['remember','output','text'],['click','#noop'],['unchanged','output','text']]}
+ ])
+ const proof=await checks.verifyTests({source,suite,run:checks.run})
+ assert.equal(proof.eligible,false)
+ assert.deepEqual(proof.cases.map(r=>r.control.detected),[true,true,false,true])
+ assert.equal(proof.issues.length,1)
+ assert.match(proof.issues[0],/Weak still passed/)
+})
 test('tester output is data and invalid executable cases fail closed',()=>{
  const unit={name:'Boundary',clicks:['#start'],assertion:'text',selector:'#state',expected:'ready'}
  assert.deepEqual(browser.compile(JSON.stringify(unit)).steps,[['click','#start'],['text','#state','ready']])
