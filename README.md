@@ -126,3 +126,9 @@ Each normal development decision uses three model calls per voter before retries
 - [Security and private reports](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 Keep the service on loopback. Back up local projects and team data separately before upgrading. Check what your providers and plugins can see before sharing code. A fresh clone contains no private workspace history or credentials.
+
+## License and authorship
+
+Agora was created by [senqx](https://github.com/senqx) and is licensed under the [Apache License 2.0](LICENSE). You can use, modify and distribute Agora, including commercially, under its terms.
+
+[Attribution](NOTICE) · [Project governance](GOVERNANCE.md) · [Name and logo guidelines](TRADEMARK.md)

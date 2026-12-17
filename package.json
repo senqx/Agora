@@ -2,6 +2,7 @@
   "name": "agora-workspace",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "A local workspace for agent teams, private votes and executable review",
   "repository": {
     "type": "git",
