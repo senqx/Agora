@@ -111,7 +111,8 @@ async function main(args){
   cfg.bindings=cfg.bindings.filter(x=>x.team!==team||x.target!==target).concat({team,target,provider:a,model:b})
   save(cfg);return console.log('Saved',team,target,a,b)
  }
- if(op==='teams'||op==='projects')return console.table((await service('/'+op)).map(({id,name,status,team})=>({id,name,status,team})))
+ if(op==='teams')return console.table((await service('/teams')).map(({id,name,status,overview})=>({id,name,status,agents:overview.agents})))
+ if(op==='projects')return console.table((await service('/projects')).map(({id,name,status,team})=>({id,name,status,team:team??'Unassigned'})))
  if(op==='agents'){
   const state=await service('/team/'+Number(a)+'/state'),t=state.model.t
   return console.table([null,...t.agents.map(x=>({id:x.id,role:t.roles[x.role]}))].map(x=>{
