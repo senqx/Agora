@@ -1,5 +1,6 @@
 'use strict'
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict')
+const voting=require('./Agora-Voting.cjs')
 const id=Number(process.argv[2])
 assert(Number.isSafeInteger(id)&&id>0,'Run node Agora-audit.cjs PROJECT_ID')
 const r=JSON.parse(fs.readFileSync(require('./Agora-Storage.cjs').journal(id),'utf8'))
@@ -8,6 +9,11 @@ assert.equal(r.project,id)
 assert.equal(roster.size,r.actors.length)
 assert(!roster.has(0)&&roster.size%2===1,'Voting roster must be odd and exclude A00')
 const rounds=new Map(),files=[],sessions=[],issues=[]
+function verifyMessage(e,q,discussion=false){
+ assert(!e.truncated&&!e.defaulted&&e.raw&&q.cards[e.evidence],'Invalid private response')
+ const parsed=voting.parse(e.raw,Object.keys(q.cards),discussion)
+ for(const [k,v] of Object.entries(parsed))assert.equal(e[k],v,'Response differs from raw message at event '+e.id)
+}
 for(const [i,e] of r.events.entries()){
  assert.equal(e.id,i+1,'Event sequence gap')
  assert(Number.isFinite(Date.parse(e.time)),'Timestamp missing')
@@ -15,7 +21,28 @@ for(const [i,e] of r.events.entries()){
   // Scope questions may be followed by a sentence clarifying boundaries.
   assert(typeof e.question==='string'&&/\S\?(?:\s|$)/.test(e.question),'Decision missing a question')
   assert.equal(e.expected,roster.size)
-  rounds.set(e.id,{id:e.id,session:e.session,question:e.question,voters:new Map(),maker:e.maker,start:e.time})
+  assert.equal(e.protocol,r.sessions.find(s=>s.id===e.session)?.votingProtocol,'Protocol mismatch')
+  rounds.set(e.id,{id:e.id,session:e.session,question:e.question,voters:new Map(),maker:e.maker,start:e.time,protocol:e.protocol,check:e.check,cards:e.cards,phase:'initial',initial:new Map(),discussion:new Set()})
+ }else if(['Initial ballot','Discussion','Assessment','Final voting'].includes(e.type)){
+  const q=rounds.get(e.decision)
+  assert(q?.protocol===voting.protocol&&!q.end&&q.session===e.session&&q.question===e.question,'Wrong deliberation')
+  if(e.type==='Discussion'){
+   assert(q.phase==='initial'&&q.initial.size===roster.size&&e.claims.length,'Missing initial responses or repeated discussion')
+   q.phase='discussion'
+  }else if(e.type==='Final voting'){
+   assert(q.phase==='discussion'&&q.discussion.size===roster.size,'Incomplete or repeated exchange')
+   q.phase='final'
+  }else{
+   assert(roster.has(e.actor)&&q.phase===e.stage,'Unexpected reviewer or phase')
+   verifyMessage(e,q,e.type==='Assessment')
+   if(e.type==='Initial ballot'){
+    assert(q.phase==='initial'&&!q.initial.has(e.actor)&&typeof e.yes==='boolean')
+    q.initial.set(e.actor,e)
+   }else{
+    assert(q.phase==='discussion'&&!q.discussion.has(e.actor)&&e.yes===undefined)
+    q.discussion.add(e.actor)
+   }
+  }
  }else if(e.type==='Ballot'||e.type==='Decision'){
   const q=rounds.get(e.decision)
   assert(q&&!q.end,'Answer missing open question')
@@ -25,17 +52,26 @@ for(const [i,e] of r.events.entries()){
    assert(roster.has(e.actor)&&!q.voters.has(e.actor),'Duplicate or unknown voter')
    assert.equal(typeof e.yes,'boolean')
    assert(e.reason?.trim())
-   q.voters.set(e.actor,e.yes)
+   if(q.protocol){assert(q.phase==='final'&&e.stage==='final');verifyMessage(e,q)}
+   q.voters.set(e.actor,e)
   }else{
    assert.equal(q.voters.size,roster.size)
    assert.equal(e.ballots.length,roster.size)
    assert.equal(new Set(e.ballots.map(b=>b.actor)).size,roster.size)
-   for(const b of e.ballots)assert.equal(q.voters.get(b.actor),b.yes)
-   q.yes=[...q.voters.values()].filter(Boolean).length
-   assert.equal(e.yes,q.yes>roster.size/2,'Majority mismatch')
+   for(const b of e.ballots)assert.equal(q.voters.get(b.actor).yes,b.yes)
+   q.yes=[...q.voters.values()].filter(x=>x.yes).length
+   if(q.protocol){
+    for(const b of e.ballots){
+     const response=q.voters.get(b.actor)
+     for(const field of ['model','reason','correction','evidence'])assert.equal(response[field],b[field])
+    }
+    q.comparison=voting.compare([...q.initial.values()],e.ballots,q.check)
+    assert.deepEqual(e.comparison,q.comparison)
+    assert.equal(q.comparison.accepted,e.yes,'Effective decision mismatch')
+   }else assert.equal(e.yes,q.yes>roster.size/2,'Majority mismatch')
    if(q.maker!=null){
     assert((q.maker===0||roster.has(q.maker))&&q.maker===e.maker,'Mismatched author')
-    assert.deepEqual(e.comments,e.ballots.filter(b=>!b.yes).map(b=>({from:b.actor,to:e.maker,text:b.reason})),'Missing or misrouted rejection comment')
+    assert.deepEqual(e.comments,e.ballots.filter(b=>!b.yes).map(b=>({from:b.actor,to:e.maker,text:q.protocol?voting.message(b):b.reason})),'Missing or misrouted rejection comment')
     q.comments=e.comments.length
    }
    q.end=e.time
@@ -70,7 +106,7 @@ for(const session of r.sessions){
   if(['Review','Decision'].includes(e.type))phase='other'
  }
  if(session.end)phases[phase]+=Date.parse(session.end)-cursor
- for(const q of questions.filter(q=>!q.end))issues.push({session:session.id,question:q.id,received:q.voters.size})
+ for(const q of questions.filter(q=>!q.end))issues.push({session:session.id,question:q.id,received:q.voters.size,...(q.protocol?{phase:q.phase,initial:q.initial.size,assessments:q.discussion.size}:{})})
  sessions.push({session:session.id,start:session.start,end:session.end,seconds:session.end?Math.round((Date.parse(session.end)-Date.parse(session.start))/1000):null,model:session.model,events:events.length,ballots:events.filter(e=>e.type==='Ballot').length,formatRetries:events.filter(e=>e.type==='Format retry').length,last:events.at(-1)?.type,decisions:decisions.map(q=>{
   const round=events.filter(e=>e.decision===q.id)
   const dispatched=round.filter(e=>e.type==='Considering')
@@ -78,10 +114,10 @@ for(const session of r.sessions){
   const defaultApprovals=round.filter(e=>e.type==='Ballot'&&e.yes&&e.defaulted).length
   const complete=new Set(dispatched.map(e=>e.actor)).size===roster.size
   if(session.end&&q.comments)assert(q.delivered,'Feedback delivery missing')
-  return {question:q.question,author:q.maker,comments:q.comments,feedbackDelivered:q.delivered,yes:q.yes,explicitApprovals:q.yes-defaultApprovals,defaultApprovals,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
+  return {question:q.question,comparison:q.comparison,author:q.maker,comments:q.comments,feedbackDelivered:q.delivered,yes:q.yes,explicitApprovals:q.yes-defaultApprovals,defaultApprovals,no:roster.size-q.yes,seconds:Math.round((Date.parse(q.end)-Date.parse(q.start))/1000),
    dispatchMilliseconds:complete?Date.parse(dispatched.at(-1).time)-Date.parse(dispatched[0].time):null,
    allDispatchedBeforeFirstBallot:complete&&dispatched.at(-1).id<first.id}
  })})
- Object.assign(sessions.at(-1),{phaseMilliseconds:phases,utilization:session.utilization,outputLimitWarnings:events.filter(e=>e.type==='Output limit'||e.type==='Draft retry'&&/budget|incomplete draft/i.test(e.text)).length})
+ Object.assign(sessions.at(-1),{discussion:voting.summary(events),phaseMilliseconds:phases,utilization:session.utilization,outputLimitWarnings:events.filter(e=>e.type==='Output limit'||e.type==='Draft retry'&&/budget|incomplete draft/i.test(e.text)).length})
 }
 console.log(JSON.stringify({project:id,team:r.team,status:r.status,running:r.running,voters:roster.size,completed:[...rounds.values()].filter(q=>q.end).length,incomplete:issues,sessions,files},null,2))

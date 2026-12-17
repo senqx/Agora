@@ -32,6 +32,23 @@ async function request(ask,agent,prompt,schema,check,max=1200){
  }
 }
 // Small browser projects get one vertical slice followed by the rest of the brief.
+// For operator-defined stages the planner chooses a real acceptance example.
+function pilotReview(interfaces){
+ const names=interfaces?.gates?.pilot?.map(t=>t.name)
+ if(!names?.length)return null
+ const dependencies=interfaces.tasks.map((t,i)=>(i+1)+'. '+t.title+' (A'+t.owner+', '+(t.after.length?'after '+t.after.join(', '):'independent')+')').join('\n')
+ return {
+  format:format('pilot_review',record({checkpoint:{type:'string',enum:names},handoff:field(240)})),
+  scope:'Pilot: '+interfaces.pilot+'\nAvailable pilot checks: '+names.join(' | ')+'\nThe update has a separate review after pilot approval.',
+  dependencies,
+  parse(raw){
+   const {checkpoint,handoff}=JSON.parse(raw)
+   if(!names.includes(checkpoint)||!valid(handoff,240)||handoff.length===240&&!/[.!?]$/.test(handoff.trim()))throw Error('Choose an existing pilot check and write a short, complete handoff.')
+   return {checkpoint,handoff:handoff.trim()}
+  }
+ }
+}
+module.exports.pilotReview=pilotReview
 const stageFormat=format('milestones',record({pilot:field(300),initial:field(160),action:field(100),expected:field(160),update:field(320)}))
 function stages(source){
  const data=JSON.parse(source.trim().replace(/^`{3}(?:json)?\s*/i,'').replace(/\s*`{3}$/,''))

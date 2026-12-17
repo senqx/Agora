@@ -2,6 +2,58 @@
 const assert=require('node:assert/strict'), test=require('node:test'),fs=require('node:fs'),http=require('node:http')
 const {resolve,local}=require('./agora.cjs')
 const workflow=require('./Agora-Local.cjs')
+const deliberation=require('./Agora-Voting.cjs')
+function privatePanel(call,events){
+ const actors=[1,2,3].map(id=>({id,role:'Engineer'}))
+ return deliberation.deliberate({actors,question:'Is the update correct?',maker:actors[1],goal:'Show all records',
+  evidence:'A row is absent.',meaning:'Judge the change.',check:{passed:false,text:'One record missing.'},
+  signal:new AbortController().signal,call,event(type,text,data){
+   const e={type,text,id:events.length+1,...data};events.push(e);return e
+  }})
+}
+test('One anonymous exchange, a sealed revote and a correction to the owner',async()=>{
+ const events=[],prompts=[],counts={initial:0,discussion:0,final:0}
+ const v=await privatePanel(async(a,system,prompt,schema,signal,stage)=>{
+  counts[stage]++
+  if(stage!=='initial')assert.equal(counts[stage==='discussion'?'initial':'discussion'],3)
+  prompts.push(prompt)
+  await new Promise(resolve=>setImmediate(resolve))
+  const yes=stage==='initial'?a.id!==3:a.id===1
+  const result={reason:yes?'A01 voted yes. A row is shown.':'One row is missing.',evidence:'E3'}
+  if(stage!=='discussion')Object.assign(result,{vote:yes?'YES':'NO',correction:yes?'':'Show every row.'})
+  return {model:'test',raw:JSON.stringify(result)}
+ },events)
+ assert.deepEqual(counts,{initial:3,discussion:3,final:3})
+ assert.equal(events.filter(x=>x.type==='Discussion').length,1)
+ assert.equal(events.filter(x=>x.type==='Assessment'&&x.yes===undefined).length,3)
+ for(const prompt of prompts)assert.doesNotMatch(prompt,/A01|voted yes|2–1/i)
+ for(const prompt of prompts.slice(-3)){assert.match(prompt,/A row is shown/);assert.match(prompt,/One row is missing/)}
+ assert.equal(v.accepted,false)
+ assert.equal(v.comparison.verdict,'improved')
+ assert.equal(v.comparison.switched,1)
+ assert.equal(v.comments.length,2)
+ assert.ok(v.comments.every(c=>c.to===2&&c.text.includes('Show every row')))
+ assert.equal(deliberation.summary(events).changed,1)
+})
+test('Invalid reviews get a single format retry, remain auditable and never become approvals',async()=>{
+ const events=[]
+ await assert.rejects(privatePanel(async()=>({raw:'{"vote":"NO"}',model:'test'}),events),/No vote inferred/)
+ assert.deepEqual(events.filter(e=>e.actor===1&&e.type==='Invalid review').map(e=>e.raw),['{"vote":"NO"}','{"vote":"NO"}'])
+ assert.ok(!events.some(e=>['Ballot','Initial ballot','Decision'].includes(e.type)))
+ for(const obj of [{evidence:'E5',vote:'YES',reason:'Looks complete'},{evidence:'E1',vote:'NO',reason:'Missing a row',correction:'none'}])
+  assert.throws(()=>deliberation.parse(JSON.stringify(obj),['E1']))
+})
+test('A reversal can be unscored or worse, a hard gate is independent of majority',()=>{
+ const first=[false,false,true].map((yes,actor)=>({actor,yes}))
+ const last=[true,true,false].map((yes,actor)=>({actor,yes})).reverse()
+ const cmp=deliberation.compare(first,last,{passed:false})
+ assert.equal(cmp.verdict,'worsened')
+ assert.ok(cmp.blocked&&cmp.final&&!cmp.accepted)
+ assert.equal(cmp.switched,3)
+ assert.equal(deliberation.compare(first,last).verdict,'unscored')
+ assert.equal(deliberation.compare(first,first).changed,false)
+ assert.throws(()=>deliberation.compare(first,[first[0],...first.slice(0,2)]))
+})
 test('Model selection uses exact agent, role, team and global precedence',()=>{
  const cfg={providers:[{name:'test',url:'http://localhost:11900/v1/'}],bindings:[['*','*','global'],['6','*','team'],['6','Tester','role'],['6','A08','agent']].map(([team,target,model])=>({team,target,model,provider:'test'}))}
  assert.equal(resolve(6,{id:8,role:'Tester'},cfg).model,'agent')
@@ -91,6 +143,7 @@ async function contract(mode,project){
     if(input[0].content.includes('Create ONLY the static HTML'))content='<html><body><button>Go</button><output>Widget 1</output></body></html>'
     if(input[0].content.includes('Write ONLY classic JavaScript'))content='const answer=increment(1)'
     if(input[0].content.includes('Add a single new behavior'))content='document.querySelector("button").onclick=()=>{}'
+    if(cmd.includes('Choose a real pilot checkpoint'))content=JSON.stringify({checkpoint:'Load',handoff:'Integrate the button before testing.'})
     if(cmd.includes('Split the brief into two'))content=JSON.stringify({pilot:'One click to increment.',initial:'0',action:'Click increment',expected:'1',update:'Add reset.'})
     if(cmd.includes('Return only a complete standalone')){
      content='<html>\n'+(mode==='stageDuplicate'||mode==='stageStartup'?'bad startup':'Widget 1')+'\n<script>increment(0)</script></html>'
@@ -251,6 +304,12 @@ test('Versioned workflow promotes only accepted source, keeps candidate diffs an
  assert.equal(all.find(x=>x.name==='increment.js').owner,4)
  assert.match(workspace.read('index.html'),/Widget 3/)
  assert(!events.some(e=>e.type==='Voting'&&e.question.startsWith('Does version')&&!e.proposal.files.length))
+})
+test('Fixed milestones use an actual pilot check and preserve the dependencies',()=>{
+ const review=require('./Agora-Plan.cjs').pilotReview({pilot:'Add',gates:{pilot:[{name:'Sum'}]},tasks:[{owner:1,title:'Parse',after:[]},{owner:2,title:'Add',after:[1]}]})
+ assert.match(review.dependencies,/Add .*after 1/)
+ assert.throws(()=>review.parse('{"checkpoint":"Made up","handoff":"Check it"}'))
+ assert.equal(review.parse('{"checkpoint":"Sum","handoff":"Verify the integrated page."}').checkpoint,'Sum')
 })
 test('Stage plans need concrete scopes and a complete example before voting',()=>{
  const {stages,pilotTasks}=require('./Agora-Plan.cjs')

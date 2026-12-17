@@ -29,7 +29,7 @@ async function models(p){
  if(!Array.isArray(list))throw Error('Missing models list')
  return list.map(x=>x.id)
 }
-const runtime=['Brand.html','Workspace.html','TeamHub.html','TeamLab.html','Sizing.html','agora.cjs','Agora-Assignments.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-Checks.cjs','Agora-Plan.cjs','Agora-Changes.cjs','Agora-Plugins.cjs','Agora-Public.cjs','Agora-Smoke.cjs','Agora-Evidence.cjs','Agora-Investigation.cjs','Agora-BrowserReview.cjs','Agora-Workspace.cjs','Smoke.html','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
+const runtime=['Brand.html','Workspace.html','TeamHub.html','TeamLab.html','Sizing.html','agora.cjs','Agora-Assignments.cjs','Agora-Storage.cjs','Agora-Activity.cjs','Agora-Control.cjs','Agora-Bridge.cjs','Agora-Local.cjs','Agora-Voting.cjs','Agora-Checks.cjs','Agora-Plan.cjs','Agora-Changes.cjs','Agora-Plugins.cjs','Agora-Public.cjs','Agora-Smoke.cjs','Agora-Evidence.cjs','Agora-Investigation.cjs','Agora-BrowserReview.cjs','Agora-Workspace.cjs','Smoke.html','Agora-audit.cjs','Agora-Chat.cjs','Orchestrator.html','ollama-adapter.cjs','Agora-Iris-17-dark.svg','Agora-Iris-17-light.svg','Agora-Loading-dark.svg','Agora-Loading-light.svg']
 module.exports={runtime,resolve,load,auth,local,models,save}
 async function main([op,a,b,c,d]){
  if(Number(process.versions.node.split('.')[0])<24)throw Error('Agora requires Node.js 24 or newer.')
@@ -221,7 +221,7 @@ async function main([op,a,b,c,d]){
   }
  }
  if(op==='status'){
-  const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.paused?'Paused':r.status,utilization:r.sessions?.at(-1)?.utilization,activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
+  const r=await service('/journal/'+Number(a));console.log(JSON.stringify({status:r.paused?'Paused':r.status,utilization:r.sessions?.at(-1)?.utilization,discussion:require('./Agora-Voting.cjs').summary(r.events||[]),activity:require('./Agora-Activity.cjs').chainHead(r.events||[],r.running),scores:(r.actors||[]).map(a=>({actor:a.id,...require('./Agora-Activity.cjs').voteScore(r.events,a.id)})),agents:r.states,questions:r.questions,latest:r.events?.at(-1)},null,2));return
  }
  if(op&&!['help','-h','--help'].includes(op))throw Error('Unknown command. Run node agora.cjs help for usage.')
  console.log('public [start|stop ID] | team-new FILE.json [--draft] | smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop] | launch TEAM [--reviewed] | project-new TEAM NAME BRIEF CRITERIA | chat TEAM TEXT [PROJECT] | apply/reject TEAM TOKEN [PROJECT] | answer PROJECT REQUEST TEXT | chain PROJECT | history PROJECT [KEY] | finish/archive/continue PROJECT | delete-project PROJECT NAME | library TEAM | publish TEAM FILE [skill] | assign-skill TEAM NAME TARGETS_JSON')

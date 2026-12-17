@@ -9,7 +9,7 @@ Run the verification command in [README](README.md) from a clean copy. The suite
 | Startup | Bind loopback before loading data. Reserve a single writer per workspace. Verify the instance before benchmark reset. | A forced exit can leave a lock. A reused process ID needs operator inspection. |
 | Storage | Write through a temporary file and atomic replacement. Preserve revisions and reconcile interrupted sessions and ledgers. | Individual file replacement cannot make a multi-file operation transactional. Back up idle workspaces. |
 | Engineering | A dedicated planner can assign small independent functions with explicit examples. Retry only unfinished contributions. | One example can miss edge cases. Integration can still discard correct work or introduce defects. |
-| Review | Check examples in isolated browser frames. Keep votes private and measure completed decisions separately from product behavior. | Agreement can be correlated. An unsupported objection defaults to approval. Independently verify acceptance criteria. |
+| Review | Check examples in isolated browser frames. Keep votes private and measure completed decisions separately from product behavior. | Agreement can be correlated. Compare both private majorities against executable checks. Incomplete development ballots block the decision. |
 | Scope | Resolve role, group and agent skills at launch. Limit guidance to the assigned actor and keep handoffs separate from private ballots. | Short prompts can omit relevant details. Verify critical requirements in executable tests. |
 | UI | Separate the four page sources from the HTTP server. Load shared branding once and retain project navigation. | Additional keyboard, touch, accessibility and cross-browser review is warranted. |
 

@@ -2278,21 +2278,28 @@ function checkpointChain(events,transport){
  for(const e of events){
   if(!nodes.length)nodes.push({e:{...e,type:'Objective',text:activeProject().brief,actor:0},title:'Goal received',sub:'Orchestrator',detail:[]})
   const m=milestone(e)
-  if(e.type==='Ballot'){rounds.get(e.decision)?.votes.push(e);continue}
+  const pending=rounds.get(e.decision)
+  if(pending&&['Discussion','Final voting'].includes(e.type)){pending.phase=e.type;pending.received=0;continue}
+  if(pending&&['Initial ballot','Assessment','Ballot'].includes(e.type)){
+   pending.received++
+   if(e.type==='Initial ballot')pending.initial.set(e.actor,e)
+   if(e.type==='Ballot')pending.votes.push({...e,first:pending.initial.get(e.actor)})
+   continue
+  }
   if(!m)continue
   const who=m.agent?agent(m.agent):'Orchestrator'
   const item={e:{...e,text:m.summary},title:m.type,sub:m.type==='Task completed'?m.summary:e.type==='Decision'?e.text:who,detail:[],votes:[]}
-  if(e.type==='Voting')rounds.set(e.id,item)
+  if(e.type==='Voting')rounds.set(e.id,Object.assign(item,{received:0,phase:e.protocol?'Initial voting':'Voting',initial:new Map()}))
   if(e.type==='Decision'){
    const vote=rounds.get(e.decision)
-   if(vote){vote.result=e;item.detail=vote.votes;item.result=e}
+   if(vote){vote.result=e;vote.detail=item.detail=vote.votes;item.result=e}
   }
   nodes.push(item)
  }
  for(const item of rounds.values()){
   if(item.result)continue
-  item.title=journalData.running?'Voting':'Incomplete vote'
-  item.sub=item.votes.length+'/'+item.e.expected+' votes'
+  item.title=journalData.running?item.phase:'Incomplete vote'
+  item.sub=item.received+'/'+item.e.expected+' responses'
   item.detail=item.votes
  }
  const last=nodes.at(-1)
@@ -2328,8 +2335,12 @@ function checkpointChain(events,transport){
   const button=ev.target.closest('[data-check]')
   if(!button)return
   const {e,title,sub,detail,result}=nodes[+button.dataset.check]
+  const cmp=result?.comparison
+  const rating=cmp?.changed?({improved:'Now agrees with checks',worsened:'Now disagrees with checks',unscored:'No independent check'})[cmp.verdict]:'Majority unchanged'
+  const comparison=cmp?'<p>'+cmp.initialYes+' → '+cmp.finalYes+' yes out of '+detail.length+' · '+cmp.switched+' switched<br>'+rating+(cmp.blocked?' · Blocked by checks':'')+'</p>':''
+  const ballots=detail.map(v=>'<div class=item>'+esc(agent(v.actor))+' · '+(v.first?(v.first.yes?'Yes':'No')+' → ':'')+(v.yes?'Yes':'No')+'<p>'+esc(v.reason)+'</p>'+(v.correction?'<p>'+esc(v.correction)+'</p>':'')+(v.first?'<details><summary>Initial reason</summary><p>'+esc(v.first.reason)+'</p></details>':'')+'</div>').join('')
   const link=e.digest?'<a href="/artifact/'+followedProject()+'/'+e.session+'/'+e.version+'">Download source</a>':''
-  modal(title,'<small>'+esc(activeProject().name)+' · Block '+button.dataset.check+' · '+esc(new Date(e.time).toLocaleString())+' · <a download=activity.json href="/chain/'+followedProject()+'">Activity JSON</a>'+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(e.question||e.text)+'</p><b>'+esc(sub)+'</b>'+(live?proposalView(e):'')+link+(result?.comments?.length?'<p>Change requests sent to '+esc(agent(result.maker))+' · '+result.comments.length+'</p>':'')+(live?detail:[]).map(v=>'<div class=item>'+esc(agent(v.actor))+' · '+(v.yes?'Yes':'No')+'<p>'+esc(v.reason)+'</p></div>').join(''))
+  modal(title,'<small>'+esc(activeProject().name)+' · Block '+button.dataset.check+' · '+esc(new Date(e.time).toLocaleString())+' · <a download=activity.json href="/chain/'+followedProject()+'">Activity JSON</a>'+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(e.question||e.text)+'</p><b>'+esc(sub)+'</b>'+comparison+proposalView(e)+link+(result?.comments?.length?'<p>Change requests sent to '+esc(agent(result.maker))+' · '+result.comments.length+'</p>':'')+ballots)
  }
 }
 function showOtherWork(){

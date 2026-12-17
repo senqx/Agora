@@ -40,6 +40,9 @@ function transition(r,e){
   case 'Waiting for input':set(e.actor,e.type,e.text,['user']);break
   case 'Input received':if(states[e.actor]?.status!=='Voting')set(e.actor,'Working','Resuming with answer');break
   case 'Voting':all('Voting',e.question);break
+  case 'Discussion':all('Voting','Investigating anonymous claims');break
+  case 'Final voting':all('Voting','Final vote');break
+  case 'Initial ballot':case 'Assessment':
   case 'Ballot':set(e.actor,'Waiting for input','Decision pending',[0]);break
   case 'Decision':wait([0],e.yes?'Accepted':'Rejected');break
   case 'Ready for inspection':case 'Stopped':case 'Blocked':case 'Interrupted':all('Idle');break
@@ -103,8 +106,11 @@ function chainHead(events,running){
   if(e.type==='Decision'){add(e,e.yes?'Accepted':'Rejected');continue}
   if(labels[e.type]){add(e,e.type==='Task completed'?e.text:labels[e.type]);if(e.type==='Submitted')work='Checking version '+e.version;else if(e.type==='Test results')work='Reviewing results';continue}
   if(e.type==='Voting'){round=e;received=0}
-  if(round&&e.type==='Ballot'&&e.decision===round.id)received++
-  if(round){work='Voting · '+received+'/'+round.expected;continue}
+  if(round&&e.decision===round.id){
+   if(e.type==='Discussion'||e.type==='Final voting'){round={...round,phase:e.type};received=0}
+   if(['Initial ballot','Assessment','Ballot'].includes(e.type))received++
+  }
+  if(round){work=(round.phase||(round.protocol?'Initial voting':'Voting'))+' · '+received+'/'+round.expected;continue}
   if(['Preparing','Working','Repair','Planning','Investigating','Testing','Draft retry','Waiting for input','Delegated','Dependencies','Connecting'].includes(e.type))
    work=e.type==='Waiting for input'?e.type:e.type==='Preparing'?'Preparing '+e.stage:e.text
  }

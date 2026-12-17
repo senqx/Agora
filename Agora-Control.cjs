@@ -1029,6 +1029,7 @@ function projectRuntime(c){
  const registry=require('./agora.cjs'),config=registry.load()
  const implementation=config.bindings.find(x=>x.team===String(p.team)&&x.target==='Implementation')
  if(c.registry&&implementation){const provider=config.providers.find(x=>x.name===implementation.provider);requireThat(provider,'Implementation endpoint unavailable');session.implementation={provider:provider.name,endpoint:registry.local(provider.url),model:implementation.model}}
+ session.votingProtocol=require('./Agora-Voting.cjs').protocol
  session.auditGrid=c.auditGrid===true
  session.resume=c.resume===true
  if(session.resume)requireThat(r.sessions.length&&!r.sessions.at(-1).staged,'Start a new staged session. Legacy integration resume cannot restore a staged run.')
@@ -1067,7 +1068,7 @@ function projectRuntime(c){
  const emit=(type,text,data={})=>{
   const e={id:r.events.length+1,session:session.id,time:new Date().toISOString(),type,text,...data};if(data.actor!=null)e.model=session.implementation&&['Contribution','Patch','Submitted','Acceptance scenarios','Working','Repair','Layout'].includes(type)?session.implementation.model:session.assignments.find(x=>x.actor===data.actor)?.model
   if(type==='Considering')e.via=activity.route(session.mesh,0,e.actor)
-  else if(type==='Ballot')e.via=activity.route(session.mesh,e.actor,0)
+  else if(['Ballot','Initial ballot','Assessment'].includes(type))e.via=activity.route(session.mesh,e.actor,0)
   else if(e.actor!=null&&e.to!=null)e.via=activity.route(session.mesh,e.actor,e.to)
   if(type==='Voting'||type==='Decision')team.setVoting(type==='Voting')
   activity.transition(r,e);r.events.push(e);r.status=r.questions?.length&&type==='Dependencies'&&!e.agents?.length?'Waiting for input':type;save()

@@ -16,7 +16,7 @@ const src=path.join(dir,'artifacts',String(approved.session)),html=fs.readFileSy
 if(checks.hash(html)!==approved.digest)throw Error('Stale build')
 const {actors}=original,prev=original.sessions.find(s=>s.id===approved.session)
 if(actors.length!==15||!prev?.interfaces||!prev.implementation)throw Error('Expected a completed Orbit interface run with 15 voters.')
-const session={...prev,id:prev.id+1,start:new Date().toISOString(),inference:[]}
+const session={...prev,id:prev.id+1,start:new Date().toISOString(),inference:[],votingProtocol:require('../Agora-Voting.cjs').protocol}
 const r={events:[],sessions:[session],tickets:[]},emit=(type,text,data)=>{
  const entry={id:r.events.length+1,session:session.id,type,text,time:new Date().toISOString(),...data}
  r.events.push(entry)
@@ -78,7 +78,8 @@ async function inspectRelease({ask,vote,event,verifyBuild}){
   event('Test results',(all.length-failed.length)+'/'+all.length+' passed',{digest:checks.hash(page),results:all})
   if(failed.length){feedback='Regression: '+failed.map(x=>x.name).join(', ');continue}
   const context=evidence+'\nFile: '+file+'\nOriginal:\n'+source+'\nOwner patch:\n'+JSON.stringify(edited.edits)+'\nAfter:\n'+edited.html+'\nThe updated build passed all '+all.length+' browser checks including the 24 single-pair boards and the full original test suite.'
-  const v=await vote('Approve the owner correction for the terminal-state defect and release the verified revision?',context,owner)
+  const v=await vote('Approve the owner correction for the terminal-state defect and release the verified revision?',context,owner,false,null,null,
+   {kind:'browser',passed:true,text:all.length+' browser checks passed including all 24 single-pair boards.',digest:checks.hash(page)})
   if(!v.accepted){feedback=v.notes;continue}
   const digest=checks.hash(page)
   fs.writeFileSync(path.join(output,'index.html'),page)

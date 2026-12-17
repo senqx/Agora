@@ -22,7 +22,7 @@ For the bounded reasoning configuration, start the implementation server with `-
 3. The helper owner gets up to four targeted attempts. The owner cannot rewrite the page. Each edit is applied to the exact approved module and evaluated in isolated browser frames. A revision must pass all applicable cases and receive a private majority vote before the runner publishes it under `Orbit-benchmark-results/Inspection-PROJECT-INSPECTION/`. The directory also records local JSON events and inference metadata. Do not share that directory as a public download.
 4. To replay the recorded patch and run additional single-vacancy checks, use `node Orbit-benchmark/inspect.cjs PROJECT INSPECTION --verify`. This step needs a supported local browser and the preserved project files. No model server is needed. An archived `Orbit-benchmark-results/Alpha-PROJECT-backup/` snapshot takes precedence over the live project path. Verification checks internal consistency, voter membership and hashes. A local journal can be edited by its owner and provides no external proof of authenticity.
 
-Report clean-run results separately from later repairs. Include how many yes ballots came from unsupported objections. Independent browser checks are not independent samples of general task reliability.
+Report clean-run results separately from later repairs. Compare initial and final majorities, individual changes, invalid messages, incomplete decisions and mandatory check failures. For legacy runs include how many approvals came from unsupported objections. Independent browser checks are not independent samples of general task reliability.
 
 ## Monitoring a team
 
@@ -44,11 +44,23 @@ Use `node agora.cjs chain PROJECT` for the milestone JSON. Instructions are bloc
 
 Use `node agora.cjs history PROJECT` to list checkpoints and `node agora.cjs history PROJECT KEY` to inspect a compressed snapshot. This operator-only export also contains the technical journal, including individual ballots. Do not pass it to agents. The chain is reconstructed for legacy snapshots. New snapshots verify their chain against the milestone records on load. Finishing or archiving creates a separate snapshot. Project deletion removes its in-project history.
 
-## Rejection evidence
+## Two private votes and one discussion
 
-Every live development vote is checked before tallying. A rejection requires a reason and an excerpt taken from the brief, submitted material or the voter's isolated check. JSON ballots supply the excerpt field. Text ballots append `| excerpt: exact passage`. Matching ignores letter case and requires at least three characters and a letter or digit. A match verifies the quotation only. It cannot prove the stated defect.
+New project runs record `deliberation-v1` in the session. Keep the same question, artifact and evidence for both votes. A vote to attempt repair means that another attempt is warranted. It never authorizes shipment.
 
-An unsupported objection records an effective YES with defaulted, originalVote and defaultReason in the operator journal. Only effective NO votes reach the author as change requests. Uncertainty also defaults to YES. Missing replies, transport failures and unparseable responses do not grant approval. The release still requires mandatory executable checks to pass. Compare defaulted vote counts alongside outcomes and test results. Do not infer correctness from the approval rate.
+1. Each voter gets the operator's scope (E1), current submission (E2) and, where available, executed checks (E3). Cards can be excerpts. A reviewer with an isolated test also gets that observation. Each voter independently submits a JSON ballot. A rejection includes an actionable correction. An approval uses an empty correction string.
+2. Agora removes voting metadata, masks common identifiers, deduplicates identical arguments and shuffles them. Each voter investigates one anonymous argument and returns only `evidence` and `reason`. Short packets keep every distinct argument represented, so some text can be truncated. Agents never receive the operator journal or a peer tally. Free text can still reveal the likely view of its author.
+3. Everybody votes privately once more with the arguments and assessments. The final majority decides, subject to mandatory checks. An executable failure still blocks approval. Only final ballots count for agent agreement. Corrections go back to the owner on the original work item. No automatic follow-up tickets are created.
+
+For example, when E3 reports a failed row count, a voter could submit
+
+```json
+{"vote":"NO","evidence":"E3","reason":"Two rows are visible and the spec requires three.","correction":"Render the third row too."}
+```
+
+A valid evidence ID proves only that the referenced card exists. It cannot establish the truth of the reason. A malformed message is retained with its validation error and retried once. A second failure leaves the decision incomplete. No invalid response becomes a yes vote. Treat raw project journals as operator-private. The standalone smoke calibration and historic journals use their own scoring rules.
+
+Use `node agora.cjs status PROJECT` for live totals and `node Agora-audit.cjs PROJECT` in the installation folder for the recorded comparison. In Workspace open a decision to see how the tally changed. `switched` counts individual changes across all paired votes. `changed` counts majority reversals. `improved` and `worsened` compare reversals with the result of the linked checks, before applying any veto. Report an unscored reversal separately when a question has no executable target. Passing examples do not prove full correctness. A reversal alone does not establish a causal benefit from discussion.
 
 ## When each role starts
 
