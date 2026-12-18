@@ -231,7 +231,7 @@ function audit(id) {
         'Invalid disputed decision'
       )
       const ballots = [...q.voters.values()]
-      const verified = voting.verifiesClaims(q.disputePolicy)
+      const verified = voting.verifiedDispute(q.disputePolicy)
       const consensus = q.policy === 'consensus'
       assert(voting.ballotRule(q.policy, ballots, q.disputePolicy).disputed, 'Dispute outside the margin')
       if (e.type === 'Disputed') {
@@ -543,7 +543,7 @@ function audit(id) {
         const dispatched = round.filter(e => e.type === 'Considering')
         const first = round.find(e => e.type === (q.phase === 'single' ? 'Initial ballot' : 'Ballot'))
         const counts =
-          q.disputePolicy === 'consensus-v2' || voting.verifiedConsensus(q.disputePolicy)
+          voting.policyOf(q.disputePolicy).rejects === 'no' || voting.verifiedConsensus(q.disputePolicy)
             ? voting.tally([...q.voters.values()])
             : null
         const unverified = voting.advisoryCount(q)
@@ -571,7 +571,7 @@ function audit(id) {
           comments: q.comments,
           feedbackDelivered: q.delivered,
           yes: counts?.yes ?? q.yes,
-          ...(q.disputePolicy === voting.consensusPolicy
+          ...(voting.policyOf(q.disputePolicy).advisoryNoApproves
             ? { effectiveApprovals: q.comparison.effectiveApprovals, originalRejections: counts.no }
             : {}),
           explicitApprovals: counts?.yes ?? q.yes - defaultApprovals - (q.comparison?.raw?.finalUnsupported || 0),

@@ -8835,10 +8835,9 @@
             ' explicit yes · ' +
             raw.switched +
             ' changed vote<br>' +
-            advisory +
-            ' unverified objections · ' +
-            detail.filter(b => !b.yes && !b.nonblocking && ballotValue(b) === false).length +
-            ' supported objections · ' +
+            (advisory ? advisory + ' advisory objections · ' : '') +
+            detail.filter(b => !b.nonblocking && ballotValue(b) === false).length +
+            ' objections · ' +
             abstained +
             ' abstained'
           : cmp

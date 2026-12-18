@@ -69,6 +69,7 @@ const runtime = [
     'activity',
     'assignments',
     'audit',
+    'ballot-prompts',
     'bridge',
     'browser-review',
     'challenges',

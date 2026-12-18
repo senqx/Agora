@@ -1003,6 +1003,7 @@ test('Versioned workflow promotes only accepted source, keeps candidate diffs an
     'storage',
     'browser-review',
     'voting',
+    'ballot-prompts',
     'disputes'
   ])
   const develop = load('develop'),
@@ -1174,8 +1175,8 @@ test('Executable challenge blocks a passing handoff and remains in the repaired 
   const decision = events.find(e => e.type === 'Decision' && e.challenge === validated.id)
   assert.equal(decision.yes, false)
   assert.ok(decision.comparison.blocked)
-  assert.equal(decision.comparison.raw.finalUnsupported, 1)
-  assert.equal(decision.comparison.effectiveApprovals, decision.ballots.length - 1)
+  assert.equal(decision.comparison.raw.finalUnsupported, 0)
+  assert.equal(decision.comparison.effectiveApprovals, undefined)
   assert.match(decision.text, /1 no .*regression confirmed/)
   assert.doesNotMatch(decision.text, /advisory/)
   assert.equal(load('voting').summary([decision]).unsupported, 0)

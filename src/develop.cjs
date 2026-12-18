@@ -1262,7 +1262,7 @@ async function develop({
         const advice = [
           ...new Set(
             decision.notes
-              .filter(x => session.disputePolicy === voting.consensusPolicy || x.kind !== 'unverified')
+              .filter(x => voting.policyOf(session.disputePolicy).reasoned || x.kind !== 'unverified')
               .map(x => x.kind + ' · ' + x.text)
           )
         ]

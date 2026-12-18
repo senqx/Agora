@@ -148,7 +148,7 @@ async function split({
     signal: new AbortController().signal,
     call: async (a, system, prompt, schema, signal, stage) => {
       assert.doesNotMatch(prompt, /A01|voted no|3–2/)
-      if (disputePolicy === voting.consensusPolicy && ['initial', 'final'].includes(stage)) {
+      if (voting.policyOf(disputePolicy).reasoned && ['initial', 'final'].includes(stage)) {
         assert.match(system, /one short reason/)
         assert.ok(schema.json_schema.schema.anyOf[0].required.includes('reason'))
         const variants = schema.json_schema.schema.anyOf.filter(b => b.properties.vote.enum[0] === 'NO')
@@ -830,30 +830,24 @@ test('Executable-only evidence keeps logical objections private and costs no add
   )
   assert.ok(existing.proof)
 })
-test('New consensus requires a reason for approval, not proof of an unbuilt feature', () => {
-  const read = x =>
-    voting.classify(
-      JSON.stringify(x),
-      { E2: 'Add a filter' },
-      [],
-      false,
-      'Add a filter',
-      true,
-      voting.consensusPolicy,
-      true
-    )
+test('Reasoned consensus requires a reason for approval, not proof of an unbuilt feature', () => {
+  const read = (x, version = voting.consensusPolicy) =>
+    voting.classify(JSON.stringify(x), { E2: 'Add a filter' }, [], false, 'Add a filter', true, version, true)
   const vote = { vote: 'YES', evidence: 'E2' }
   for (const reason of [undefined, '', 'YES', 'OK', 'agree']) assert.throws(() => read({ ...vote, reason }))
   const reason = 'Filtering helps users find urgent work.'
   assert.equal(read({ ...vote, reason }).reason, reason)
   assert.throws(() => read({ ...vote, reason, evidence: 'E9' }))
-  const advisory = read({
+  const objection = {
     ...vote,
     vote: 'NO',
     reason: 'The filter hides unassigned work.',
     correction: 'Include unassigned work.'
-  })
-  assert.ok(advisory.nonblocking && !advisory.proof)
+  }
+  // The current rule keeps an unproven NO as an ordinary NO. consensus-v4 made it advisory.
+  const current = read(objection)
+  assert.ok(!current.nonblocking && !current.proof && !current.yes && current.originalVote === 'NO')
+  assert.ok(read(objection, 'consensus-v4').nonblocking)
   const proven = voting.classify(
     JSON.stringify({
       vote: 'NO',
@@ -874,16 +868,17 @@ test('New consensus requires a reason for approval, not proof of an unbuilt feat
   assert.ok(proven.proof)
   assert.equal(proven.correction, '')
   const concern = { ...vote, vote: 'NO', reason: 'The filter may hide unassigned work.' }
-  assert.ok(read(concern).nonblocking)
+  assert.equal(read(concern).reason, concern.reason)
+  assert.ok(read(concern, 'consensus-v4').nonblocking)
   assert.throws(() => read({ ...concern, reason: '' }))
   assert.throws(() => read({ vote: 'UNCERTAIN', evidence: 'E2' }))
 })
-test('Effective consent preserves original NOs for audit, statistics and old session replay', async t => {
+test('consensus-v4 effective consent preserves original NOs for audit, statistics and replay', async t => {
   const { load } = install(t)
   const file = load('storage').journal(1)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const policy = 'consensus',
-    disputePolicy = voting.consensusPolicy
+    disputePolicy = 'consensus-v4'
   const options = { policy, disputePolicy, executable: true }
   for (const first of [0, 1, 2, 3, 4, 5]) {
     const { result, log } = await split({ ...options, first })
@@ -1156,4 +1151,90 @@ test('One abstention in five allows consensus without discussion', async () => {
   assert.equal(result.comments.length, 0)
   assert.equal(log.filter(e => e.type === 'Decision').length, 1)
   assert(!log.some(e => e.type === 'Discussion'))
+})
+
+test('Current consensus discusses every NO, needs 80% explicit YES and escalates the rest', async t => {
+  const { load } = install(t)
+  const file = load('storage').journal(1)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const policy = 'consensus',
+    disputePolicy = voting.consensusPolicy
+  const uncertain = { vote: 'UNCERTAIN', evidence: 'E1', reason: 'The widget size is unspecified.' }
+  const types = log => log.map(e => e.type)
+  const audit = log => {
+    const time = new Date().toISOString()
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        project: 1,
+        actors: [1, 2, 3, 4, 5].map(id => ({ id })),
+        sessions: [{ id: 1, start: time, votingProtocol: voting.protocol, votingPolicy: policy, disputePolicy }],
+        events: log.map(e => ({ ...e, time, session: 1 }))
+      })
+    )
+    return load('audit').audit(1).sessions[0].decisions
+  }
+
+  // Four YES and one abstention reach 80% without discussion.
+  const abstention = await split({ policy, disputePolicy, first: 4, dissent: uncertain })
+  assert.ok(abstention.result.accepted)
+  assert.ok(!types(abstention.log).includes('Discussion'))
+  assert.equal(audit(abstention.log)[0].abstained, 1)
+
+  // One unproven NO opens discussion. Its reason reaches the author. Four YES on the revote approve.
+  const lone = await split({ policy, disputePolicy, first: 4 })
+  assert.ok(lone.result.accepted)
+  assert.equal(types(lone.log).filter(type => type === 'Discussion').length, 1)
+  assert.ok(!types(lone.log).includes('Disputed'))
+  assert.equal(lone.result.comments.length, 1)
+  assert.equal(lone.log.find(e => e.type === 'Decision').text, 'Approved · 4 yes · 1 no · 0 abstained')
+  assert.equal(audit(lone.log)[0].no, 1)
+  assert.deepEqual(
+    [activity.voteScore(lone.log, 5).total, activity.voteScore(lone.log, 5).matches],
+    [1, 0],
+    'An unproven NO counts toward agent accuracy'
+  )
+
+  // Three YES and two abstentions fall short. The team adopts the Orchestrator proposal.
+  const short = await split({ policy, disputePolicy, first: 3, dissent: uncertain })
+  assert.ok(short.result.accepted)
+  assert.equal(short.result.resolution.source, 'team')
+  assert.equal(audit(short.log).length, 2)
+
+  // A unanimous NO never passes. The Orchestrator sees every reason and the user decides.
+  let asked = 0
+  const rejected = await split({
+    policy,
+    disputePolicy,
+    first: 0,
+    second: 0,
+    operator: async () => {
+      asked++
+      return disputes.revise
+    }
+  })
+  assert.equal(rejected.result.accepted, false)
+  assert.equal(asked, 1)
+  for (const type of ['Discussion', 'Disputed', 'Resolution proposed', 'Dispute resolved'])
+    assert.ok(types(rejected.log).includes(type), type)
+  assert.ok(rejected.log.find(e => e.type === 'Disputed').opposing.some(text => /widget is hidden/.test(text)))
+  assert.equal(rejected.log.find(e => e.type === 'Dispute resolved').source, 'operator')
+  assert.deepEqual(
+    rejected.log.filter(e => e.type === 'Decision').map(e => e.yes),
+    [false, false]
+  )
+
+  const seats = (yesCount, rest) => [
+    ...Array(yesCount).fill({ originalVote: 'YES' }),
+    ...Array(15 - yesCount).fill(rest)
+  ]
+  const rule = ballots => voting.ballotRule(policy, ballots, disputePolicy)
+  const review = ballots => voting.reviewReason(policy, ballots, { disputePolicy, executable: true })
+  assert.ok(rule(seats(12, { originalVote: 'NO' })).ratified)
+  assert.ok(rule(seats(0, { originalVote: 'NO' })).disputed)
+  assert.ok(rule(seats(11, { originalVote: 'UNCERTAIN' })).disputed)
+  assert.ok(rule(seats(14, { originalVote: 'NO', proof: 'T1 · Reset' })).disputed)
+  assert.equal(review(seats(14, { originalVote: 'NO' })), 'Objection')
+  assert.equal(review(seats(14, { originalVote: 'UNCERTAIN' })), null)
+  assert.equal(review(seats(11, { originalVote: 'UNCERTAIN' })), 'Below 80% explicit support')
 })
