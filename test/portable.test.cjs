@@ -782,3 +782,13 @@ test('Legacy projects migrate once without overwriting unrelated files', t => {
   assert.throws(() => storage.migrate(), /Conflicting/)
   assert.equal(JSON.parse(fs.readFileSync(storage.journal(1))).project, 1)
 })
+test('Quoted prose is never read as an option', () => {
+  const { parse } = require('../src/commands.cjs')
+  assert.deepEqual(parse(['answer', '1', '2', '-h']).values, ['1', '2', '-h'])
+  assert.deepEqual(parse(['chat', '0', '--verbose please']).values, ['0', '--verbose please'])
+  assert.deepEqual(parse(['repair', '1', '--help']).values, ['1', '--help'])
+  assert.deepEqual(parse(['project-new', '0', 'Demo', 'A brief', '']).values, ['0', 'Demo', 'A brief', ''])
+  assert.throws(() => parse(['answer', '1', '2', ' ']), { exitCode: 2 })
+  assert.throws(() => parse(['finish', '--force']), { exitCode: 2 })
+  assert.throws(() => parse(['project-new', '0', '--name', 'A brief', 'Works']), { exitCode: 2 })
+})

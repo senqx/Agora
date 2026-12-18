@@ -930,6 +930,33 @@ function createHub({ host, instance, pages }) {
       requireThat(liveRuns.has(p.id), 'No live session')
       return liveRuns.get(p.id).answers.answer(c.request, c.text)
     }
+    // A saved interruption that can no longer be replayed must not hold the project.
+    // Stopping it discards the resume point. Saved checkpoints stay on disk.
+    if (c.op === 'stop' && !liveRuns.has(p.id)) {
+      const r = readJournal(p.id)
+      if (r.recovery && r.status === 'Interrupted') {
+        const session = r.sessions.at(-1)
+        delete r.recovery
+        delete r.recoveryHash
+        r.questions = []
+        for (const t of r.tickets) if (t.session === session?.id && !t.done) t.status = 'Blocked'
+        const event = {
+          id: r.events.length + 1,
+          session: session?.id,
+          time: new Date().toISOString(),
+          type: 'Stopped',
+          text: 'Stopped by operator. The saved interruption was discarded.'
+        }
+        activity.transition(r, event)
+        r.events.push(event)
+        r.status = 'Stopped'
+        storage.ledger(p, r, false)
+        r.workflow = activity.workflow(r)
+        atomic(file, r)
+        remember(r)
+        return { ok: true }
+      }
+    }
     if (c.op === 'stop' || c.op === 'suspend') {
       requireThat(liveRuns.has(p.id), 'No running job')
       if (c.op === 'suspend') {
@@ -980,7 +1007,7 @@ function createHub({ host, instance, pages }) {
       recovery.validate(p, r)
       requireThat(r.team === p.team, 'Restore the original roster through Open activity.')
     } else if (r.recovery && r.status === 'Interrupted') {
-      throw Error('Recover the interrupted activity before starting another session.')
+      throw Error('Recover the interrupted activity, or stop it to discard it, before starting another session.')
     }
     requireThat(
       r.team === p.team && JSON.stringify(actors) === JSON.stringify(r.actors),
@@ -1098,9 +1125,16 @@ function createHub({ host, instance, pages }) {
       r.workflow = activity.workflow(r)
       if (r.running) session.utilization = meter.summary()
       recovery.seal(r)
-      if (checkpoint) handoff.saveStep(p, r)
       atomic(file, r)
       remember(r)
+      // The journal is the record. A checkpoint is an extra copy, so a failed
+      // write is reported and must not end a healthy session.
+      if (checkpoint)
+        try {
+          handoff.saveStep(p, r)
+        } catch (error) {
+          console.error('Checkpoint for project %d event %d failed. %s', p.id, r.events.length, error.message)
+        }
     }
     // Work that outlives its session must not append to the journal or replace
     // the state of a later session.
@@ -1362,8 +1396,12 @@ function createHub({ host, instance, pages }) {
       const p = projects.find(x => x.id === id && !x.deleted)
       requireThat(p, 'Project unavailable')
       storage.interrupt(p, r)
-      handoff.saveStep(p, r)
       atomic(journalFile(id), r)
+      try {
+        handoff.saveStep(p, r)
+      } catch (error) {
+        console.error('Checkpoint for project %d failed. %s', id, error.message)
+      }
     }
     return r || {}
   }
@@ -1408,7 +1446,15 @@ function createHub({ host, instance, pages }) {
       remember(r)
     }
   }
-  for (const p of projects) if (!p.deleted && p.team != null) restart(p)
+  // One unreadable project must not keep every other team offline. Its files are
+  // left untouched, and its own commands report the fault when used.
+  for (const p of projects)
+    if (!p.deleted && p.team != null)
+      try {
+        restart(p)
+      } catch (error) {
+        console.error('Project %d could not be checked at startup. %s', p.id, error.message)
+      }
   const modelRegistry = require('./registry.cjs')
   async function catalog() {
     const cfg = modelRegistry.load()

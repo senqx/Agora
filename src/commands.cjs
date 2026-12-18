@@ -62,7 +62,10 @@ const groups = {
     ],
     pause: ['PROJECT', 'Pause in memory. Use resume in the same process.'],
     resume: ['PROJECT', 'Continue a paused session.'],
-    stop: ['PROJECT', 'Cancel the session. Use suspend to keep a recoverable checkpoint.'],
+    stop: [
+      'PROJECT',
+      'Cancel the session. Use suspend to keep a recoverable checkpoint. On an interrupted project this discards the saved interruption.'
+    ],
     repair: ['PROJECT REPORT', 'Submit a quoted bug report.'],
     chain: ['PROJECT', 'Inspect the activity chain.'],
     history: ['PROJECT [KEY]', 'List or open archived activity.'],
@@ -94,6 +97,9 @@ const canonical = name => (Object.hasOwn(aliases, name) ? aliases[name] : name)
 const structured = new Set(['teams', 'projects', 'agents', 'models', 'status', 'watch', 'disputes'])
 const line = text => String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')
 const usage = op => [op, commands[op][0], structured.has(op) ? '[--json]' : ''].filter(Boolean).join(' ')
+// Quoted prose from the user. It can begin with dashes and is never an option.
+const prose = new Set(['TEXT', 'REPORT', 'BRIEF', 'CRITERIA'])
+const fieldsOf = op => (commands[op][0] ? commands[op][0].split(' ').map(f => f.replace(/[[\]]/g, '')) : [])
 function invalid(message) {
   throw Object.assign(Error(message), { exitCode: 2 })
 }
@@ -153,6 +159,11 @@ function validate(op, values) {
       if (key === 'TEAM' && ['bind', 'unbind'].includes(op) && value === '*') continue
       if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(+value) || (key !== 'TEAM' && +value === 0)) fail()
     }
+    if (prose.has(key)) {
+      // The service accepts a project without acceptance criteria.
+      if (!value.trim() && key !== 'CRITERIA') fail()
+      continue
+    }
     if (!value.trim() || (value.startsWith('--') && !['run', 'team-new', 'launch', 'smoke', 'import'].includes(op)))
       fail()
   }
@@ -196,7 +207,10 @@ function parse(argv) {
   }
   if (['-V', '--version'].includes(name)) return console.log(require('../package.json').version)
   const op = canonical(name)
-  if (!commands[op] || values.includes('--help') || values.includes('-h')) return help(op, values.includes('--json'))
+  if (!commands[op]) return help(op, values.includes('--json'))
+  const fields = fieldsOf(op)
+  if (values.some((value, i) => ['--help', '-h'].includes(value) && !prose.has(fields[i])))
+    return help(op, values.includes('--json'))
   const json = structured.has(op) && values.at(-1) === '--json'
   if (json) values.pop()
   validate(op, values)

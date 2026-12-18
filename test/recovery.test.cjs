@@ -537,6 +537,21 @@ test(
     const disputed = decisions.find(d => d.resolution?.source === 'operator')
     assert.equal(disputed.accepted, true)
     assert.equal(decisions.find(d => d.id === disputed.resolution.vote).resolutionOf, disputed.id)
+    // The reply settled one decision. It must not bind any later vote.
+    assert(!end.events.some(e => e.type === 'Voting' && JSON.stringify(e.cards).includes('Disputed decision')))
+    // An interruption that will not be recovered can be discarded. Only then can a new session start.
+    const spare = copy.hub.openActivity({ bundle: JSON.parse(JSON.stringify(bundle)), name: 'Delta' })
+    const drop = op => copy.hub.projectRuntime({ op, project: spare.project, session: 1, registry: true })
+    assert(activity.workflow(copy.hub.journal(spare.project)).actions.includes('stop'))
+    assert.throws(() => drop('start'), /stop it to discard it/)
+    assert.deepEqual(drop('stop'), { ok: true })
+    const dropped = copy.hub.journal(spare.project)
+    assert.equal(dropped.status, 'Stopped')
+    assert.equal(dropped.recovery, undefined)
+    assert.deepEqual(dropped.questions, [])
+    assert.deepEqual(dropped.workflow.actions, ['start'])
+    assert.throws(() => drop('stop'), /No running job/)
+    assert.equal(copy.load('audit').audit(spare.project).sessions.length, 1)
     // A partial gzip or tampered digest must not make an earlier checkpoint unusable.
     const [latest, prior] = handoffStore.savedSteps(1)
     const stepPath = storage.safe('projects', '1', 'checkpoints', latest + '.json.gz')

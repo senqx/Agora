@@ -481,7 +481,7 @@ function workflow(r) {
   const last = events.at(-1)
   const state = (name, actions = [], extra = {}) => ({ state: name, actions, head: last?.id || 0, ...extra })
   if (!r.running) {
-    if (last?.type === 'Interrupted' && r.recovery) return state('Interrupted', ['recover', 'save-activity'])
+    if (last?.type === 'Interrupted' && r.recovery) return state('Interrupted', ['recover', 'save-activity', 'stop'])
     if (['Stopped', 'Blocked', 'Interrupted', 'Ready for inspection'].includes(last?.type))
       return state(last.type, ['start'])
     return state('Idle', ['start'])

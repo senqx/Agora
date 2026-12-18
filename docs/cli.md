@@ -67,7 +67,7 @@ node agora.cjs help run --json
 | `disputes PROJECT [--json]` | Show decisions resolved independently, by a team-approved orchestrator proposal, by you, or still pending. |
 | `pause PROJECT` | Pause in memory. Use resume in the same process. |
 | `resume PROJECT` | Continue a paused session. |
-| `stop PROJECT` | Cancel the session. Use suspend to keep a recoverable checkpoint. |
+| `stop PROJECT` | Cancel the session. Use suspend to keep a recoverable checkpoint. On an interrupted project this discards the saved interruption. |
 | `repair PROJECT REPORT` | Submit a quoted bug report. |
 | `chain PROJECT` | Inspect the activity chain. |
 | `history PROJECT [KEY]` | List or open archived activity. |

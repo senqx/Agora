@@ -1402,7 +1402,9 @@ async function develop({
     signal.throwIfAborted()
     if (!answer?.trim()) blocked('No direction received for ' + stage + '.')
     if (item) item.status = before
-    directions.push(stage + ' — ' + answer.trim())
+    // A reply to one disputed decision settles that item only. It reaches the owner
+    // through the resolution and must not bind later, unrelated votes.
+    if (stage !== 'Disputed decision') directions.push(stage + ' — ' + answer.trim())
     const request = r.events.findLast(
       e =>
         e.type === 'Input received' &&

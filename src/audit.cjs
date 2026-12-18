@@ -429,8 +429,12 @@ function audit(id) {
         const first = round.find(e => e.type === 'Ballot')
         const defaultApprovals = round.filter(e => e.type === 'Ballot' && e.yes && e.defaulted).length
         const complete = new Set(dispatched.map(e => e.actor)).size === roster.size
-        if (session.end && q.comments && events.at(-1)?.type !== 'Interrupted')
-          assert(q.delivered, 'Feedback delivery missing')
+        // An interruption can fall between a decision and its feedback. That also
+        // holds when the operator later discarded the interruption.
+        const cut =
+          events.at(-1)?.type === 'Interrupted' ||
+          (events.at(-1)?.type === 'Stopped' && events.at(-2)?.type === 'Interrupted')
+        if (session.end && q.comments && !cut) assert(q.delivered, 'Feedback delivery missing')
         return {
           id: q.id,
           question: q.question,

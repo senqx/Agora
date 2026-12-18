@@ -8286,6 +8286,8 @@
     }
     function projectDock() {
       const { votes } = projectData()
+      const total = projectEvents().length,
+        n = projectCursor < 0 ? total : projectCursor + 1
       const transport = historical()
         ? '<input aria-label="Project history" type=range min=0 max="' +
           (total - 1) +
@@ -8308,7 +8310,10 @@
               ? '<button title="Save the checkpoint and release this team" onclick="runLocal(\'suspend\')">Suspend</button>'
               : '')
           : journalData?.workflow?.actions.includes('recover')
-            ? '<button onclick="runLocal(\'recover\')">Resume activity</button>'
+            ? '<button onclick="runLocal(\'recover\')">Resume activity</button>' +
+              (journalData.workflow.actions.includes('stop')
+                ? '<button title="Give up this saved session so that a new one can start. Saved steps stay available." onclick="discardSaved()">Discard</button>'
+                : '')
             : '<button onclick="modelSetup()">Local model</button>'
       checkpointChain(projectSlice(), pendingInput() + transport)
       text('queueHint', projectStatus())
@@ -8485,6 +8490,10 @@
         if (taskDialog.open) text('taskError', e.message)
         else mapNotice(e.message)
       }
+    }
+    function discardSaved() {
+      if (confirm('Discard this interrupted session? It cannot be resumed afterwards. Saved steps stay available.'))
+        runLocal('stop')
     }
     function projectBoard() {
       const el = $('projectUpdates')

@@ -52,7 +52,7 @@ node agora.cjs recover 1
 node agora.cjs watch 1
 ```
 
-Use your own project ID. `stop` cancels the job. The older `run --distributed --resume` command reuses compatible work in a new integration session. It does not continue a pending ballot.
+Use your own project ID. `stop` cancels the job. On an interrupted project, `stop` or **Discard** in Workspace discards the saved interruption so a new session can start. Saved checkpoints stay on disk. The older `run --distributed --resume` command reuses compatible work in a new integration session. It does not continue a pending ballot.
 
 ## Restore a completed step
 
