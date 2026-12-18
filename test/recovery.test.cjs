@@ -148,6 +148,20 @@ async function split({
     signal: new AbortController().signal,
     call: async (a, system, prompt, schema, signal, stage) => {
       assert.doesNotMatch(prompt, /A01|voted no|3–2/)
+      if (disputePolicy === voting.consensusPolicy && ['initial', 'final'].includes(stage)) {
+        assert.match(system, /one short reason/)
+        assert.ok(schema.json_schema.schema.anyOf[0].required.includes('reason'))
+        const variants = schema.json_schema.schema.anyOf.filter(b => b.properties.vote.enum[0] === 'NO')
+        for (const variant of variants)
+          assert.ok(
+            variants.some(
+              other =>
+                other.properties.kind?.enum[0] === variant.properties.kind?.enum[0] &&
+                !other.required.includes('correction')
+            )
+          )
+      }
+
       const isSecond = prompt.includes('Adopt the orchestrator')
       if (isSecond && second === null && a.id === 1) return { raw: 'invalid' }
       const value =
@@ -816,6 +830,54 @@ test('Executable-only evidence keeps logical objections private and costs no add
   )
   assert.ok(existing.proof)
 })
+test('New consensus requires a reason for approval, not proof of an unbuilt feature', () => {
+  const read = x =>
+    voting.classify(
+      JSON.stringify(x),
+      { E2: 'Add a filter' },
+      [],
+      false,
+      'Add a filter',
+      true,
+      voting.consensusPolicy,
+      true
+    )
+  const vote = { vote: 'YES', evidence: 'E2' }
+  for (const reason of [undefined, '', 'YES', 'OK', 'agree']) assert.throws(() => read({ ...vote, reason }))
+  const reason = 'Filtering helps users find urgent work.'
+  assert.equal(read({ ...vote, reason }).reason, reason)
+  assert.throws(() => read({ ...vote, reason, evidence: 'E9' }))
+  const advisory = read({
+    ...vote,
+    vote: 'NO',
+    reason: 'The filter hides unassigned work.',
+    correction: 'Include unassigned work.'
+  })
+  assert.ok(advisory.nonblocking && !advisory.proof)
+  const proven = voting.classify(
+    JSON.stringify({
+      vote: 'NO',
+      kind: 'failure',
+      evidence: 'E2',
+      reason: 'Score did not reset.',
+      required: 'T1',
+      observed: 'FAIL'
+    }),
+    { E2: 'Reset score' },
+    [{ id: 'T1', name: 'Reset', steps: [['click', '#reset']], passed: false }],
+    false,
+    'Reset score',
+    true,
+    voting.consensusPolicy,
+    true
+  )
+  assert.ok(proven.proof)
+  assert.equal(proven.correction, '')
+  const concern = { ...vote, vote: 'NO', reason: 'The filter may hide unassigned work.' }
+  assert.ok(read(concern).nonblocking)
+  assert.throws(() => read({ ...concern, reason: '' }))
+  assert.throws(() => read({ vote: 'UNCERTAIN', evidence: 'E2' }))
+})
 test('Effective consent preserves original NOs for audit, statistics and old session replay', async t => {
   const { load } = install(t)
   const file = load('storage').journal(1)
@@ -823,13 +885,23 @@ test('Effective consent preserves original NOs for audit, statistics and old ses
   const policy = 'consensus',
     disputePolicy = voting.consensusPolicy
   const options = { policy, disputePolicy, executable: true }
-  for (const first of [0, 3, 5]) {
+  for (const first of [0, 1, 2, 3, 4, 5]) {
     const { result, log } = await split({ ...options, first })
     assert.ok(result.accepted)
     assert.equal(result.comparison.effectiveApprovals, 5)
     assert.equal(result.comparison.raw.finalYes, first)
     assert.equal(result.comparison.raw.finalUnsupported, 5 - first)
-    assert.ok(!log.some(e => ['Disputed', 'Discussion', 'Assessment'].includes(e.type)))
+    assert.ok(!log.some(e => e.type === 'Disputed'))
+    assert.equal(log.filter(e => e.type === 'Discussion').length, first < 4 ? 1 : 0)
+    assert.equal(log.filter(e => e.type === 'Assessment').length, first < 4 ? 5 : 0)
+    assert.equal(log.filter(e => e.type === 'Ballot').length, first < 4 ? 5 : 0)
+    if (first === 4) assert.ok(result.notes.some(n => n.kind === 'unverified' && n.text.includes('widget is hidden')))
+    if (first === 3) {
+      const exchange = log.find(e => e.type === 'Discussion').claims.join(' ')
+      assert.match(exchange, /widget is visible/)
+      assert.match(exchange, /widget is hidden/)
+      assert.doesNotMatch(exchange, /A01|voted no|\bYES\b|\bNO\b/i)
+    }
     const d = log.find(e => e.type === 'Decision')
     assert.equal(d.ballots.filter(b => b.originalVote === 'NO').length, 5 - first)
     assert.equal(require('../src/activity.cjs').voteScore(log, 5).matches, first === 5 ? 1 : 0)
@@ -863,14 +935,25 @@ test('Effective consent preserves original NOs for audit, statistics and old ses
     ...Array(7).fill({ originalVote: 'NO', nonblocking: true })
   ]
   const rule = () => voting.ballotRule(policy, ballots, disputePolicy)
+  const review = () => voting.reviewReason(policy, ballots, { disputePolicy, executable: true })
+  assert.equal(review(), 'Below 80% explicit support')
+  for (const dissent of [0, 1, 3, 4, 7, 11, 12, 14, 15]) {
+    ballots.fill({ originalVote: 'YES' })
+    ballots.fill({ originalVote: 'NO', nonblocking: true }, 0, dissent)
+    assert.equal(review(), dissent >= 4 ? 'Below 80% explicit support' : null)
+    assert.equal(rule().effectiveApprovals, 15)
+  }
+  ballots.fill({ originalVote: 'YES' }, 0, 8)
+  ballots.fill({ originalVote: 'NO', nonblocking: true }, 8)
   assert.equal(voting.ballotRule(policy, ballots, 'consensus-v3').ratified, false)
   assert.equal(rule().effectiveApprovals, 15)
   ballots.fill({ originalVote: 'UNCERTAIN' }, 0, 3)
   assert.ok(rule().ratified)
   ballots[3] = { originalVote: 'UNCERTAIN' }
   assert.ok(!rule().ratified && rule().disputed)
-  ballots.fill({ originalVote: 'YES' }, 0, 4)
+  ballots.fill({ originalVote: 'YES' })
   ballots[0] = { originalVote: 'NO', proof: 'T1 failed' }
+  assert.equal(review(), 'Objection or clarification')
   assert.ok(!rule().ratified && rule().disputed)
   assert.equal(
     (await split({ ...options, first: 0, check: { passed: false, text: 'Failed gate' } })).result.accepted,
@@ -1013,7 +1096,8 @@ test('A failed ballot can resume in the same session without repeating completed
         res.writeHead(503)
         return res.end('{}')
       }
-      content = votes === 16 || votes === 17 ? {} : { vote: 'YES', evidence: 'E2' }
+      content =
+        votes === 16 || votes === 17 ? {} : { vote: 'YES', evidence: 'E2', reason: 'The widget has a clear owner.' }
     } else if (system.includes('Confirm the assignment'))
       content = { plan: 'Complete the assigned task.', answer: 'task plan' }
     else if (user.startsWith('Suggest project skills'))

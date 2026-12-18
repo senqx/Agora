@@ -385,7 +385,7 @@ function audit(id) {
           'Missing initial responses or repeated discussion'
         )
         if (voting.verifiesClaims(q.disputePolicy))
-          assert.deepEqual(e.claims, voting.verifiedClaims([...q.initial.values()], q.cards))
+          assert.deepEqual(e.claims, voting.reviewClaims([...q.initial.values()], q.cards, q.disputePolicy))
         q.phase = 'discussion'
       } else if (e.type === 'Final voting') {
         assert(q.phase === 'discussion' && q.discussion.size === roster.size, 'Incomplete or repeated exchange')

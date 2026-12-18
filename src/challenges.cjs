@@ -207,4 +207,5 @@ async function examine({
     return event('Challenge validated', 'Reproduced three times and independently confirmed twice.', proof)
   }
 }
-module.exports = { schema, prompt, candidate, reproduced, agrees, examine }
+const reasonedPrompt = prompt.replace('reason, correction and challenge', 'reason and challenge')
+module.exports = { schema, prompt, reasonedPrompt, candidate, reproduced, agrees, examine }

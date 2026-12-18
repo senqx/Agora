@@ -96,7 +96,7 @@ node agora.cjs status 1
 node agora.cjs disputes 1
 ```
 
-Default consensus needs 80% effective approvals and no proven objection. Unsupported NOs count toward approval. Abstentions do not. If a dispute persists, the orchestrator gets one resolution vote under the same rule. If that fails, reply in the orchestrator chat or use the **actual request ID** in `node agora.cjs answer 1 REQUEST_ID "Your direction"`. The user’s direction is binding. Mandatory checks still apply. Read [states, thresholds and escalation](decisions-and-recovery.md).
+Default consensus needs 80% effective approvals and no proven objection. Each YES needs a brief reason. A proven objection or fewer than 80% explicit YES votes prompts one anonymous review and a second ballot. Unsupported NOs count toward approval. Abstentions do not. If a dispute persists, the orchestrator gets one resolution vote under the same rule. If that fails, reply in the orchestrator chat or use the **actual request ID** in `node agora.cjs answer 1 REQUEST_ID "Your direction"`. The user’s direction is binding. Mandatory checks still apply. Read [states, thresholds and escalation](decisions-and-recovery.md).
 
 ## 6. Inspect delivery
 

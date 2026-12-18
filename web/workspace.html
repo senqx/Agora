@@ -8907,7 +8907,7 @@
               '<p>' +
               esc(v.reason) +
               '</p>' +
-              (v.correction ? '<p>' + esc(v.correction) + '</p>' : '') +
+              (v.correction ? '<p><strong>Possible fix</strong> · ' + esc(v.correction) + '</p>' : '') +
               (v.first
                 ? '<details><summary>Initial reason</summary><p>' + esc(v.first.reason) + '</p></details>'
                 : '') +

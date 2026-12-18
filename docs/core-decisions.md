@@ -36,7 +36,7 @@ The current default is `consensus-v4`. Each required voter submits a private bal
 
 | Input | Effect | Reason |
 | --- | --- | --- |
-| Explicit YES | One approval | The voter supports the submission. |
+| Explicit YES | One approval | Cite a card and explain a concrete benefit or fit in one short sentence. A new feature has no executable result yet. |
 | Valid NO without verified support | One effective approval. Preserve the NO and reason. | A speculative objection must not become a veto by withholding consent. |
 | Proven objection | Prevent ordinary approval and follow the evidence or dispute path. | A single reproducible failure can outweigh fourteen mistaken approvals. |
 | UNCERTAIN | Abstention. Keep the seat in the denominator. | Missing information is different from a claim the reviewer tried and failed to prove. |
@@ -45,11 +45,15 @@ The current default is `consensus-v4`. Each required voter submits a private bal
 
 **Threshold.** Require at least `ceil(0.8 × voters)` effective approvals, no proven objection and passing mandatory gates. The 80% threshold limits abstentions. It does not establish 80% confidence. With 15 voters, three abstentions can pass and four require review. A close raw split alone does not trigger a dispute.
 
-**Why the rule changed.** In version 3, eight YES and seven unsupported NO votes gave eight approvals out of fifteen. No verified objection existed, yet the same component returned for revision. Version 4 records the same raw votes and gives fifteen effective approvals. It applies this rule to resolution ballots too. Existing sessions retain their recorded policy.
+**Why the rule changed.** In version 3, eight YES and seven unsupported NO votes gave eight approvals out of fifteen. No verified objection existed, yet the same component returned for revision. In version 4 this initial split requires discussion. If the final split is unchanged, it gives fifteen effective approvals. It applies this rule to resolution ballots too. Existing sessions retain their recorded policy.
 
-**The cost of this choice.** Even fifteen valid unsupported NOs can pass. A real defect that nobody can demonstrate may escape. Preserve the reasons and report explicit and effective support separately. Improve coverage and independently inspect outcomes. Never describe fifteen default approvals as unanimous endorsement.
+**The cost of this choice.** Fifteen valid unsupported NOs force a discussion. If the second ballot is identical and mandatory checks pass, the decision passes. A real defect that nobody can demonstrate may escape. Preserve the reasons and report explicit and effective support separately. Improve coverage and independently inspect outcomes. Never describe fifteen default approvals as unanimous endorsement.
 
-**Bound discussion.** Skip the second round when the rule is satisfied. For unresolved supported objections or excessive abstentions, review anonymous evidence once and vote privately again. A persistent dispute can go through independent investigation and one orchestrator resolution proposal. If unresolved, ask the user. Unlimited discussion encourages imitation and consumes tokens without adding evidence.
+**Bound discussion.** For an ordinary decision, require one anonymous review and a second private ballot when fewer than 80% explicitly say YES or even one objection has proof. A validated challenge blocks directly. With 15 voters, 11 YES and four unsupported NOs require review. Twelve YES and three unsupported NOs can pass immediately. Count abstentions in the denominator. Apply the effective threshold to the final ballot. Unsupported objections alone cannot cause a dispute or another review.
+
+**Explain both sides.** A bare YES cannot tell a reviewer what the voter understood. A proposal to add filtering can cite faster triage without proving the unbuilt feature works. A NO needs a brief reason. Suggest a correction if known. Retain unverified concerns as advice for the owner even when the proposal passes. Require independent evidence before it can block work. Distribute distinct reasons from both sides for inspection without names, vote labels or interim totals. Treat peer explanations as opinions. Recheck them against the proposal and tests. A valid sentence cannot guarantee comprehension.
+
+**Limit escalation.** A persistent dispute can go through independent investigation and one orchestrator resolution proposal with a single vote and no recursive discussion. If unresolved, ask the user. Unlimited discussion encourages imitation and consumes tokens without adding evidence.
 
 **Pay for verification in stages.** In executable review, check a cited failed test or let any voter propose a small structured browser reproduction on an eligible pilot or handoff. Require actions and an assertion. Reject setup failures and flaky results before involving peers. Require three consistent executions and two independent predictions of expected behavior. Exclude the author and reporters from that panel. Limit the panel to one candidate per handoff vote. Reproducing a wrong expectation three times still gives a wrong test. See [executable challenges](workflow.md#executable-challenges).
 

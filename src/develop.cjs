@@ -1260,7 +1260,11 @@ async function develop({
       })
       if (decision.notes.length) {
         const advice = [
-          ...new Set(decision.notes.filter(x => x.kind !== 'unverified').map(x => x.kind + ' · ' + x.text))
+          ...new Set(
+            decision.notes
+              .filter(x => session.disputePolicy === voting.consensusPolicy || x.kind !== 'unverified')
+              .map(x => x.kind + ' · ' + x.text)
+          )
         ]
         if (advice.length)
           event('Advisory notes', advice.join('\n'), { actor: 0, to: maker.id, sourceDecision: decision.id })
