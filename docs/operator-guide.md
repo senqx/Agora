@@ -1,6 +1,6 @@
 # Agora operator guide
 
-[Quickstart](../README.md#quickstart) · [Models](#local-models-and-the-team-smoke-test) · [CLI](#terminal-reference) · [Review](#parallel-work-and-private-voting) · [Recovery](#operator-direction) · [Troubleshooting](#troubleshooting)
+[Quickstart](../README.md#quickstart) · [Models](#local-models-and-the-team-smoke-test) · [CLI](#terminal-reference) · [Team workflow](workflow.md) · [Review](#parallel-work-and-private-voting) · [Recovery](#operator-direction) · [Troubleshooting](#troubleshooting)
 
 ## Start here
 

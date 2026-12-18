@@ -134,7 +134,7 @@ async function handshake({ item, actor, type, call, event, signal, fixtureBefore
   const deliverable = type === 'Stage plan' && fixedStages ? 'pilot checkpoint and handoff' : outputs[type]
   if (!deliverable) throw Error('Unknown assignment type ' + type)
   const cases = item.contract?.examples || []
-  const meta = { actor: actor.id, ticket: item.id, stage: item.title || type }
+  const meta = { actor: actor.id, ticket: item.id, stage: item.title || type, workType: type }
   while (state.attempts < handoffLimit) {
     signal.throwIfAborted()
     const attempt = ++state.attempts

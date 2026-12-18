@@ -154,6 +154,21 @@ function selectRuntime(session, actor, ballot, type) {
   const assigned = writing ? session.implementation : session.assignments.find(s => s.actor === actor)
   return { ...assigned, actor, mode: ballot ? 'vote' : writing ? 'implementation' : 'team' }
 }
+// The same seat can draft tests on the implementation model and then vote on
+// its own smaller model. A human-readable ticket title is never a routing key.
+function eventModel(session, { actor, type, workType }) {
+  const writing = [
+    'Submitted',
+    'Working',
+    'Repair',
+    'Invalid tests',
+    'Verifying tests',
+    'Test verification',
+    'Invalid contribution',
+    'Invalid patch'
+  ]
+  return selectRuntime(session, actor, false, workType || (writing.includes(type) ? 'Implementation' : type)).model
+}
 async function develop({
   meter,
   gate,
@@ -212,7 +227,8 @@ async function develop({
     const start = Date.now()
     if (body) {
       if (pool.active >= pool.slots) {
-        if (!cancel) event('Queued', 'Waiting for a model slot', { actor })
+        const slot = { actor, workType: current.mode === 'implementation' ? 'Implementation' : undefined }
+        if (!cancel) event('Queued', 'Waiting for a model slot', slot)
         const leave = meter?.begin('queue')
         await new Promise(resolve => pool.waiters.push(resolve))
         leave?.()
@@ -226,7 +242,7 @@ async function develop({
             throw err
           }
         }
-        if (!cancel && !signal.aborted) event('Generating', 'Model slot acquired', { actor })
+        if (!cancel && !signal.aborted) event('Generating', 'Model slot acquired', slot)
       } else pool.active++
     }
     const done = body && meter?.begin('model', actor)
@@ -875,7 +891,8 @@ async function develop({
     if (!ballot && /^WAIT_FOR_INPUT[\s:]*$/i.test(msg?.message?.content?.trim())) {
       if (clarifications >= 1) blocked('A' + a.id + ' could not formulate a clarification. No draft was submitted.')
       event('Draft retry', 'A' + a.id + ' requested input without a question. Asking for a complete response.', {
-        actor: a.id
+        actor: a.id,
+        workType: job?.type
       })
       return ask(
         a,
@@ -912,7 +929,10 @@ async function develop({
       return ask(a, instruction, limit, false, cancel, complete, clarifications + 1)
     }
     if (job?.wiring && msg?.finish_reason === 'length' && !job.shrunk) {
-      event('Draft retry', 'Incomplete wiring discarded. Retrying just the integration script.', { actor: a.id })
+      event('Draft retry', 'Incomplete wiring discarded. Retrying just the integration script.', {
+        actor: a.id,
+        workType: job.type
+      })
       return ask(
         a,
         instruction + '\nStrictly limit output to 1300 tokens. JavaScript only, no comments or helper implementations.',
@@ -925,7 +945,10 @@ async function develop({
       )
     }
     if (job?.type === 'Implementation' && msg?.finish_reason === 'length' && !job.shrunk) {
-      event('Draft retry', 'Document exceeded the budget. Requesting a compact rewrite.', { actor: a.id })
+      event('Draft retry', 'Document exceeded the budget. Requesting a compact rewrite.', {
+        actor: a.id,
+        workType: job.type
+      })
       return ask(
         a,
         instruction +
@@ -946,7 +969,10 @@ async function develop({
             a.id +
             ' returned two truncated drafts. Review model limits before retrying. No ballot opened for this draft.'
         )
-      event('Draft retry', 'Incomplete draft discarded. Requesting a shorter complete version.', { actor: a.id })
+      event('Draft retry', 'Incomplete draft discarded. Requesting a shorter complete version.', {
+        actor: a.id,
+        workType: job?.type
+      })
       return ask(
         a,
         instruction +
@@ -969,7 +995,7 @@ async function develop({
         job?.type === 'Review'
           ? 'Incomplete QA summary discarded. Using executable results.'
           : 'The response reached its output limit. Review the recorded partial text.',
-        { actor: a?.id || 0 }
+        { actor: a?.id || 0, workType: job?.type }
       )
       if (job?.type === 'Review') return 'No complete QA assessment. Use the executable results.'
     }
@@ -1443,6 +1469,7 @@ async function develop({
         if (attempt > 1 || job.notes) {
           event('Investigating', 'Checking requested changes against the brief.', {
             actor: agent.id,
+            workType: type,
             stage: type,
             attempt
           })
@@ -1455,6 +1482,7 @@ async function develop({
         }
         event(type === 'Proposal' ? 'Planning' : 'Preparing', order, {
           actor: agent.id,
+          workType: type,
           attempt,
           stage: item?.title || type,
           ticket: item?.id ?? ticket?.id
@@ -1513,20 +1541,28 @@ async function develop({
           }
         }
         if (type === 'Acceptance scenarios') {
-          job.format = item?.milestone ? checks.stageTests(item.explore) : checks.format
+          // If trying an uncovered button is unproductive, leave the remaining
+          // attempts open to other paths. Never choose the expected result here.
+          const buttons = item?.explore && attempt <= 2 && frozen ? checks.untriedButtons(job.observations, frozen) : []
+          job.format = item?.milestone ? checks.stageTests(item.explore, interfaces, buttons) : checks.format
           if (item?.milestone) {
             job.independentTest = true
-            if (interfaces) {
-              instruction +=
-                '\nUse the actual observed controls below. A fixture only sets initial state. If you supply one, the NEXT action must be a click, key or swipe. Never use a fixture to test a fresh load. For fresh load use actions: [].'
+            if (buttons.length) {
+              job.scenarios = true
+              instruction =
+                'Write executable browser tests. Explore a visible button missing from the approved suite. Pick one of ' +
+                JSON.stringify(buttons) +
+                '. Write exactly one new case. Start from a fresh page, click that button once, and assert its effect. Derive the expected value from the stated requirements. For an HTML attribute use kind attr with selector, attribute and expected. Name the behavior actually checked. The assertion must fail without that click. Return only JSON matching the schema.'
+            } else if (interfaces) {
+              instruction += '\nUse the actual observed controls below. Never predict a random initial position.'
               if (interfaces.fixtureBefore?.length)
                 instruction +=
-                  '\nEach test using any of these actions must begin with a fixture: ' +
-                  interfaces.fixtureBefore.join(', ') +
-                  '. Never predict a random initial position.'
-              if (interfaces.fixture)
+                  '\nUse this fixture contract: ' +
+                  JSON.stringify(interfaces.fixture) +
+                  '. A numeric length N means an array of N numbers. Supply that field as {"entries":[{"index":0,"value":1}]} with your own indices and values. Indexing starts at 0. Unlisted positions are zero. Agora expands it into the flat array for the page. Plan the indices for your action before writing the case.'
+              else if (interfaces.fixture)
                 instruction +=
-                  '\nFixture format example (adapt the values to your test): ' +
+                  '\nExample fixture shape. Choose values for the required behavior. ' +
                   JSON.stringify(
                     Object.fromEntries(
                       Object.entries(interfaces.fixture).map(([key, n]) => [key, n === 'number' ? 0 : Array(n).fill(0)])
@@ -1650,7 +1686,7 @@ async function develop({
         }
         if (type === 'Acceptance scenarios') {
           try {
-            const added = checks.compile(draft, job.observations)
+            const added = checks.compile(draft, job.observations, interfaces?.fixture)
             checks.validateFixtures(added, interfaces?.fixture, interfaces?.fixtureBefore)
             const proposal = item?.milestone ? checks.extend(frozen, added, item.explore) : JSON.stringify(added)
             const mapInput = item?.milestone === 2 && interfaces?.swipesAsArrows
@@ -1789,6 +1825,7 @@ async function develop({
               job.attempt--
               event('Draft retry', 'Testing a different candidate for ' + item.title, {
                 actor: agent.id,
+                workType: type,
                 ticket: item.id
               })
             }
@@ -1809,6 +1846,7 @@ async function develop({
           if (item) item.status = 'Repair'
           event('Unchanged draft', 'This draft already failed review. Advancing recovery without a duplicate vote.', {
             actor: agent.id,
+            workType: type,
             stage: type,
             attempt
           })
@@ -3045,11 +3083,20 @@ async function develop({
         let prompt =
           checks.instruction.replace(
             'Write three distinct deterministic cases.',
-            explore ? 'Write one deterministic case.' : 'Write two or three deterministic cases.'
+            explore
+              ? 'Write one deterministic case.'
+              : interfaces?.fixtureBefore?.length
+                ? 'Write exactly two deterministic cases. Each tests one effect. Use at most one action per case. The assertion must measure that action alone.'
+                : 'Write two or three deterministic cases.'
           ) +
           ' ' +
           scope +
-          ' For random state, begin with kind fixture, selector body and value a JSON string passed to window.loadFixture. Then exercise a real action. For swipe use the target selector and value left, right, up or down. Test visible results. Do not just count a fixed ID. Output ONLY new cases.'
+          (interfaces?.fixtureBefore?.length
+            ? ' In each case put fixture between name and actions. For ' +
+              interfaces.fixtureBefore.join(' or ') +
+              ' supply the initial state as a fixture object. Agora serializes it for window.loadFixture before your first action. Do not put setup inside actions. For a fresh load set fixture to null and actions to [].'
+            : ' For random state, begin with kind fixture, selector body and value a JSON string passed to window.loadFixture. Then exercise a real action. For a fresh load use actions: [].') +
+          ' For swipe use the target selector and value left, right, up or down. Test visible results. Do not just count a fixed ID. Output ONLY new cases.'
         if (explore)
           prompt = prompt.replace(
             'For an interaction, the final assertion must fail if the last action is omitted.',
@@ -3451,6 +3498,7 @@ function submittedDocument(answer) {
 // The module is the workflow itself. Its parsing helpers are attached for the service and the tests.
 module.exports = Object.assign(develop, {
   selectRuntime,
+  eventModel,
   repairSource,
   changeSet,
   codeSubmission,

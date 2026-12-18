@@ -81,8 +81,17 @@ function consistent(suite) {
   }
   return suite
 }
-// Authors can only append cases to the frozen regression suite.
-function stageTests(explore) {
+// Offer an untried control to the exploratory tester. The tester derives the
+// assertion from the brief, independently of the behavior of the current page.
+function untriedButtons(observations, previous) {
+  const clicked = new Set(parse(previous).flatMap(c => c.steps.filter(([op]) => op === 'click').map(step => step[1])))
+  return observations
+    .filter(
+      o => o.tag === 'button' && o.visible && o.count === 1 && /^#[\w-]+$/.test(o.selector) && !clicked.has(o.selector)
+    )
+    .map(o => o.selector)
+}
+function stageTests(explore, contract, buttons = []) {
   const schema = structuredClone(format)
   const cases = schema.json_schema.schema.properties.cases
   cases.minItems = explore ? 1 : 2
@@ -91,11 +100,51 @@ function stageTests(explore) {
     cases.items.properties.assertion.anyOf.push(
       record({ kind: { const: 'unchanged' }, selector: field, expected: { type: 'string', enum: ['text', 'count'] } })
     )
-  const step = cases.items.properties.actions.items.properties
-  step.kind.enum.push('fixture', 'swipe')
+  const { name, actions, assertion } = cases.items.properties
+  const step = actions.items.properties
+  if (explore && buttons.length) {
+    actions.minItems = actions.maxItems = 1
+    step.kind = { const: 'click' }
+    step.selector = { type: 'string', enum: buttons }
+    step.value = { const: '' }
+    return schema
+  }
+  step.kind.enum.push('swipe')
+  if (contract?.fixtureBefore?.length) {
+    // Focus the two core probes on single effects. The separate exploratory
+    // assignment can still exercise longer paths through the UI.
+    cases.maxItems = cases.minItems
+    if (!explore) actions.maxItems = 1
+    // Choose the starting state before generating any actions. A fresh run cannot
+    // select an action that the interface requires to have a known starting state.
+    const fields = Object.entries(contract.fixture).map(([key, size]) => {
+      const number = { type: 'number' }
+      if (size === 'number') return [key, number]
+      const item = record({ index: { type: 'integer', minimum: 0, maximum: size - 1 }, value: number })
+      return [key, record({ entries: { type: 'array', items: item, maxItems: size } })]
+    })
+    const fresh = structuredClone(actions)
+    const allowed = step.kind.enum.filter(kind => !contract.fixtureBefore.includes(kind))
+    if (allowed.length) fresh.items.properties.kind.enum = allowed
+    else fresh.maxItems = 0
+    cases.items = {
+      anyOf: [
+        record({
+          name,
+          fixture: record(Object.fromEntries(fields)),
+          actions: { ...actions, minItems: 1, maxItems: Math.min(11, actions.maxItems) },
+          assertion
+        }),
+        record({ name, fixture: { type: 'null' }, actions: fresh, assertion })
+      ]
+    }
+    return schema
+  }
+  step.kind.enum.push('fixture')
   step.value.maxLength = 400
   return schema
 }
+// Authors can only append cases to the frozen regression suite.
 function extend(previous, added, explore = false) {
   if (added.length < (explore ? 1 : 2) || added.length > (explore ? 1 : 3))
     throw Error(explore ? 'Write one new exploratory case.' : 'Write two or three new cases.')
@@ -120,8 +169,8 @@ function extend(previous, added, explore = false) {
   }
   return JSON.stringify(consistent(parse(JSON.stringify(all))))
 }
-function compile(source, observations = []) {
-  const suite = consistent(decode(source))
+function compile(source, observations = [], shape) {
+  const suite = consistent(decode(source, shape))
   // Apply the same checks to structured cases and to new proposals in legacy step format.
   // Archived suites are read with parse() and are never silently rewritten.
   for (const { steps } of suite) {
@@ -140,7 +189,26 @@ function compile(source, observations = []) {
   }
   return suite
 }
-function decode(source) {
+// Let a model name exact positions without counting a long run of zeros.
+// Only declared numeric arrays expand. Existing dense arrays remain valid.
+function expandFixture(fixture, shape) {
+  for (const [key, size] of Object.entries(shape || {})) {
+    const input = fixture[key]
+    if (!Number.isInteger(size) || !Array.isArray(input?.entries)) continue
+    const values = Array(size).fill(0),
+      seen = new Set()
+    for (const item of input.entries) {
+      const { index, value } = item || {}
+      if (!Number.isInteger(index) || index < 0 || index >= size || seen.has(index) || !Number.isFinite(value))
+        throw Error(key + ' needs unique indices from 0 to ' + (size - 1) + ' with numeric values.')
+      seen.add(index)
+      values[index] = value
+    }
+    fixture[key] = values
+  }
+  return JSON.stringify(fixture)
+}
+function decode(source, shape) {
   const data = JSON.parse(
     source
       .trim()
@@ -151,7 +219,7 @@ function decode(source) {
   if (!Array.isArray(data?.cases)) throw Error('Supply an array named cases.')
   return parse(
     JSON.stringify(
-      data.cases.map(({ name, actions, assertion: a }) => {
+      data.cases.map(({ name, fixture, actions, assertion: a }) => {
         if (
           !Array.isArray(actions) ||
           actions.length > 12 ||
@@ -164,6 +232,17 @@ function decode(source) {
           if (!['click', 'input', 'key', 'fixture', 'swipe'].includes(kind)) throw Error('Unknown browser action')
           return kind === 'click' ? [kind, selector] : [kind, selector, value]
         })
+        if (fixture != null) {
+          if (
+            typeof fixture !== 'object' ||
+            Array.isArray(fixture) ||
+            !steps.length ||
+            steps.length > 11 ||
+            steps.some(([op]) => op === 'fixture')
+          )
+            throw Error('Provide one initial fixture followed by one to eleven actions.')
+          steps.unshift(['fixture', 'body', expandFixture(fixture, shape)])
+        }
         if (a.kind === 'unchanged') {
           if (!['text', 'count'].includes(a.expected) || !steps.length || steps.at(-1)[0] === 'fixture')
             throw Error('An unchanged assertion needs an action and a text or count baseline.')
@@ -472,8 +551,8 @@ function controlFor(test) {
     last = steps.at(-1)
   const i = steps.findLastIndex(([op]) => ['key', 'click', 'input', 'swipe'].includes(op))
   if (i >= 0 && last[0] !== 'unchanged') {
-    steps.splice(i, 1)
-    return { kind: 'omit last action', test: { name: test.name, steps } }
+    const [omitted] = steps.splice(i, 1)
+    return { kind: 'omit last action', omitted, test: { name: test.name, steps } }
   }
   // Fresh state and intentional invariants have no required transition.
   // Challenge the assertion itself. Never change the submitted expectation.
@@ -574,14 +653,15 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
       source,
       { negativeControl: true, invert: controls.map(x => !!x.invert) }
     )
-    for (const [i, { row, kind, test }] of controls.entries()) {
+    for (const [i, { row, kind, test, omitted }] of controls.entries()) {
       const r = results[i]
       // The control must fail at its final step. A mismatch there counts, and so does a
       // target that no longer exists: when the omitted action is what creates the
       // asserted element, its absence shows that the action matters.
-      const detected =
-        !r.passed &&
-        (r.assertionStep === test.steps.length || !!r.error?.startsWith('Step ' + test.steps.length + ' · Missing '))
+      const removedTarget =
+        kind === 'omit last action' &&
+        r.error?.split(' | ')[0] === 'Step ' + test.steps.length + ' · Missing ' + test.steps.at(-1)[1]
+      const detected = !r.passed && (r.assertionStep === test.steps.length || removedTarget)
       row.control = { kind, detected: !!detected, detail: r.error }
       if (!detected)
         report.issues.push(
@@ -589,7 +669,14 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
             (r.passed
               ? ' still passed the negative control (' +
                 kind +
-                '). Set a distinct initial state and assert a real effect.'
+                '). ' +
+                (omitted
+                  ? 'Without ' +
+                    JSON.stringify(omitted) +
+                    ', ' +
+                    JSON.stringify(test.steps.at(-1)) +
+                    ' still passed. Test one action and assert its effect.'
+                  : 'Check the assertion and its starting state.')
               : ' did not reach its final assertion in the control. ' + (r.error || ''))
         )
     }
@@ -604,6 +691,7 @@ module.exports = {
   validateFixtures,
   keyboardReference,
   publicCases,
+  untriedButtons,
   stageTests,
   extend,
   failedCases,

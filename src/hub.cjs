@@ -974,12 +974,7 @@ function createHub({ host, instance, pages }) {
       if (ended) return { ...data, id: 0, session: session.id, type, text, draftOnly: true }
       // Details may carry parsed model output. They must never rename or renumber the event.
       const e = { session: session.id, time: new Date().toISOString(), text, ...data, id: r.events.length + 1, type }
-      if (data.actor != null)
-        e.model =
-          session.implementation &&
-          ['Contribution', 'Patch', 'Submitted', 'Acceptance scenarios', 'Working', 'Repair', 'Layout'].includes(type)
-            ? session.implementation.model
-            : session.assignments.find(x => x.actor === data.actor)?.model
+      if (data.actor != null) e.model = develop.eventModel(session, e)
       if (type === 'Considering') e.via = activity.route(session.mesh, 0, e.actor)
       else if (['Ballot', 'Initial ballot', 'Assessment'].includes(type))
         e.via = activity.route(session.mesh, e.actor, 0)

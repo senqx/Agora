@@ -4584,17 +4584,28 @@
     // The browser can block storage. Saved layout and theme are optional, so keep
     // them in memory for this visit and let the page load.
     const prefs = (() => {
-      try {
-        const saved = window.localStorage
-        saved.getItem('agora-theme')
-        return saved
-      } catch {
-        const memory = new Map()
-        return {
-          getItem: key => (memory.has(key) ? memory.get(key) : null),
-          setItem: (key, value) => memory.set(key, String(value)),
-          removeItem: key => memory.delete(key)
+      // A readable store can still reject writes (for example, when its quota is full).
+      const memory = new Map()
+      function save(key, value) {
+        try {
+          if (value === null) window.localStorage.removeItem(key)
+          else window.localStorage.setItem(key, value)
+          memory.delete(key)
+        } catch {
+          memory.set(key, value)
         }
+      }
+      return {
+        getItem(key) {
+          if (memory.has(key)) return memory.get(key)
+          try {
+            return window.localStorage.getItem(key)
+          } catch {
+            return null
+          }
+        },
+        setItem: (key, value) => save(key, String(value)),
+        removeItem: key => save(key, null)
       }
     })()
     let state,

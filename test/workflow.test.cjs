@@ -4,6 +4,150 @@ const fs = require('node:fs'),
   path = require('node:path')
 const { repo, installation } = require('./helpers.cjs')
 const browser = require('../src/browser-review.cjs')
+test('Exploration can target unused visible controls without prescribing their outcome', () => {
+  const checks = require('../src/checks.cjs')
+  const previous = JSON.stringify([
+    {
+      name: 'Submit',
+      steps: [
+        ['click', '#submit'],
+        ['text', '#status', 'Sent']
+      ]
+    }
+  ])
+  const button = { tag: 'button', visible: true, count: 1 }
+  const observed = [
+    { ...button, selector: '#submit' },
+    { ...button, selector: '#more' },
+    { ...button, selector: '#hidden', visible: false },
+    { ...button, selector: '#ambiguous', count: 2 },
+    { ...button, selector: 'button' },
+    { ...button, selector: '#output', tag: 'p' }
+  ]
+  const choices = checks.untriedButtons(observed, previous)
+  assert.deepEqual(choices, ['#more'])
+  const focused = checks.stageTests(true, {}, choices).json_schema.schema.properties.cases.items.properties
+  assert.deepEqual(focused.actions.items.properties.selector.enum, choices)
+  assert.equal(focused.actions.minItems, 1)
+  assert.equal(focused.actions.maxItems, 1)
+  assert.ok(focused.assertion.anyOf.some(a => a.properties.kind.const === 'attr'))
+  assert.equal(checks.stageTests(true, {}).json_schema.schema.properties.cases.items.properties.actions.maxItems, 12)
+})
+test('A stage with known initial state constrains fresh actions and compiles typed fixtures', () => {
+  const checks = require('../src/checks.cjs')
+  const contract = { fixture: { values: 3, total: 'number' }, fixtureBefore: ['key', 'swipe'] }
+  const schema = checks.stageTests(false, contract).json_schema.schema.properties.cases
+  assert.equal(schema.maxItems, 2)
+  const [configured, fresh] = schema.items.anyOf.map(x => x.properties)
+  assert.equal(configured.actions.maxItems, 1)
+  assert.equal(fresh.actions.maxItems, 1)
+  const explore = checks.stageTests(true, contract).json_schema.schema.properties.cases
+  assert.equal(explore.maxItems, 1)
+  assert.ok(explore.items.anyOf[0].properties.actions.maxItems > 1)
+  assert.deepEqual(fresh.actions.items.properties.kind.enum, ['click', 'input'])
+  assert.equal(fresh.fixture.type, 'null')
+  assert.equal(configured.actions.minItems, 1)
+  const entries = configured.fixture.properties.values.properties.entries
+  assert.equal(entries.maxItems, 3)
+  assert.equal(entries.items.properties.index.maximum, 2)
+  assert.equal(configured.fixture.properties.total.type, 'number')
+  assert.ok(!configured.actions.items.properties.kind.enum.includes('fixture'))
+  const first = {
+    name: 'Start',
+    fixture: null,
+    actions: [],
+    assertion: { kind: 'text', selector: '#total', expected: '0' }
+  }
+  const fixture = { values: [3, 5, 1], total: 2 }
+  const action = { kind: 'key', selector: 'body', value: 'Enter' }
+  const enter = {
+    ...first,
+    name: 'Submit',
+    fixture,
+    actions: [action],
+    assertion: { ...first.assertion, expected: '11' }
+  }
+  const compile = (...cases) => checks.compile(JSON.stringify({ cases }), [], contract.fixture)
+  const indexed = entries => ({ ...enter, fixture: { values: { entries }, total: 2 } })
+  const sparse = indexed([
+    { index: 2, value: 6 },
+    { index: 0, value: 3 }
+  ])
+  assert.deepEqual(compile(sparse), compile({ ...enter, fixture: { values: [3, 0, 6], total: 2 } }))
+  assert.deepEqual(compile(indexed([])), compile({ ...enter, fixture: { values: [0, 0, 0], total: 2 } }))
+  for (const invalid of [
+    [{ index: 3, value: 1 }],
+    [{ index: -1, value: 1 }],
+    [{ index: 0, value: 'bad' }],
+    [
+      { index: 0, value: 1 },
+      { index: 0, value: 2 }
+    ]
+  ])
+    assert.throws(() => compile(indexed(invalid)), /unique indices/)
+  const suite = compile(first, enter)
+  assert.deepEqual(suite[0].steps, [['text', '#total', '0']])
+  assert.deepEqual(suite[1].steps, [
+    ['fixture', 'body', JSON.stringify(fixture)],
+    ['key', 'body', 'Enter'],
+    ['text', '#total', '11']
+  ])
+  checks.validateFixtures(suite, contract.fixture, contract.fixtureBefore)
+  assert.throws(
+    () => checks.validateFixtures(compile({ ...enter, fixture: null }), contract.fixture, contract.fixtureBefore),
+    /deterministic fixture/
+  )
+  assert.throws(
+    () => checks.validateFixtures(compile({ ...enter, fixture: { values: [3], total: 2 } }), contract.fixture),
+    /matching/
+  )
+  assert.throws(() => compile({ ...enter, actions: [] }), /followed by/)
+  const legacy = {
+    ...enter,
+    fixture: null,
+    actions: [{ kind: 'fixture', selector: 'body', value: JSON.stringify(fixture) }, action]
+  }
+  assert.deepEqual(compile(legacy), [suite[1]])
+  assert.throws(() => compile({ ...legacy, fixture }), /one initial fixture/)
+  assert.ok(
+    checks
+      .stageTests(false)
+      .json_schema.schema.properties.cases.items.properties.actions.items.properties.kind.enum.includes('fixture')
+  )
+})
+
+test('Workspace preferences tolerate blocked writes and do not restore deleted layout data', () => {
+  const page = fs.readFileSync(path.join(repo, 'web', 'workspace.html'), 'utf8')
+  const source = page.slice(
+    page.indexOf('const prefs = (() =>'),
+    page.indexOf('})()', page.indexOf('const prefs = (() =>')) + 4
+  )
+  const window = {
+    localStorage: {
+      getItem: () => 'saved',
+      setItem() {
+        throw Error('Quota exceeded')
+      },
+      removeItem() {
+        throw Error('Read only')
+      }
+    }
+  }
+  const prefs = require('node:vm').runInNewContext(source + '; prefs', { window })
+  assert.equal(prefs.getItem('layout'), 'saved')
+  prefs.setItem('layout', 'moved')
+  assert.equal(prefs.getItem('layout'), 'moved')
+  prefs.removeItem('layout')
+  assert.equal(prefs.getItem('layout'), null)
+  Object.defineProperty(window, 'localStorage', {
+    get() {
+      throw Error('Disabled')
+    }
+  })
+  assert.equal(prefs.getItem('theme'), null)
+  prefs.setItem('theme', 'dark')
+  assert.equal(prefs.getItem('theme'), 'dark')
+})
 test('A locked team retains live controls and a failed session cannot write late events', async t => {
   const { root, load } = installation(t)
   fs.cpSync(path.join(repo, 'src'), path.join(root, 'src'), { recursive: true })
@@ -265,6 +409,19 @@ test('Test verification separates repeatability, product failures and bad contro
     }
   })
   assert.ok(created.eligible && created.cases[0].control.detected, created.issues.join(' · '))
+  // If no action was removed, a disappearing element indicates an unstable page.
+  const unstable = await checks.verifyTests({
+    suite: JSON.stringify([{ name: 'Initial state', steps: [['text', '#state', 'ready']] }]),
+    source: 'candidate',
+    run: async (s, html, signal, inspect, options) => [
+      {
+        name: 'Initial state',
+        passed: !options.negativeControl,
+        error: options.negativeControl ? 'Step 1 · Missing #state' : undefined
+      }
+    ]
+  })
+  assert.ok(!unstable.eligible && !unstable.cases[0].control.detected)
   const early = await checks.verifyTests({
     suite,
     source: 'candidate',
@@ -347,6 +504,7 @@ test('A browser test must detect missing behavior before its approval vote', asy
   )
   assert.equal(proof.issues.length, 1)
   assert.match(proof.issues[0], /Weak still passed/)
+  assert.ok(proof.issues[0].includes('Without ["click","#noop"], ["text","output","0"] still passed'))
   const rows = await checks.run(
     JSON.stringify([
       { name: 'Missing', steps: [['text', 'aside', '0']] },
@@ -626,7 +784,18 @@ test('implementation routing keeps every private ballot and review on the origin
   }
   for (const type of ['Proposal', 'Design', 'Review', undefined])
     assert.equal(route(session, 1, false, type).model, 'small')
+  const { eventModel } = require('../src/develop.cjs')
+  for (const type of ['Read-back', 'Read-back result', 'Preparing', 'Queued', 'Generating', 'Draft retry'])
+    assert.equal(
+      eventModel(session, { actor: 1, type, stage: 'Smoke tests', workType: 'Acceptance scenarios' }),
+      'coder'
+    )
+  for (const type of ['Invalid tests', 'Test verification', 'Submitted', 'Invalid patch'])
+    assert.equal(eventModel(session, { actor: 1, type }), 'coder')
+  for (const type of ['Ballot', 'Initial ballot', 'Assessment', 'Review'])
+    assert.equal(eventModel(session, { actor: 1, type, stage: 'Implementation' }), 'small')
   delete session.implementation
+  assert.equal(eventModel(session, { actor: 1, type: 'Invalid tests' }), 'small')
   assert.equal(route(session, 1, false, 'Implementation').model, 'small')
 })
 
