@@ -6,17 +6,66 @@ const { root, data } = require('../paths.cjs')
 const { connect, runtime, resolve, load, local, models, save, dashboardPort } = require('../models/registry.cjs')
 const { parse, help, line } = require('./commands.cjs')
 const out = data => console.log(JSON.stringify(data, null, 2))
-async function main(argv) {
-  const command = parse(argv)
-  if (!command) return
-  require('../storage/layout.cjs').moveLegacyData()
-  const {
-    op,
-    values: [a, b, c, d],
-    json
-  } = command
-  const table = json ? out : rows => console.table(rows)
-  if (op === 'doctor') {
+// Commands shared by several names. commands.cjs validates names and argument counts first.
+async function projectState({ op, a, b }) {
+  const service = connect()
+  const p = (await service('/projects')).find(p => p.id === +a)
+  if (!p) throw Error('Unknown project')
+  return out(
+    await service('/projects', {
+      action: op === 'delete-project' ? 'delete' : op,
+      id: p.id,
+      revision: p.revision,
+      confirm: b
+    })
+  )
+}
+async function orchestratorChat({ op, a, b, c }) {
+  const service = connect()
+  const body = op === 'chat' ? { op: 'send', text: b } : { op, id: b }
+  return out((await service('/orchestrator/' + Number(a) + '/' + Number(c || 0), body)).rows.at(-1))
+}
+async function library({ op, a, b, c }) {
+  const service = connect()
+  const view = await service('/teams/' + Number(a) + '/library')
+  if (op === 'library')
+    return out(view.docs.map(({ name, kind, targets, archived }) => ({ name, kind, targets, archived })))
+  const action =
+    op === 'publish'
+      ? { op: 'save', kind: c || 'note', name: path.basename(b), text: fs.readFileSync(b, 'utf8') }
+      : { op: 'assign', name: b, targets: JSON.parse(c), policy: view.policy, meshVersion: view.meshVersion }
+  const result = await service('/setup', { id: +a, action: 'library', revision: view.revision, ...action })
+  return out({ revision: result.revision, documents: result.docs.length })
+}
+async function runSession({ op, a, b, c, d }) {
+  const service = connect()
+  const interfaces = c === '--interfaces' ? JSON.parse(fs.readFileSync(d, 'utf8').replace(/^\uFEFF/, '')) : undefined
+  return out(
+    await service('/local', {
+      op: op === 'run' ? 'start' : 'stop',
+      registry: true,
+      distributed: b === '--distributed',
+      resume: c === '--resume',
+      auditGrid: c === '--audit-grid' || (c === '--resume' && d === '--audit-grid'),
+      interfaces,
+      project: Number(a)
+    })
+  )
+}
+async function sessionControl({ op, a }) {
+  const service = connect()
+  const project = Number(a)
+  const r = await service('/journal/' + project)
+  if (op === 'recover' ? !r.workflow?.actions.includes('recover') : !r.running)
+    throw Error('This session cannot ' + op + '.')
+  return out(await service('/local', { op, project, registry: true, session: r.sessions.at(-1).id }))
+}
+async function monitorProject({ op, a, json }) {
+  const service = connect()
+  return monitor(service, op, Number(a), json)
+}
+const commands = {
+  async doctor() {
     const absent = runtime.filter(file => !fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile())
     if (absent.length) throw Error('Incomplete installation. Missing ' + absent.join(', '))
     fs.accessSync(data, fs.constants.W_OK)
@@ -39,15 +88,16 @@ async function main(argv) {
           : 'Open Models to connect your first model.')
     )
     return
-  }
-  if (op === 'bridge') return require('./bridge.cjs')(a, b)
-  if (op === 'serve') {
+  },
+  async bridge({ a, b }) {
+    return require('./bridge.cjs')(a, b)
+  },
+  async serve() {
     require('../server/server.cjs')
     return
-  }
-  const cfg = load()
-  const service = connect()
-  if (op === 'add') {
+  },
+  async add({ a, b }) {
+    const cfg = load()
     if (!/^[a-z][a-z0-9_]{0,31}$/.test(a || '')) throw Error('Choose a short lowercase provider name.')
     const p = { name: a, url: local(b) },
       existing = cfg.providers.find(q => q.name === a)
@@ -58,8 +108,9 @@ async function main(argv) {
       save(cfg)
     }
     return console.log('Registered', p.name, p.url, '· Run models to check availability.')
-  }
-  if (op === 'models') {
+  },
+  async models({ json }) {
+    const cfg = load()
     const choices = cfg.providers.length
       ? cfg.providers
       : [
@@ -85,21 +136,24 @@ async function main(argv) {
       else console.log(line(item.name), line(item.url), JSON.stringify(item.models))
     }
     return
-  }
-  if (op === 'unbind') {
+  },
+  async unbind({ a, b }) {
+    const cfg = load()
     const team = a || '*',
       target = b || '*'
     cfg.bindings = cfg.bindings.filter(x => x.team !== team || x.target !== target)
     save(cfg)
     return
-  }
-  if (op === 'remove') {
+  },
+  async remove({ a }) {
+    const cfg = load()
     if (cfg.bindings.some(x => x.provider === a)) throw Error('Remove this provider’s bindings first.')
     cfg.providers = cfg.providers.filter(x => x.name !== a)
     save(cfg)
     return
-  }
-  if (op === 'bind') {
+  },
+  async bind({ a, b, c, d }) {
+    const cfg = load()
     if (!cfg.providers.some(p => p.name === a) || !b || b.length > 140)
       throw Error('Register a provider and specify its model ID.')
     const team = c || '*',
@@ -111,8 +165,9 @@ async function main(argv) {
       .concat({ team, target, provider: a, model: b })
     save(cfg)
     return console.log('Saved', team, target, a, b)
-  }
-  if (op === 'teams')
+  },
+  async teams({ table }) {
+    const service = connect()
     return table(
       (await service('/teams')).map(({ id, name, status, state, overview }) => ({
         id,
@@ -122,7 +177,9 @@ async function main(argv) {
         agents: overview.agents
       }))
     )
-  if (op === 'projects')
+  },
+  async projects({ table }) {
+    const service = connect()
     return table(
       (await service('/projects')).map(({ id, name, status, team, workflow }) => ({
         id,
@@ -132,7 +189,10 @@ async function main(argv) {
         team: team ?? 'Unassigned'
       }))
     )
-  if (op === 'agents') {
+  },
+  async agents({ a, table }) {
+    const cfg = load()
+    const service = connect()
     const state = await service('/team/' + Number(a) + '/state'),
       t = state.model.t
     return table(
@@ -145,12 +205,14 @@ async function main(argv) {
         }
       })
     )
-  }
-  if (op === 'public') {
+  },
+  async public({ a, b }) {
+    const service = connect()
     if (!a) return out(await service('/public-models'))
     return out(await service('/public-models', { op: a, id: b }))
-  }
-  if (op === 'smoke') {
+  },
+  async smoke({ a, b, c, d }) {
+    const service = connect()
     const route = '/teams/' + Number(a) + '/smoke'
     const state = await service(route)
     if (!b) return out(state)
@@ -164,14 +226,16 @@ async function main(argv) {
     }
     if (b === 'run') request.cases = JSON.parse(fs.readFileSync(c, 'utf8').replace(/^\uFEFF/, ''))
     return out(await service(route, request))
-  }
-  if (op === 'launch') {
+  },
+  async launch({ a, b }) {
+    const service = connect()
     const t = await service('/teams/' + Number(a))
     const acknowledge = b === '--reviewed' ? (await service('/teams/' + Number(a) + '/smoke')).reviewKey : undefined
     await service('/setup', { action: 'launch', id: t.id, version: t.version, acknowledge })
     return out({ id: t.id, status: 'live' })
-  }
-  if (op === 'team-new') {
+  },
+  async 'team-new'({ a, b }) {
+    const service = connect()
     const spec = JSON.parse(fs.readFileSync(a, 'utf8').replace(/^\uFEFF/, ''))
     if (!Array.isArray(spec.agents)) throw Error('Supply an agent list.')
     const init = file => {
@@ -238,22 +302,17 @@ async function main(argv) {
     }
     if (b !== '--draft') await change('launch')
     return out({ id: t.id, name: t.name, status: t.status })
-  }
-  if (op === 'project-new')
+  },
+  async 'project-new'({ a, b, c, d }) {
+    const service = connect()
     return out(await service('/projects', { action: 'create', team: +a, name: b, brief: c, criteria: d }))
-  if (['archive', 'finish', 'continue', 'delete-project'].includes(op)) {
-    const p = (await service('/projects')).find(p => p.id === +a)
-    if (!p) throw Error('Unknown project')
-    return out(
-      await service('/projects', {
-        action: op === 'delete-project' ? 'delete' : op,
-        id: p.id,
-        revision: p.revision,
-        confirm: b
-      })
-    )
-  }
-  if (op === 'export') {
+  },
+  archive: projectState,
+  finish: projectState,
+  continue: projectState,
+  'delete-project': projectState,
+  async export({ a, b, c }) {
+    const service = connect()
     const bundle = await service('/activity/' + Number(a) + (c ? '/' + c : ''))
     fs.writeFileSync(b, JSON.stringify(bundle), { flag: 'wx', mode: 0o600 })
     return out({
@@ -262,8 +321,9 @@ async function main(argv) {
       throughEvent: bundle.data.journal.events.at(-2)?.id,
       private: true
     })
-  }
-  if (op === 'import') {
+  },
+  async import({ a, c }) {
+    const service = connect()
     const file = fs.statSync(a)
     if (!file.isFile() || file.size > 64 * 1024 * 1024) throw Error('Choose an activity file up to 64 MiB.')
     const contents = fs.readFileSync(a, 'utf8').replace(/^\uFEFF/, '')
@@ -274,43 +334,32 @@ async function main(argv) {
       throw Error('Invalid activity JSON. Choose a file created by export.')
     }
     return out(await service('/activity', { bundle, name: c }))
-  }
-  if (op === 'chain') return out(await service('/chain/' + Number(a)))
-  if (op === 'history') return out(await service('/history/' + Number(a) + (b ? '/' + b : '')))
-  if (op === 'answer') return out(await service('/local', { op: 'input', project: +a, request: +b, text: c }))
-  if (op === 'chat' || op === 'apply' || op === 'reject') {
-    const body = op === 'chat' ? { op: 'send', text: b } : { op, id: b }
-    return out((await service('/orchestrator/' + Number(a) + '/' + Number(c || 0), body)).rows.at(-1))
-  }
-  if (op === 'library' || op === 'publish' || op === 'assign-skill') {
-    const view = await service('/teams/' + Number(a) + '/library')
-    if (op === 'library')
-      return out(view.docs.map(({ name, kind, targets, archived }) => ({ name, kind, targets, archived })))
-    const action =
-      op === 'publish'
-        ? { op: 'save', kind: c || 'note', name: path.basename(b), text: fs.readFileSync(b, 'utf8') }
-        : { op: 'assign', name: b, targets: JSON.parse(c), policy: view.policy, meshVersion: view.meshVersion }
-    const result = await service('/setup', { id: +a, action: 'library', revision: view.revision, ...action })
-    return out({ revision: result.revision, documents: result.docs.length })
-  }
-  if (op === 'repair') {
+  },
+  async chain({ a }) {
+    const service = connect()
+    return out(await service('/chain/' + Number(a)))
+  },
+  async history({ a, b }) {
+    const service = connect()
+    return out(await service('/history/' + Number(a) + (b ? '/' + b : '')))
+  },
+  async answer({ a, b, c }) {
+    const service = connect()
+    return out(await service('/local', { op: 'input', project: +a, request: +b, text: c }))
+  },
+  chat: orchestratorChat,
+  apply: orchestratorChat,
+  reject: orchestratorChat,
+  library: library,
+  publish: library,
+  'assign-skill': library,
+  async repair({ a, b }) {
+    const service = connect()
     return out(await service('/local', { op: 'repair', registry: true, project: Number(a), feedback: b }))
-  }
-  if (op === 'run' || op === 'stop') {
-    const interfaces = c === '--interfaces' ? JSON.parse(fs.readFileSync(d, 'utf8').replace(/^\uFEFF/, '')) : undefined
-    return out(
-      await service('/local', {
-        op: op === 'run' ? 'start' : 'stop',
-        registry: true,
-        distributed: b === '--distributed',
-        resume: c === '--resume',
-        auditGrid: c === '--audit-grid' || (c === '--resume' && d === '--audit-grid'),
-        interfaces,
-        project: Number(a)
-      })
-    )
-  }
-  if (op === 'check') {
+  },
+  run: runSession,
+  stop: runSession,
+  async check({ a, b, c }) {
     const storage = require('../storage/storage.cjs'),
       checks = require('../browser/checks.cjs')
     const r = JSON.parse(fs.readFileSync(storage.journal(a), 'utf8'))
@@ -334,9 +383,12 @@ async function main(argv) {
     console.log(JSON.stringify({ session, version, results }, null, 2))
     if (results.some(x => !x.passed)) process.exitCode = 1
     return
-  }
-  if (op === 'audit') return out(require('../storage/audit.cjs').audit(Number(a)))
-  if (op === 'plugins') {
+  },
+  async audit({ a }) {
+    return out(require('../storage/audit.cjs').audit(Number(a)))
+  },
+  async plugins({ a, b, c }) {
+    const service = connect()
     const route = '/teams/' + Number(a) + '/plugins'
     if (!b) return out(await service(route))
     return out(
@@ -348,16 +400,27 @@ async function main(argv) {
         control: c === 'control'
       })
     )
-  }
-  if (['pause', 'resume', 'recover', 'suspend'].includes(op)) {
-    const project = Number(a)
-    const r = await service('/journal/' + project)
-    if (op === 'recover' ? !r.workflow?.actions.includes('recover') : !r.running)
-      throw Error('This session cannot ' + op + '.')
-    return out(await service('/local', { op, project, registry: true, session: r.sessions.at(-1).id }))
-  }
-  if (['status', 'watch', 'disputes'].includes(op)) return monitor(service, op, Number(a), json)
-  throw Error('Unimplemented command.')
+  },
+  pause: sessionControl,
+  resume: sessionControl,
+  recover: sessionControl,
+  suspend: sessionControl,
+  status: monitorProject,
+  watch: monitorProject,
+  disputes: monitorProject
+}
+async function main(argv) {
+  const command = parse(argv)
+  if (!command) return
+  require('../storage/layout.cjs').moveLegacyData()
+  const {
+    op,
+    values: [a, b, c, d],
+    json
+  } = command
+  const run = commands[op]
+  if (!run) throw Error('Unimplemented command.')
+  return run({ op, a, b, c, d, json, table: json ? out : rows => console.table(rows) })
 }
 function disputeReport(events, summary) {
   const results = new Map(events.filter(e => e.type === 'Dispute resolved').map(e => [e.sourceDecision, e]))

@@ -6,7 +6,11 @@ const fs = require('node:fs'),
 const { web } = require('../paths.cjs')
 const template = name => fs.readFileSync(path.join(web, name), 'utf8')
 const brand = template('fragments/brand.html')
-const page = name => template(name).replace('<!--AGORA_BRAND-->', () => brand)
+const shared = template('fragments/shared.html')
+const page = name =>
+  template(name)
+    .replace('<!--AGORA_BRAND-->', () => brand)
+    .replace('<!--AGORA_SHARED-->', () => shared)
 const gem = size =>
   '<svg class="gem" aria-hidden="true" viewBox="0 0 64 64"><g class="beatHead"><circle cx="32" cy="17" r="14" fill="#F4A728"/><g transform="translate(32 15) scale(0.875)"><circle cx="-8" cy="0" r="2.5" fill="#542F17"/><circle cx="8" cy="0" r="2.5" fill="#542F17"/><path fill="none" d="M-5 5Q0 10 5 5" stroke="#542F17" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g></g><path class="beatArms" fill="none" d="M5 31Q19 43 32 38Q46 37 59 16" stroke="#F4A728" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path fill="#F4A728" d="M19 37Q32 30 45 37L40 53Q38 61 32 61Q26 61 24 53Z"/><path class="beatStick" fill="none" d="M54 20L60 3" stroke="#F4A728" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'.replace(
     'viewBox="0 0 64 64"',

@@ -2394,13 +2394,8 @@
       </div>
     </form>
   </dialog>
+  <!--AGORA_SHARED-->
   <script>
-    function memberGroup(net, id) {
-      return net.groups.find(g => g.members.includes(id))
-    }
-    function pairHas(edges, a, b) {
-      return edges.some(([i, j]) => (i === a && j === b) || (i === b && j === a))
-    }
     function routeFor(net, a, b) {
       if (!a || !b || net.full || pairHas(net.direct, a, b)) return [a, b]
       const x = memberGroup(net, a),
@@ -2408,120 +2403,6 @@
       if (x && x === y) return [a, b]
       if (x && y && pairHas(net.links, x.id, y.id)) return [...new Set([a, x.lead, y.lead, b])]
       return [a, 0, b]
-    }
-    function meshMembers(net, people) {
-      return [
-        { id: 0, name: 'Unassigned', members: people.map(x => x.id).filter(id => !memberGroup(net, id)) },
-        ...net.groups
-      ]
-    }
-    function meshName(a) {
-      return petName(a) + ' · A' + String(a.id).padStart(2, '0')
-    }
-    function bindMoves(root, net, people, apply, manage) {
-      const menu = document.getElementById('moveMenu')
-      menu.hidden = true
-      let drag = null
-      const row = e => e.target.closest('[data-person],[data-agent]')
-      const bucket = e => e.target.closest('[data-bucket]')
-      const clear = () => root.querySelectorAll('.overGroup').forEach(x => x.classList.remove('overGroup'))
-      const idOf = el => +(el.dataset.person || el.dataset.agent)
-      root.ondragstart = e => {
-        const r = row(e)
-        if (!r) return
-        drag = idOf(r)
-        root.classList.add('reassigning')
-        menu.hidden = true
-        e.dataTransfer.setData('text/plain', String(drag))
-        e.dataTransfer.effectAllowed = 'move'
-      }
-      root.ondragover = e => {
-        const dest = bucket(e)
-        if (!drag || !dest) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'move'
-        if (!dest.classList.contains('overGroup')) {
-          clear()
-          dest.classList.add('overGroup')
-        }
-      }
-      root.ondragleave = e => {
-        if (!root.contains(e.relatedTarget)) clear()
-      }
-      root.ondragend = () => {
-        drag = null
-        clear()
-        root.classList.remove('reassigning')
-      }
-      root.ondrop = e => {
-        const dest = bucket(e)
-        if (!drag || !dest) return
-        e.preventDefault()
-        clear()
-        root.classList.remove('reassigning')
-        const id = drag
-        drag = null
-        if ((memberGroup(net, id)?.id || 0) !== +dest.dataset.bucket)
-          apply({ op: 'move', agent: id, group: +dest.dataset.bucket })
-      }
-      function show(el, x, y) {
-        const id = idOf(el),
-          person = people.find(p => p.id === id)
-        if (!person) return
-        const current = memberGroup(net, id)
-        menu.innerHTML =
-          '<strong>Move ' +
-          petName(person) +
-          ' to</strong>' +
-          (net.groups.length ? '' : '<small>Create a group first.</small>') +
-          meshMembers(net, people)
-            .map(
-              g =>
-                '<button data-place="' +
-                g.id +
-                '" ' +
-                ((current?.id || 0) === g.id ? 'disabled' : '') +
-                '>' +
-                esc(g.name) +
-                ((current?.id || 0) === g.id ? ' ✓' : '') +
-                '</button>'
-            )
-            .join('') +
-          (current && current.lead !== id ? '<button id=promote>Make group lead</button>' : '') +
-          (manage ? '<a href="' + manage + '">Manage groups →</a>' : '')
-        menu.hidden = false
-        menu.style.left = Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px'
-        menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px'
-        menu.onclick = e => {
-          const b = e.target.closest('button,a')
-          if (!b) return
-          menu.hidden = true
-          if (b.id === 'promote') apply({ op: 'lead', agent: id, group: current.id })
-          else if (b.dataset.place) apply({ op: 'move', agent: id, group: +b.dataset.place })
-        }
-        menu.onkeydown = e => {
-          if (e.key === 'Escape') {
-            menu.hidden = true
-            el.focus()
-          }
-        }
-        menu.querySelector('button:enabled,a')?.focus({ preventScroll: true })
-      }
-      root.oncontextmenu = e => {
-        const el = row(e)
-        if (el) {
-          e.preventDefault()
-          show(el, e.clientX, e.clientY)
-        }
-      }
-      root.querySelectorAll('[data-move]').forEach(
-        b =>
-          (b.onclick = e => {
-            e.stopPropagation()
-            const rect = b.getBoundingClientRect()
-            show(row(e), rect.left, rect.bottom)
-          })
-      )
     }
     document.addEventListener('pointerdown', e => {
       const m = document.getElementById('moveMenu')
@@ -2536,110 +2417,6 @@
       'Mochi Pip Hazel Scout Clover Basil Luna Finn Maple Kiwi Olive Theo Cleo Milo Poppy Ziggy Honey Jasper Coco Pepper Bean Sunny Nova Rio Sage Remy Miso Bonnie Gus Fig Nori Alfie Blue Willow Dot Teddy Roo Daisy Moss Felix Juniper Peach Otis Wren Ollie Cricket Ash Mango Indie Lou Skye Brooks Birch Paco Noodle Taro Jo Koda Robin Benny Sprout Tofu Max Rosa Suki Chai Pixel Dash Rudy Mint Cosmo Iris Archie Zuzu Pumpkin Waffles Ruby Chip Kiki Tilly Beau Ember Lila Sam Indy Pebble Nell Juno Ace Bear Lily Boba Leo Storm Pearl River Oscar Sora Poe Kai Cedar Echo Pippin Peanut Fern'.split(
         ' '
       )
-    function petKey(a) {
-      const id = Number.isSafeInteger(a.pet) && a.pet > 0 ? a.pet : a.id
-      return (id || 1) - 1
-    }
-    function petName(a) {
-      const k = petKey(a)
-      return petNames[k % petNames.length] + (k >= petNames.length ? ' ' + (1 + Math.floor(k / petNames.length)) : '')
-    }
-    function petArt(a) {
-      const k = petKey(a),
-        i = k % 12,
-        v = Math.floor(k / 12) % 9
-      const fur = ['#ee9965', '#9bb9cb', '#e6ac76', '#b58c75', '#91c3ac', '#efc069', '#b0a1d2', '#e49eac', '#85c1c5'][v]
-      const face = [
-        '#ef924e',
-        '#f6e7da',
-        '#e5ab74',
-        '#f9f7ee',
-        '#af866a',
-        '#92b6c6',
-        '#a4c981',
-        '#f1b64d',
-        '#9398b3',
-        '#efb2ab',
-        '#c19e87',
-        '#9fc4db'
-      ][i]
-      const c = v && ![3, 6, 9].includes(i) ? fur : face,
-        ink = '#352d36',
-        snow = '#fff6e6'
-      const ellipse = (x, y, w, h, col) =>
-        '<ellipse cx="' + x + '" cy="' + y + '" rx="' + w + '" ry="' + h + '" fill="' + col + '"/>'
-      const path = (d, col) => '<path d="' + d + '" fill="' + col + '"/>'
-      let back = '',
-        top = '',
-        muzzle = ellipse(0, 9, 10, 7, snow),
-        eyes = 0
-      for (let sign of [-1, 1]) {
-        let b = '',
-          t = ''
-        if ([0, 2, 7, 8].includes(i)) {
-          b = path('M3 -10 Q18 -29 20 -21 L20 0Z', c) + path('M9 -11 17 -19 17 -7Z', '#ee9a91')
-        } else if (i === 1) b = ellipse(10, -15, 6, 13, c) + ellipse(10, -16, 3, 9, '#e5a5aa')
-        else if (i === 10) b = path('M6 -12Q20 -19 24 -2T15 11L11 0Z', '#735041')
-        else if (i === 6) b = ellipse(11, -11, 9, 9, c)
-        else if (i === 9) b = path('M6 -9Q21 -28 21 -10L17 0Z', c)
-        else if (i !== 11)
-          b = ellipse(15, -11, 9, 9, i === 3 ? ink : c) + ellipse(15, -11, 5, 5, i === 3 ? '#584850' : '#db9891')
-        if (i === 0) t = path('M0 10Q7 -3 20 2Q17 16 0 18Z', snow)
-        if (i === 2 || i === 7) t = path('M2 -13 6 -13 4 -6ZM15 2 21 -1 21 4Z', '#87522f')
-        if (i === 3 || i === 8) t = ellipse(9, 2, i === 8 ? 10 : 7, 7, '#504755') + ellipse(8, 1, 3.5, 4.5, '#fff')
-        if (i === 11) t = ellipse(9, 1, 10, 10, snow)
-        if (i === 6) t = ellipse(10, -8, 6, 6, snow)
-        if (i === 10 && sign === 1) t = ellipse(9, 0, 8, 10, '#996142')
-        back += '<g transform="scale(' + sign + ' 1)">' + b + '</g>'
-        top += '<g transform="scale(' + sign + ' 1)">' + t + '</g>'
-      }
-      if (i === 6) {
-        eyes = -8
-        muzzle = ''
-      }
-      if (i === 9) muzzle = ellipse(0, 8, 9, 6, '#dd808a') + ellipse(-3, 8, 1.5, 2, ink) + ellipse(3, 8, 1.5, 2, ink)
-      else if (i === 11) muzzle = path('M-4 6H4L0 12Z', '#b5632c')
-      else if (i === 6) muzzle = '<path d="M-6 6Q0 12 6 6" stroke="#352d36" fill="none" stroke-width="2"/>'
-      else
-        muzzle +=
-          (i === 5 ? ellipse(0, 6, 4, 6, ink) : ellipse(0, 6, 3.2, 2.3, ink)) +
-          '<path d="M0 7v2q-3 4-5 1M0 9q3 4 5 1" stroke="#352d36" stroke-width="1.5" fill="none" stroke-linecap="round"/>'
-      if (v) {
-        const tone = [
-          '#c55e65',
-          '#7663bf',
-          '#338e8d',
-          '#e3a44e',
-          '#4677ca',
-          '#b7478e',
-          '#644b44',
-          '#519a60',
-          '#686985'
-        ][v]
-        top += path('M-7 -13Q-4 -5 0 -8Q5 -5 7 -13Z', '#fff2d6')
-        back += path('M-10 18Q-8 14 0 19Q8 14 10 18L9 25L0 22L-9 25Z', tone)
-      }
-      const eyesArt = [-1, 1]
-        .map(
-          s =>
-            ellipse(s * (i === 6 ? 10 : 8), eyes + 1, 2.6, 3.4, ink) +
-            ellipse(s * (i === 6 ? 10 : 8) - 0.6, eyes, 0.9, 0.9, 'white') +
-            ellipse(s * 14, 6, 2.8, 1.6, '#e58983')
-        )
-        .join('')
-      return (
-        '<g transform="translate(0 2)">' +
-        back +
-        path('M-21 3Q-21 -15 0 -15T21 3Q21 19 0 19T-21 3Z', c) +
-        top +
-        muzzle +
-        eyesArt +
-        '</g>'
-      )
-    }
-    function portrait(a) {
-      return '<svg class="portrait" viewBox="-30 -30 60 60" aria-hidden="true">' + petArt(a) + '</svg>'
-    }
 
     const $ = id => document.getElementById(id),
       html = x => ($('view').innerHTML = x),
@@ -3392,17 +3169,6 @@
     }
     const gear =
       '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M10 2h4l.7 2.6 2.1.9 2.4-1.2 2.5 3.6-1.9 2v4.2l1.9 2-2.5 3.6-2.4-1.2-2.1.9L14 22h-4l-.7-2.6-2.1-.9-2.4 1.2-2.5-3.6 1.9-2V9.9l-1.9-2 2.5-3.6 2.4 1.2 2.1-.9Z"/><circle cx="12" cy="12" r="3.5"/></svg>'
-
-    function skillSources(skill, person, groups) {
-      const targets = skill.targets
-      if (!targets) return []
-      const sources = []
-      if (targets.agents.includes(person.pet ?? person.id)) sources.push('Direct')
-      if (targets.roles.includes(person.role)) sources.push('Role · ' + person.role)
-      const group = groups.find(g => g.members.includes(person.id))
-      if (group && targets.groups.includes(group.id)) sources.push('Group · ' + group.name)
-      return sources
-    }
 
     function linkedLibrary(lib) {
       const host = $('linkedLibrary'),

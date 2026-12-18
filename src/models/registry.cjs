@@ -109,7 +109,7 @@ const runtime = [
   'src/workflow/prompts.cjs',
   'src/workflow/workspace.cjs',
   ...['sizing', 'team-hub', 'team-lab', 'workspace'].map(name => 'web/' + name + '.html'),
-  ...['brand', 'orchestrator', 'smoke'].map(name => 'web/fragments/' + name + '.html'),
+  ...['brand', 'orchestrator', 'shared', 'smoke'].map(name => 'web/fragments/' + name + '.html'),
   ...['Iris-17-dark', 'Iris-17-light', 'Loading-dark', 'Loading-light'].map(
     name => 'web/assets/Agora-' + name + '.svg'
   ),
