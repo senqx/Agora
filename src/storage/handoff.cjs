@@ -15,7 +15,7 @@ const safeArtifact = /^(?:v[1-9]\d*\.(?:html|checks\.json)|stage-[1-9]\d*\.json|
 function bundle(p, r) {
   check(r?.recovery, 'Only current or interrupted sessions have a recovery checkpoint.')
   // Work with a copy from disk. A live team keeps its lock and its pending questions.
-  if (r.running) storage.interrupt(p, r)
+  if (r.running) require('./recovery.cjs').interrupt(p, r)
   recovery.validate(p, r)
   const files = []
   for (const s of r.sessions) {

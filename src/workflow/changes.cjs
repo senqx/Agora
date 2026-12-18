@@ -162,7 +162,7 @@ function validateModules(html, modules) {
   }
   // Plain text left by a broken patch is not evidence of a live call.
   const scripts = [...page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).join('\n')
-  const roots = new Set(require('./plan.cjs').entryPoints(modules))
+  const roots = new Set(entryPoints(modules))
   for (const m of modules) {
     const call = new RegExp('\\b' + m.fn + '\\s*\\(')
     const shadow = new RegExp('\\b(?:function|const|let|var|class)\\s+' + m.fn + '\\b')
@@ -238,7 +238,13 @@ function repository(project, session) {
   }
   return { commit }
 }
+// Modules that no other module imports.
+function entryPoints(modules) {
+  const internal = new Set(modules.flatMap(m => m.imports || []))
+  return modules.filter(m => !internal.has(m.fn))
+}
 module.exports = {
+  entryPoints,
   reserve,
   permits,
   editFormat,

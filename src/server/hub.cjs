@@ -8,10 +8,25 @@ const { newMesh, routeFor, trimMesh, changeMesh, methods, checkSwarm, valid } = 
 const { planFor, conversation, answer, goodText, freeRole, buildRoster, assessDraft } = require('../team/setup.cjs')
 const { createEngine } = require('../team/engine.cjs')
 const recovery = require('../storage/recovery.cjs')
+const crypto = require('node:crypto')
+const assignments = require('../team/assignments.cjs')
+const activity = require('../storage/activity.cjs')
+const storage = require('../storage/storage.cjs')
+const handoff = require('../storage/handoff.cjs')
+const registry = require('../models/registry.cjs')
+const usage = require('../models/usage.cjs')
+const publicModels = require('../models/public-models.cjs')
+const smokeTests = require('../models/smoke.cjs')
+const plugins = require('../chat/plugins.cjs')
+const assistant = require('../chat/chat.cjs')
+const voting = require('../voting/voting.cjs')
+const disputes = require('../voting/disputes.cjs')
+const planning = require('../workflow/plan.cjs')
+const projectFiles = require('../workflow/workspace.cjs')
+const checks = require('../browser/checks.cjs')
+// Loaded on use so that a test can replace the development worker.
+const developer = () => require('../workflow/develop.cjs')
 function createHub({ host, instance, pages }) {
-  const assignments = require('../team/assignments.cjs'),
-    activity = require('../storage/activity.cjs'),
-    storage = require('../storage/storage.cjs')
   storage.migrate()
   const indexFile = pathLib.join(data, 'Agora-teams.json'),
     legacy = pathLib.join(data, 'Agora-state.json')
@@ -278,10 +293,9 @@ function createHub({ host, instance, pages }) {
     const file = teamFile(t),
       staged = file + '.deleting'
     requireThat(!assistant.isBusy(t.id), 'Finish the conversation before deleting the team.')
-    const registry = require('../models/registry.cjs'),
-      models = registry.load()
+    const models = registry.load()
     const folder = pathLib.join(data, 'library', 'team-' + t.id)
-    const libraryBackup = fs.existsSync(folder) ? '.removed-' + require('node:crypto').randomUUID() : null
+    const libraryBackup = fs.existsSync(folder) ? '.removed-' + crypto.randomUUID() : null
     if (
       libraryBackup &&
       (fs.lstatSync(pathLib.dirname(folder)).isSymbolicLink() || fs.lstatSync(folder).isSymbolicLink())
@@ -608,8 +622,7 @@ function createHub({ host, instance, pages }) {
     return report
   }
   async function forwardChannel(req) {
-    const token = process.env.AGORA_BRIDGE_TOKEN,
-      crypto = require('node:crypto')
+    const token = process.env.AGORA_BRIDGE_TOKEN
     const digest = text => crypto.createHash('sha256').update(String(text)).digest()
     requireThat(
       !req.headers.origin &&
@@ -785,7 +798,6 @@ function createHub({ host, instance, pages }) {
     return p
   }
 
-  const handoff = require('../storage/handoff.cjs')
   function exportActivity(id, event) {
     const p = projects.find(p => p.id === id && !p.deleted)
     requireThat(p, 'Unknown project')
@@ -827,8 +839,7 @@ function createHub({ host, instance, pages }) {
         targets: { agents: skill.agents.map(a => t.members[a - 1].pet), roles: [], groups: [] }
       }))
     }
-    const registry = require('../models/registry.cjs'),
-      config = registry.load()
+    const config = registry.load()
     const bindings = config.bindings.filter(b => b.team !== String(id))
     const missing = []
     for (const target of targets) {
@@ -867,7 +878,7 @@ function createHub({ host, instance, pages }) {
       registry.save(config)
       // Keep any partial data out of future project and team slots.
       for (const item of [dest, teamFile(t), dir])
-        if (fs.existsSync(item)) renameLocal(item, item + '.incomplete-' + require('node:crypto').randomUUID())
+        if (fs.existsSync(item)) renameLocal(item, item + '.incomplete-' + crypto.randomUUID())
       throw e
     }
   }
@@ -1017,15 +1028,14 @@ function createHub({ host, instance, pages }) {
     requireThat(c.registry || goodText(c.model, 140), 'Specify the local model ID.')
     if (!restoring) r.mesh = structuredClone(team.channels())
     const view = shelf(teams.find(t => t.id === p.team))
-    const handoffs = assignments.forRun(view, actors, old, require('../models/registry.cjs').load())
+    const handoffs = assignments.forRun(view, actors, old, registry.load())
     let session = {
       id: r.sessions.length + 1,
       start: new Date().toISOString(),
       model: c.model,
       endpoint: base.origin + '/v1'
     }
-    const registry = require('../models/registry.cjs'),
-      config = registry.load()
+    const config = registry.load()
     const implementation = config.bindings.find(x => x.team === String(p.team) && x.target === 'Implementation')
     if (c.registry && implementation) {
       const provider = config.providers.find(x => x.name === implementation.provider)
@@ -1036,14 +1046,11 @@ function createHub({ host, instance, pages }) {
         model: implementation.model
       }
     }
-    session.votingProtocol = require('../voting/voting.cjs').protocol
+    session.votingProtocol = voting.protocol
     session.blockerPolicy = 'owner-v1'
     session.orchestrated = true
     session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'consensus'
-    session.disputePolicy =
-      session.votingPolicy === 'consensus'
-        ? require('../voting/voting.cjs').consensusPolicy
-        : require('../voting/disputes.cjs').policy
+    session.disputePolicy = session.votingPolicy === 'consensus' ? voting.consensusPolicy : disputes.policy
     if (session.votingPolicy === 'consensus') session.evidencePolicy = 'executable-v1'
     requireThat(
       ['consensus', 'adaptive', 'full'].includes(session.votingPolicy),
@@ -1070,7 +1077,7 @@ function createHub({ host, instance, pages }) {
         'A component contract requires distributed mode and an implementation model.'
       )
       const engineers = actors.filter(a => /engineer|develop|programmer/i.test(a.role))
-      session.interfaces = require('../workflow/plan.cjs').interfaces(c.interfaces, engineers.slice(1))
+      session.interfaces = planning.interfaces(c.interfaces, engineers.slice(1))
     }
     session.assignments = [null, ...actors].map(a => ({
       actor: a?.id || 0,
@@ -1084,11 +1091,11 @@ function createHub({ host, instance, pages }) {
     let prior = null
     if (c.op === 'repair') {
       requireThat(goodText(c.feedback, 1800), 'Describe the observed error in 1800 characters or less.')
-      const submission = require('../workflow/develop.cjs').repairSource(r.events)
+      const submission = developer().repairSource(r.events)
       requireThat(submission, 'No previous submission.')
       const src = fs.readFileSync(storage.artifact(p.id, submission.session, submission.version), 'utf8')
       requireThat(
-        require('node:crypto').createHash('sha256').update(src).digest('hex') === submission.digest,
+        crypto.createHash('sha256').update(src).digest('hex') === submission.digest,
         'Previous version hash mismatch'
       )
       prior = {
@@ -1107,7 +1114,7 @@ function createHub({ host, instance, pages }) {
       const approved = r.events.findLast(e => e.session === submission.session && e.type === 'Tests approved')
       if (approved) {
         prior.suite = fs.readFileSync(storage.suite(p.id, submission.session, undefined, approved.challenge), 'utf8')
-        requireThat(require('../browser/checks.cjs').hash(prior.suite) === approved.suiteHash, 'Test suite mismatch')
+        requireThat(checks.hash(prior.suite) === approved.suiteHash, 'Test suite mismatch')
         prior.testAuthor = approved.actor
       }
       session.parent = { session: prior.session, version: prior.version, digest: prior.digest }
@@ -1298,8 +1305,8 @@ function createHub({ host, instance, pages }) {
       fs.mkdirSync(pathLib.dirname(output(name)), { recursive: true })
       fs.writeFileSync(output(name), body, { flag: 'wx' })
     }
-    const workspace = require('../workflow/workspace.cjs').open(p.id)
-    const develop = require('../workflow/develop.cjs')
+    const workspace = projectFiles.open(p.id)
+    const develop = developer()
     recording = recovery.recorder(r, restoring, controller.signal)
     emit('Connecting', 'Checking ' + session.model + ' on ' + r.recovery.seed.endpoint)
     controller.requests = new Set()
@@ -1383,7 +1390,7 @@ function createHub({ host, instance, pages }) {
           if (e.invalidReview) (r.recovery.retryReviews ??= []).push(e.invalidReview)
           if (e.failedModelEffect)
             r.recovery.effects = r.recovery.effects.filter(item => item.key !== e.failedModelEffect)
-          session.usage = require('../models/usage.cjs').report(session.inference)
+          session.usage = usage.report(session.inference)
           session.interruption = e.message.slice(0, 500)
           controller.suspend = true
           save()
@@ -1414,7 +1421,7 @@ function createHub({ host, instance, pages }) {
         r.running = false
         r.paused = false
         session.utilization = meter.summary()
-        session.usage = require('../models/usage.cjs').report(session.inference)
+        session.usage = usage.report(session.inference)
         session.end = new Date().toISOString()
         try {
           save()
@@ -1435,7 +1442,7 @@ function createHub({ host, instance, pages }) {
     if (r?.running && !liveRuns.has(id)) {
       const p = projects.find(x => x.id === id && !x.deleted)
       requireThat(p, 'Project unavailable')
-      storage.interrupt(p, r)
+      recovery.interrupt(p, r)
       atomic(journalFile(id), r)
       try {
         handoff.saveStep(p, r)
@@ -1472,7 +1479,7 @@ function createHub({ host, instance, pages }) {
       const r = archived?.events.length >= latest ? archived : handoff.lastStep(p).data.journal
       requireThat(r.team === p.team, 'Restore the original team before recovering this project.')
       if (fs.existsSync(file))
-        fs.copyFileSync(file, file + '.' + require('node:crypto').randomUUID() + '.damaged', fs.constants.COPYFILE_EXCL)
+        fs.copyFileSync(file, file + '.' + crypto.randomUUID() + '.damaged', fs.constants.COPYFILE_EXCL)
       const through = r.recovery ? r.events.at(-2).id : r.events.length
       console.warn('Project %d restored through event %d. Original journal preserved.', p.id, through)
       if (r.recovery) {
@@ -1495,13 +1502,12 @@ function createHub({ host, instance, pages }) {
       } catch (error) {
         console.error('Project %d could not be checked at startup. %s', p.id, error.message)
       }
-  const modelRegistry = require('../models/registry.cjs')
   async function catalog() {
-    const cfg = modelRegistry.load()
+    const cfg = registry.load()
     const providers = await Promise.all(
       cfg.providers.map(async p => {
         try {
-          return { ...p, ids: await modelRegistry.models(p) }
+          return { ...p, ids: await registry.models(p) }
         } catch (e) {
           return { ...p, ids: [], error: e.cause?.code || e.message }
         }
@@ -1526,27 +1532,25 @@ function createHub({ host, instance, pages }) {
     }
   }
   function changeCatalog(c) {
-    const cfg = modelRegistry.load()
+    const cfg = registry.load()
     if (c.action === 'add') {
       requireThat(
         typeof c.name === 'string' &&
           /^[a-z][a-z0-9_]{0,31}$/.test(c.name) &&
           !cfg.providers.some(p => p.name === c.name) &&
-          !modelRegistry.auth(c.name),
+          !registry.auth(c.name),
         'Use a new lowercase name. Providers with tokens must be configured from the terminal.'
       )
-      cfg.providers.push({ name: c.name, url: modelRegistry.local(c.url) })
+      cfg.providers.push({ name: c.name, url: registry.local(c.url) })
     } else if (c.action === 'remove') {
       requireThat(!cfg.bindings.some(b => b.provider === c.name), 'Clear the assignments for this provider first.')
       cfg.providers = cfg.providers.filter(p => p.name !== c.name)
     } else throw Error('Change models from the team workspace.')
-    modelRegistry.save(cfg)
+    registry.save(cfg)
     return { ok: true }
   }
 
-  const assistant = require('../chat/chat.cjs')
-  const publicModels = require('../models/public-models.cjs')
-  const smoke = require('../models/smoke.cjs').create({
+  const smoke = smokeTests.create({
     atomic,
     complete: assistant.complete,
     inspect(id) {
@@ -1583,7 +1587,7 @@ function createHub({ host, instance, pages }) {
       atomic
     })
   }
-  const channelsService = require('../chat/plugins.cjs').create({
+  const channelsService = plugins.create({
     active: id => teams.some(t => t.id === id && t.status === 'live') && engines.has(id),
     atomic,
     questions: id => projects.filter(p => p.team === id).flatMap(p => liveRuns.get(p.id)?.questions?.() || []),

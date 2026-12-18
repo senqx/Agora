@@ -3,6 +3,7 @@ const zlib = require('node:zlib')
 const fs = require('node:fs'),
   path = require('node:path')
 const { data } = require('../paths.cjs')
+const activity = require('./activity.cjs')
 function safe(...parts) {
   let here = data
   for (const part of parts) {
@@ -141,7 +142,7 @@ function snapshot(p, r, kind) {
     return {
       id: a.id,
       role: a.role,
-      estimatedAccuracy: require('./activity.cjs').voteScore(r.events, a.id),
+      estimatedAccuracy: activity.voteScore(r.events, a.id),
       ballots: byAgent.filter(e => e.type === 'Ballot' || (e.type === 'Initial ballot' && singleRounds.has(e.decision)))
         .length,
       submissions: byAgent.filter(e => e.type === 'Submitted').length,
@@ -351,46 +352,6 @@ const profiles = view => {
   return result
 }
 
-// The journal and its chain must advance together, including on restart.
-function interrupt(p, r, time = new Date().toISOString()) {
-  if (!r.running) return false
-  if (r.recovery) require('./recovery.cjs').validate(p, r)
-  ledger(p, r)
-  const session = r.sessions.at(-1)
-  r.running = false
-  r.paused = false
-  if (!r.recovery) r.questions = []
-  if (r.recovery && ['Ready for inspection', 'Stopped', 'Blocked'].includes(r.events.at(-1)?.type)) {
-    delete r.recovery
-    delete r.recoveryHash
-    session.end = time
-    r.questions = []
-    r.status = r.events.at(-1).type
-    r.workflow = require('./activity.cjs').workflow(r)
-    return true
-  }
-  r.status = 'Interrupted'
-  if (session) session.end = time
-  if (!r.recovery) for (const task of r.tickets) if (task.session === session?.id && !task.done) task.status = 'Blocked'
-  const event = {
-    id: r.events.length + 1,
-    session: session?.id,
-    time,
-    type: 'Interrupted',
-    text: r.recovery
-      ? (session?.interruption ? session.interruption + ' ' : '') +
-        'Session saved. Resume activity to continue from this checkpoint.'
-      : 'The service restarted. No vote was inferred.'
-  }
-  require('./activity.cjs').transition(r, event)
-  r.events.push(event)
-  ledger(p, r, false)
-  if (r.recovery) {
-    r.workflow = require('./activity.cjs').workflow(r)
-    require('./recovery.cjs').seal(r)
-  }
-  return true
-}
 function renameLocal(from, to) {
   for (let i = 0; ; i++) {
     try {
@@ -439,7 +400,6 @@ module.exports = {
   ledger,
   verify,
   milestone,
-  interrupt,
   atomic,
   atomicBytes,
   renameLocal,

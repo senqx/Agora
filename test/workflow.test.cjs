@@ -951,6 +951,7 @@ test('only a single complete document can be extracted from a model response', (
 })
 
 test('interruption advances the ledger once and retains incomplete votes', () => {
+  const { interrupt } = require('../src/storage/recovery.cjs')
   const storage = require('../src/storage/storage.cjs'),
     p = { id: 7, name: 'Sample', team: 0 }
   const r = {
@@ -963,12 +964,12 @@ test('interruption advances the ledger once and retains incomplete votes', () =>
     tickets: [{ session: 1, status: 'Working' }]
   }
   const old = storage.ledger(p, r).head
-  assert.ok(storage.interrupt(p, r))
+  assert.ok(interrupt(p, r))
   assert.equal(r.tickets[0].status, 'Blocked')
   assert.equal(r.status, 'Interrupted')
   assert.equal(r.paused, false)
   assert.notEqual(storage.ledger(p, r).head, old)
-  assert.equal(storage.interrupt(p, r), false)
+  assert.equal(interrupt(p, r), false)
   assert.deepEqual(
     r.events.map(e => e.type),
     ['Voting', 'Interrupted']

@@ -1881,7 +1881,7 @@ test('A bare rejection needs a reason and minority comments reach the author aft
 
 test('Streaming accepts partial UTF-8 text events, counts output and rejects missing terminators', () => {
   let active = false
-  const stream = workflow.completionStream(() => {
+  const stream = require('../src/models/client.cjs').completionStream(() => {
     active = true
   })
   stream.feed('data: {"choices":[{"delta":{"role":"assistant"}}]}\r\n\r\n')
@@ -1937,9 +1937,7 @@ test('A stalled response body cancels the round without dispatching the remainin
 })
 
 test('A suspended host does not consume a model deadline on resume', t => {
-  const code = fs.readFileSync(require.resolve('../src/workflow/develop.cjs'), 'utf8')
-  const start = code.indexOf('function activeDeadline')
-  const create = Function(code.slice(start, code.indexOf('function exchange', start)) + ';return activeDeadline')()
+  const create = require('../src/models/client.cjs').activeDeadline
   let now = 0,
     tick
   t.mock.method(performance, 'now', () => now)

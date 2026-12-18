@@ -1,4 +1,5 @@
 'use strict'
+const changes = require('./changes.cjs')
 function instruction(actors, author, designer, qa, repair) {
   return (
     'As Planner, make a plan to complete the project. Return only JSON {"plan":"deliverable and concrete acceptance checks","tasks":[{"owner":1,"title":"Short title","work":"Exact component or analysis to deliver","after":[]}]} . Use actual numeric agent ids from this roster: ' +
@@ -806,7 +807,6 @@ async function repairs({ ask, manager, actors, source, feedback }) {
 const patchFormat = format('line_edit', record({ replacement: { type: 'string', maxLength: 12000 } }))
 function mergeRepairs(source, actors, tasks) {
   const lines = source.split('\n')
-  const changes = require('./changes.cjs')
   const reservations = changes.reserve('index.html', source, tasks)
   changes.bounded(
     source,
@@ -959,10 +959,6 @@ function componentSource(task, raw) {
   return 'function ' + task.signature + ' {\n' + body.trim() + '\n}'
 }
 // Run the approved example only in the same isolated browser as the pilot.
-function entryPoints(modules) {
-  const internal = new Set(modules.flatMap(m => m.imports || []))
-  return modules.filter(m => !internal.has(m.fn))
-}
 async function checkComponent(task, source, run, signal, modules = []) {
   // Include only the transitive prerequisites, in declaration order.
   const needed = new Set()
@@ -1095,7 +1091,7 @@ module.exports = {
   mergeRepairs,
   patchFormat,
   functionReply,
-  entryPoints,
+  entryPoints: changes.entryPoints,
   checkComponent,
   componentPlan,
   contracts,

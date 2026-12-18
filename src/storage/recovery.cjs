@@ -248,4 +248,54 @@ function recorder(r, restoring, signal) {
     done: done.promise
   }
 }
-module.exports = { checkpoint, seal, validate, verifyTeam, recorder, hash, same, mismatch }
+// The journal and its chain must advance together, including on restart.
+function interrupt(p, r, time = new Date().toISOString()) {
+  if (!r.running) return false
+  if (r.recovery) validate(p, r)
+  storage.ledger(p, r)
+  const session = r.sessions.at(-1)
+  r.running = false
+  r.paused = false
+  if (!r.recovery) r.questions = []
+  if (r.recovery && ['Ready for inspection', 'Stopped', 'Blocked'].includes(r.events.at(-1)?.type)) {
+    delete r.recovery
+    delete r.recoveryHash
+    session.end = time
+    r.questions = []
+    r.status = r.events.at(-1).type
+    r.workflow = activity.workflow(r)
+    return true
+  }
+  r.status = 'Interrupted'
+  if (session) session.end = time
+  if (!r.recovery) for (const task of r.tickets) if (task.session === session?.id && !task.done) task.status = 'Blocked'
+  const event = {
+    id: r.events.length + 1,
+    session: session?.id,
+    time,
+    type: 'Interrupted',
+    text: r.recovery
+      ? (session?.interruption ? session.interruption + ' ' : '') +
+        'Session saved. Resume activity to continue from this checkpoint.'
+      : 'The service restarted. No vote was inferred.'
+  }
+  activity.transition(r, event)
+  r.events.push(event)
+  storage.ledger(p, r, false)
+  if (r.recovery) {
+    r.workflow = activity.workflow(r)
+    seal(r)
+  }
+  return true
+}
+module.exports = {
+  interrupt,
+  checkpoint,
+  seal,
+  validate,
+  verifyTeam,
+  recorder,
+  hash,
+  same,
+  mismatch
+}
