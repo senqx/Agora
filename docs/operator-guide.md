@@ -316,7 +316,7 @@ The orchestrator assigns owners and prerequisites. Inspect Dependency graph in t
 
 Ready independent assignments can run in parallel. Each owner works on one task per batch. Testing waits for a runnable submission. In-flight model requests settle before review. Work resumes after the pending decisions. Already accepted contributions survive retries. The runner supports one live project per team.
 
-The default [consensus policy](decisions-and-recovery.md#review-policy) collects one private ballot from every voter. A single objection or clarification triggers an exchange and revote. On the third attempt the Orchestrator proposes a resolution to all voters. Any unresolved disagreement goes to the user.
+The default [consensus policy](decisions-and-recovery.md#review-policy) collects one private ballot from every voter. Approval requires at least 80% explicit YES votes (12 of 15) and zero NO votes. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. A single objection or insufficient support triggers an exchange and revote. On the third attempt the Orchestrator proposes a resolution to all voters. Any unresolved disagreement goes to the user.
 
 Under the legacy full policy, a development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
 

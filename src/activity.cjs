@@ -192,7 +192,13 @@ function voteScore(events, id) {
   for (const e of events) {
     if (typeof e.yes !== 'boolean' || !e.ballots?.length) continue
     const vote = e.ballots.find(b => b.actor === id)
-    if (typeof vote?.yes !== 'boolean' || vote.nonblocking) continue
+    if (
+      typeof vote?.yes !== 'boolean' ||
+      vote.nonblocking ||
+      vote.kind === 'clarify' ||
+      vote.originalVote === 'UNCERTAIN'
+    )
+      continue
     if (e.yes) {
       accepted++
       if (vote.yes) yes++

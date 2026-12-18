@@ -11,6 +11,7 @@ function audit(id) {
   const journalFile = require('./storage.cjs').journal(id)
   assert(fs.existsSync(journalFile), 'Project ' + id + ' has no journal in this installation.')
   const r = JSON.parse(fs.readFileSync(journalFile, 'utf8'))
+  const sessionsById = new Map(r.sessions.map(s => [s.id, s]))
   const roster = new Set(r.actors.map(a => a.id))
   assert.equal(r.project, id)
   assert.equal(roster.size, r.actors.length)
@@ -66,14 +67,7 @@ function audit(id) {
     assert(!e.truncated && !e.defaulted && e.raw && q.cards[e.evidence], 'Invalid private response')
     const parsed =
       q.protocol === voting.protocol
-        ? voting.classify(
-            e.raw,
-            q.cards,
-            q.tests,
-            discussion,
-            q.submission,
-            r.sessions.find(s => s.id === q.session)?.votingPolicy === 'consensus'
-          )
+        ? voting.classify(e.raw, q.cards, q.tests, discussion, q.submission, q.policy === 'consensus')
         : voting.parse(e.raw, Object.keys(q.cards), discussion)
     if (q.protocol === voting.protocol) assert.equal(parsed.nonblocking, e.nonblocking)
     for (const [k, v] of Object.entries(parsed))
@@ -159,9 +153,8 @@ function audit(id) {
         'Invalid disputed decision'
       )
       const ballots = [...q.voters.values()]
-      const raw = ballots.filter(b => b.originalVote === 'YES').length
-      const consensus = r.sessions.find(s => s.id === q.session)?.votingPolicy === 'consensus'
-      assert(consensus ? !voting.unanimous(ballots) : disputes.close(raw, roster.size), 'Dispute outside the margin')
+      const consensus = q.policy === 'consensus'
+      assert(voting.ballotRule(q.policy, ballots, q.disputePolicy).disputed, 'Dispute outside the margin')
       if (e.type === 'Disputed') {
         assert(!q.dispute && e.actor === 0 && roster.has(e.to) && e.to !== q.maker, 'Invalid independent reviewer')
         const sides = disputes.argumentsFor(ballots, voting.anonymous, consensus)
@@ -266,9 +259,11 @@ function audit(id) {
       // Scope questions may be followed by a sentence clarifying boundaries.
       assert(typeof e.question === 'string' && /\S\?(?:\s|$)/.test(e.question), 'Decision missing a question')
       assert.equal(e.expected, roster.size)
-      assert.equal(e.protocol, r.sessions.find(s => s.id === e.session)?.votingProtocol, 'Protocol mismatch')
+      assert.equal(e.protocol, sessionsById.get(e.session)?.votingProtocol, 'Protocol mismatch')
       rounds.set(e.id, {
         id: e.id,
+        policy: sessionsById.get(e.session)?.votingPolicy,
+        disputePolicy: sessionsById.get(e.session)?.disputePolicy,
         resolutionOf: e.resolutionOf,
         session: e.session,
         question: e.question,
@@ -334,11 +329,7 @@ function audit(id) {
             q.protocol === voting.protocol && q.phase === 'initial' && q.initial.size === roster.size && !q.voters.size,
             'Invalid single round'
           )
-          assert.equal(
-            voting.reviewReason(r.sessions.find(s => s.id === q.session)?.votingPolicy, [...q.initial.values()], q),
-            null,
-            'Required review skipped'
-          )
+          assert.equal(voting.reviewReason(q.policy, [...q.initial.values()], q), null, 'Required review skipped')
           q.voters = new Map(q.initial)
           q.phase = 'single'
         }
@@ -369,18 +360,9 @@ function audit(id) {
           assert.deepEqual(e.comparison, q.comparison)
           let expected = q.comparison.accepted
           assert.equal(e.resolutionOf, q.resolutionOf)
-          const consensus = r.sessions.find(s => s.id === q.session)?.votingPolicy === 'consensus'
-          if (q.resolutionOf)
-            expected = consensus
-              ? voting.unanimous([...q.voters.values()])
-              : disputes.agreement(q.comparison.raw.finalYes, roster.size)
-          else if (
-            q.dispute ||
-            (r.sessions.find(s => s.id === e.session)?.disputePolicy &&
-              (consensus
-                ? !voting.unanimous([...q.voters.values()])
-                : disputes.close(q.comparison.raw.finalYes, roster.size)))
-          ) {
+          const rule = voting.ballotRule(q.policy, e.ballots, q.disputePolicy)
+          if (q.resolutionOf) expected = rule.ratified
+          else if (q.dispute || (q.disputePolicy && rule.disputed)) {
             assert(q.resolved && e.resolution?.event === q.resolved.id, 'Dispute not resolved')
             for (const key of ['source', 'action', 'reason', 'resolutionVote', 'sourceDecision'])
               assert.equal(e.resolution[key], q.resolved[key])
@@ -393,7 +375,7 @@ function audit(id) {
           assert.deepEqual(
             e.comments,
             e.ballots
-              .filter(b => !b.yes)
+              .filter(b => voting.isRejection(b, q.disputePolicy))
               .map(b => ({ from: b.actor, to: e.maker, text: q.protocol ? voting.message(b) : b.reason })),
             'Missing or misrouted rejection comment'
           )
@@ -458,6 +440,7 @@ function audit(id) {
         const round = events.filter(e => e.decision === q.id)
         const dispatched = round.filter(e => e.type === 'Considering')
         const first = round.find(e => e.type === (q.phase === 'single' ? 'Initial ballot' : 'Ballot'))
+        const counts = q.disputePolicy === 'consensus-v2' ? voting.tally([...q.voters.values()]) : null
         const defaultApprovals = round.filter(e => e.type === 'Ballot' && e.yes && e.defaulted).length
         const complete = new Set(dispatched.map(e => e.actor)).size === roster.size
         // An interruption can fall between a decision and its feedback. That also
@@ -481,11 +464,12 @@ function audit(id) {
           author: q.maker,
           comments: q.comments,
           feedbackDelivered: q.delivered,
-          yes: q.yes,
-          explicitApprovals: q.yes - defaultApprovals - (q.comparison?.raw?.finalUnsupported || 0),
+          yes: counts?.yes ?? q.yes,
+          explicitApprovals: counts?.yes ?? q.yes - defaultApprovals - (q.comparison?.raw?.finalUnsupported || 0),
           unverified: q.comparison?.raw?.finalUnsupported || 0,
           defaultApprovals,
-          no: roster.size - q.yes,
+          no: counts?.no ?? roster.size - q.yes,
+          abstained: counts?.abstained ?? 0,
           seconds: Math.round((Date.parse(q.end) - Date.parse(q.start)) / 1000),
           dispatchMilliseconds: complete ? Date.parse(dispatched.at(-1).time) - Date.parse(dispatched[0].time) : null,
           allDispatchedBeforeFirstBallot: complete && dispatched.at(-1).id < first.id

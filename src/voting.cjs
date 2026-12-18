@@ -370,16 +370,40 @@ function packet(goal, evidence, check, tests, direction = '') {
       .join('\n')
   return cards
 }
+function isRejection(b, disputePolicy) {
+  return disputePolicy === 'consensus-v2' ? b.originalVote === 'NO' : !b.yes
+}
 function message(b) {
   return (b.proof ? b.proof + ' · ' : '') + b.reason + (b.correction ? ' Suggested correction: ' + b.correction : '')
 }
-// Only routine approvals may finish on the first sealed ballot.
-function unanimous(ballots) {
-  return ballots.every(b => b.originalVote === 'YES' && b.kind !== 'clarify')
+// Count the original private responses, before evidence classification.
+// Callers validate roster completeness and distinct voters before tallying.
+function tally(ballots) {
+  let yes = 0,
+    no = 0,
+    abstained = 0
+  for (const b of ballots) {
+    if (b.originalVote === 'NO') no++
+    else if (b.originalVote === 'UNCERTAIN' || b.kind === 'clarify') abstained++
+    else if (b.originalVote === 'YES') yes++
+    else throw Error('Missing explicit ballot')
+  }
+  return { yes, no, abstained }
 }
-function reviewReason(policy, initial, { check, tests = [], resolutionOf }) {
+function ballotRule(policy, ballots, disputePolicy) {
+  const n = ballots.length
+  if (!n) throw Error('Empty ballot')
+  if (policy !== 'consensus') {
+    const support = ballots.filter(b => b.originalVote === 'YES').length
+    return { disputed: disputes.close(support, n), ratified: disputes.agreement(support, n) }
+  }
+  const { yes, no, abstained } = tally(ballots)
+  const approved = no === 0 && (disputePolicy === 'consensus-v1' ? abstained === 0 : 5 * yes >= 4 * n)
+  return { disputed: !approved, ratified: approved }
+}
+function reviewReason(policy, initial, { check, tests = [], resolutionOf, disputePolicy }) {
   if (policy === 'consensus') {
-    if (resolutionOf || unanimous(initial)) return null
+    if (resolutionOf || !ballotRule(policy, initial, disputePolicy).disputed) return null
     return 'Objection or clarification'
   }
   if (policy !== 'adaptive') return 'Full review policy'
@@ -393,9 +417,38 @@ function reviewReason(policy, initial, { check, tests = [], resolutionOf }) {
   return null
 }
 
+function decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review }) {
+  const { finalYes, blocked } = comparison
+  if (disputePolicy === 'consensus-v2') {
+    const { yes, no, abstained } = tally(ballots)
+    const outcome = accepted ? 'Approved' : blocked ? 'Blocked by checks' : 'Declined'
+    const label = outcome + ' · ' + yes + ' yes · ' + no + ' no · ' + abstained + ' abstained'
+    return resolution ? label + ' · resolved by ' + resolution.source : label
+  }
+  const split = n => n + '–' + (ballots.length - n)
+  const label =
+    (accepted ? 'Yes' : blocked ? 'Blocked by checks' : 'No') +
+    ' · raw ' +
+    split(comparison.raw.initialYes) +
+    ' → ' +
+    split(comparison.raw.finalYes) +
+    ' · ' +
+    comparison.raw.switched +
+    ' switched · ' +
+    (ballots.length - finalYes) +
+    ' supported objections · ' +
+    comparison.raw.finalUnsupported +
+    ' advisory'
+  return !review
+    ? (accepted ? 'Yes' : 'No') + ' · single round · raw ' + split(comparison.raw.initialYes)
+    : resolution
+      ? label + ' · resolved by ' + resolution.source
+      : label
+}
 async function deliberate({
   actors,
   policy = 'full',
+  disputePolicy = policy === 'consensus' ? 'consensus-v2' : 'margin-v1',
   question,
   maker,
   proposal,
@@ -557,7 +610,7 @@ async function deliberate({
   }
   const initial = await phase('initial')
   if (initial.includes(null)) return incomplete()
-  const review = reviewReason(policy, initial, { check, tests, resolutionOf })
+  const review = reviewReason(policy, initial, { check, tests, resolutionOf, disputePolicy })
   let ballots = initial
   if (review) {
     const claims = mix(shortBallot ? initial.filter(b => b.originalVote === 'NO' || b.kind === 'clarify') : initial)
@@ -575,15 +628,14 @@ async function deliberate({
     if (ballots.includes(null)) return incomplete()
   }
   const comparison = compare(initial, ballots, check)
-  const { finalYes, blocked } = comparison
+  const { blocked } = comparison
   let accepted = comparison.accepted,
     resolution
-  const consensus = policy === 'consensus'
-  if (resolutionOf)
-    accepted = consensus ? unanimous(ballots) : disputes.agreement(comparison.raw.finalYes, actors.length)
-  else if (consensus ? !unanimous(ballots) : disputes.close(comparison.raw.finalYes, actors.length)) {
+  const rule = ballotRule(policy, ballots, disputePolicy)
+  if (resolutionOf) accepted = rule.ratified
+  else if (rule.disputed) {
     resolution = await disputes.resolve({
-      consensus,
+      consensus: shortBallot,
       actors,
       maker,
       question,
@@ -603,6 +655,7 @@ async function deliberate({
         const result = await deliberate({
           actors,
           policy,
+          disputePolicy,
           goal,
           event,
           call,
@@ -636,29 +689,13 @@ async function deliberate({
     })
     accepted = resolution.action === 'proceed' && !blocked
   }
-  const comments = ballots.filter(b => !b.yes).map(b => ({ from: b.actor, to: maker.id, text: message(b) }))
+  const comments = ballots
+    .filter(b => isRejection(b, disputePolicy))
+    .map(b => ({ from: b.actor, to: maker.id, text: message(b) }))
   const notes = ballots
     .filter(b => b.nonblocking || ['clarify', 'suggest'].includes(b.kind))
     .map(b => ({ kind: b.nonblocking ? 'unverified' : b.kind, to: maker.id, text: anonymous(b.reason) }))
-  const tally = n => n + '–' + (actors.length - n)
-  const label =
-    (accepted ? 'Yes' : blocked ? 'Blocked by checks' : 'No') +
-    ' · raw ' +
-    tally(comparison.raw.initialYes) +
-    ' → ' +
-    tally(comparison.raw.finalYes) +
-    ' · ' +
-    comparison.raw.switched +
-    ' switched · ' +
-    (actors.length - finalYes) +
-    ' supported objections · ' +
-    comparison.raw.finalUnsupported +
-    ' advisory'
-  const resultLabel = !review
-    ? (accepted ? 'Yes' : 'No') + ' · single round · raw ' + tally(comparison.raw.initialYes)
-    : resolution
-      ? label + ' · resolved by ' + resolution.source
-      : label
+  const resultLabel = decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review })
   event('Decision', resultLabel, {
     ...base,
     ...(policy !== 'full' ? (review ? { review } : { singleRound: true }) : {}),
@@ -675,7 +712,9 @@ async function deliberate({
   return { id: q.id, accepted, comments, notes, comparison, resolution }
 }
 module.exports = {
-  unanimous,
+  tally,
+  ballotRule,
+  isRejection,
   protocol,
   deliberate,
   reviewReason,

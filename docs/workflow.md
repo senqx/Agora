@@ -61,7 +61,7 @@ Look for `Read-back` and `Read-back result` in the operator journal. The discuss
 
 The default consensus ballot requires every voter to inspect the evidence independently. An approval needs just `{"vote":"YES","evidence":"E2"}`. An objection adds a concrete reason and correction, for example `{"vote":"NO","evidence":"E2","reason":"Reset leaves the old score visible.","correction":"Reset the score display too."}`. When the evidence is incomplete, use `{"vote":"UNCERTAIN","evidence":"E1","reason":"The initial score is unspecified."}`.
 
-One objection or uncertainty opens discussion. Every voter checks an anonymous concern and votes again. If disagreement persists, everyone votes on the Orchestrator’s proposed resolution. Unresolved cases go to the operator. Required executable checks apply even with unanimous support.
+Approval requires at least 80% explicit YES votes (12 of 15) and zero NO votes. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. A single objection or insufficient support opens discussion. Every voter checks an anonymous concern and votes again. If disagreement persists, everyone votes on the Orchestrator’s proposed resolution. Unresolved cases go to the operator. Required executable checks apply even with unanimous support.
 
 ### Legacy review policies
 

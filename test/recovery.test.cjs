@@ -126,6 +126,7 @@ async function split({
   operator,
   invalid = false,
   confirmed = false,
+  dissent = no,
   first = 3
 } = {}) {
   const log = []
@@ -155,7 +156,7 @@ async function split({
                 : { ...proposal, action }
               : a.id <= (isSecond ? second : first)
                 ? yes
-                : no
+                : dissent
       return { raw: JSON.stringify(value), model: a.id === 5 ? 'different' : 'base' }
     },
     event: (type, text, data) => {
@@ -773,15 +774,16 @@ test('Compact ballots require a real citation and preserve objections, uncertain
   const cards = { E1: 'Goal', E2: 'Proposal' }
   const read = value => voting.classify(JSON.stringify(value), cards, [], false, cards.E2, true)
   const approval = { vote: 'YES', evidence: 'E2' }
-  assert(voting.unanimous([read(approval)]))
+  const approved = ballots => voting.ballotRule('consensus', ballots, 'consensus-v2').ratified
+  assert(approved([read(approval)]))
   assert.throws(() => read({ ...approval, evidence: 'E9' }))
   assert.throws(() => read({ ...approval, reason: 'Missing board.' }))
   assert.throws(() => read({ vote: 'NO', evidence: 'E2' }))
-  assert(!voting.unanimous([read({ vote: 'UNCERTAIN', evidence: 'E1', reason: 'Which board size?' })]))
+  assert(!approved([read({ vote: 'UNCERTAIN', evidence: 'E1', reason: 'Which board size?' })]))
   assert(!read({ vote: 'NO', evidence: 'E2', reason: 'Missing board.', correction: 'Add the board.' }).yes)
   const objection = read({ ...no, required: 'x'.repeat(139) })
   assert.equal(objection.required.length, 139)
-  assert(!voting.unanimous([objection]))
+  assert(!approved([objection]))
 })
 
 test('A failed ballot can resume in the same session without repeating completed votes', async t => {
@@ -833,4 +835,29 @@ test('A failed ballot can resume in the same session without repeating completed
   assert.equal(votes, 18)
   assert.equal(resumed.events.filter(e => e.type === 'Initial ballot').length, 15)
   await command('suspend')
+})
+
+test('Consensus counts abstentions against the full roster and preserves prior rules', () => {
+  function accepts(size, yes, last = 'UNCERTAIN', version = 'consensus-v2') {
+    const ballots = Array.from({ length: size }, (_, index) => ({
+      originalVote: index < yes ? 'YES' : last
+    }))
+    return voting.ballotRule('consensus', ballots, version).ratified
+  }
+  assert(accepts(15, 12))
+  assert(!accepts(15, 11))
+  assert(!accepts(15, 14, 'NO'))
+  assert(!accepts(15, 14, 'UNCERTAIN', 'consensus-v1'))
+  assert(!accepts(15, 0))
+  assert(accepts(21, 17))
+  assert(!accepts(21, 16))
+})
+
+test('One abstention in five allows consensus without discussion', async () => {
+  const dissent = { vote: 'UNCERTAIN', evidence: 'E1', reason: 'Cannot assess the layout.' }
+  const { result, log } = await split({ policy: 'consensus', first: 4, dissent })
+  assert.equal(result.accepted, true)
+  assert.equal(result.comments.length, 0)
+  assert.equal(log.filter(e => e.type === 'Decision').length, 1)
+  assert(!log.some(e => e.type === 'Discussion'))
 })

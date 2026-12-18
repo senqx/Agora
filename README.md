@@ -87,7 +87,7 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 | Stage | What the team does |
 | --- | --- |
 | Plan | The orchestrator builds the dependency graph. Independent tasks can run in parallel. Each dependent task receives the approved outputs it needs. |
-| Review | Every voter submits a private ballot. Full review adds an anonymous exchange and a private revote. A blocking objection needs a verifiable conflict or a recorded failure. |
+| Review | Every voter submits a private ballot. Full review adds an anonymous exchange and a private revote. Any NO triggers discussion under the default policy. |
 | Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. If a tester maintains a test that fails on the build, you decide whether the test stands. |
 | Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |
 | Escalate | After bounded retries, the orchestrator asks for your direction. Your answer is binding. The resulting work still goes through review and testing. |
@@ -114,7 +114,7 @@ Closing the browser leaves the team running. Use `pause` and `resume` for a shor
 
 ## Benchmarks
 
-The default **consensus** policy asks every voter for an independent private ballot. Unanimous approval takes one call per voter. A single objection or clarification triggers an anonymous exchange and a second ballot. If disagreement persists, the Orchestrator proposes a resolution for a third vote by everyone. If that fails, the Orchestrator asks the user. Required checks still apply. The older `full` and `adaptive` policies remain available for comparisons through `AGORA_VOTING_POLICY`.
+The default **consensus** policy asks every voter for an independent private ballot. Approval requires at least 80% explicit YES votes (12 of 15) and zero NO votes. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. A single objection or insufficient support triggers an anonymous exchange and a second ballot. If disagreement persists, the Orchestrator proposes a resolution for a third vote by everyone. If that fails, the Orchestrator asks the user. Required checks still apply. The older `full` and `adaptive` policies remain available for comparisons through `AGORA_VOTING_POLICY`.
 
 Open **Team activity** after a run or use `node agora.cjs audit PROJECT_ID` to see reported tokens by model and activity. Each development session counts dispatched requests including retries. Missing provider usage is shown separately. Totals exclude setup and chat outside the development session.
 

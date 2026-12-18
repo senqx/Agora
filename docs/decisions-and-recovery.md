@@ -29,7 +29,7 @@ If a development request fails or a ballot is still malformed after its retry, c
 
 ## Review policy
 
-New sessions default to `consensus`. Every agent reviews the same proposal privately. A single objection or request for clarification triggers an anonymous exchange and a second private ballot. An independent agent checks any remaining dispute. The Orchestrator then proposes a resolution and asks every voter for a third ballot. Only unanimous agreement closes the dispute automatically. If the proposal is unavailable, incomplete or disputed, the Orchestrator asks the user. Mandatory checks remain binding.
+New sessions default to `consensus`. Every agent reviews the same proposal privately. Approval requires at least 80% explicit YES votes (12 of 15) and zero NO votes. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. A single objection or insufficient support triggers an anonymous exchange and a second private ballot. An independent agent checks any remaining dispute. The Orchestrator then proposes a resolution and asks every voter for a third ballot. The same threshold applies on all three ballots. Saved consensus-v1 sessions retain their unanimity rule. If the proposal is unavailable, incomplete or disputed, the Orchestrator asks the user. Mandatory checks remain binding.
 
 The session report in **Team activity** and `audit PROJECT` shows development calls, reported input, output and total tokens by model and activity. Calls without reported totals are counted under missing usage. Cached input and reasoning already included in provider totals are counted once.
 
