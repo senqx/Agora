@@ -54,11 +54,25 @@ node agora.cjs watch 1
 
 Use your own project ID. `stop` cancels the job. The older `run --distributed --resume` command reuses compatible work in a new integration session. It does not continue a pending ballot.
 
+## Restore a completed step
+
+Agora writes a private, compressed checkpoint for each new activity milestone under `projects/PROJECT/checkpoints/EVENT.json.gz`. Each copy contains the complete history through the step, the inputs needed to replay it, model responses and files. A proposed vote preserves its question. Only a completed decision establishes the outcome. The active journal can also contain later, partial work. Terminal outcomes are recorded separately in session history.
+
+On startup Agora checks the journal first. If it is missing or damaged, Agora looks for a verified saved state, preserves any damaged journal beside the replacement and reports the recovered event. It does not automatically start providers or spend tokens. If your latest run stopped or was blocked, the original record stays intact. Open a finished step in **Team activity** and choose **Save through this step**, or choose **Save last completed step** on the stopped run. Restore the file through **Projects → Open activity**. This creates a separate project. You can inspect the original failure and retry the unfinished work independently.
+
+```sh
+node agora.cjs export 1 latest.agora.json latest
+node agora.cjs export 1 selected.agora.json 42
+node agora.cjs import selected.agora.json
+```
+
+Use a saved **event ID** from `status PROJECT --json` or a checkpoint download filename. The numbers on the cards count visible steps and can differ from event IDs. An exact export fails if that copy is damaged. `latest` checks copies newest first. Earlier versions cannot retroactively generate missing steps. Independent copies use more disk as the history grows. Keep a separate backup before moving or deleting the project.
+
 ## Move activity to a new team
 
 1. In **Projects** choose **Save activity** on a live or interrupted project. A live export leaves the original team running. Suspend it first if you want a single continuation.
 2. On the destination use a compatible Agora version, configure locally trusted providers and make the same models available. Choose **Projects → Open activity**. Review the suggested roles, groups and models. Choose a new team name and restore. Previewing makes no changes.
-3. Verify the restored model assignments. Recovery checks seat identities, role briefs, communication graph and model IDs. It uses the destination provider registry. Rebind missing models before continuing.
+3. Verify the restored model assignments. Recovery checks seat identities, role briefs, communication graph and model IDs. Use providers with the same response capabilities, including structured JSON support. Changing those capabilities can change a recorded request and stop replay. It uses the destination provider registry. Rebind missing models before continuing.
 4. Open the new project and choose **Resume activity**. The original project remains independent. The restored project records the source chain head. A new project ID can produce a different local chain head.
 
 ```sh

@@ -12,18 +12,22 @@ const record = properties => ({
 })
 const choose = (...values) => ({ type: 'string', enum: values })
 const line = { type: 'string', minLength: 3, maxLength: 220 }
-function format(ids, discussion, tests = []) {
+function format(ids, discussion, tests = [], retry = false) {
+  // Reserve room to finish the retry without shortening evidence quotes or
+  // eliminating any rejection type. The validator still checks all fields.
+  const reason = retry ? { ...line, maxLength: 90 } : line
+  const correction = { type: 'string', minLength: 5, maxLength: retry ? 80 : 160 }
   const targets = tests.filter(t => t.passed === false).map(t => t.id)
   const evidence = choose(...ids)
   const schema = discussion
-    ? record({ evidence, reason: line })
+    ? record({ evidence, reason })
     : {
         anyOf: [
           record({
             vote: choose('YES'),
             kind: choose('approve', 'clarify', 'suggest'),
             evidence,
-            reason: line,
+            reason,
             correction: choose('')
           }),
           ...(targets.length
@@ -32,10 +36,10 @@ function format(ids, discussion, tests = []) {
                   vote: choose('NO'),
                   kind: choose('failure'),
                   evidence,
-                  reason: line,
+                  reason,
                   required: choose(...targets),
                   observed: choose('FAIL'),
-                  correction: { type: 'string', minLength: 5, maxLength: 160 }
+                  correction
                 })
               ]
             : []),
@@ -43,10 +47,10 @@ function format(ids, discussion, tests = []) {
             vote: choose('NO'),
             kind: choose('conflict'),
             evidence,
-            reason: line,
+            reason,
             required: { type: 'string', maxLength: 125 },
             observed: { type: 'string', maxLength: 125 },
-            correction: { type: 'string', minLength: 5, maxLength: 160 }
+            correction
           })
         ]
       }
@@ -387,6 +391,7 @@ async function deliberate({
     const discussion = stage === 'discussion',
       first = stage === 'initial'
     const schema = format(ids, discussion, tests)
+    const compactSchema = format(ids, discussion, tests, true)
     const jobs = actors.map(async (a, i) => {
       signal.throwIfAborted()
       const focus = (a.brief?.split('\n\n')[1] || a.brief || a.role).slice(0, 155)
@@ -426,7 +431,18 @@ async function deliberate({
         signal.throwIfAborted()
         let request
         try {
-          request = await call(a, system, prompt + error, schema, round.signal, stage)
+          const retry = attempt === 2
+          const guidance = retry
+            ? '\nReturn one compact JSON object. Use at most eight words per reason or correction. Never pad fields with spaces. Keep quoted evidence exact.'
+            : ''
+          request = await call(
+            a,
+            system,
+            prompt + error + guidance,
+            retry ? compactSchema : schema,
+            round.signal,
+            stage
+          )
         } catch (err) {
           signal.throwIfAborted()
           if (!resolutionOf || err.code === 'RECOVERY_MISMATCH') throw err

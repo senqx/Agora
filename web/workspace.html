@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
-    Agora · Control room
+    Agora · Workspace
   </title>
   <style>
     :root {
@@ -394,13 +394,6 @@
         animation: none;
       }
     }
-    #key {
-      display: flex;
-      gap: 7px 15px;
-      flex-wrap: wrap;
-      color: var(--mut);
-      font-size: 12px;
-    }
     .colorDot {
       display: inline-block;
       width: 10px;
@@ -775,6 +768,7 @@
       --mut: #646878;
       --edge: #e2e4eb;
       --passed: #14734b;
+      --direction: #1259b2;
       --ok: #514779;
       --wash: #eeedf6;
     }
@@ -785,6 +779,7 @@
       --mut: #b0b2c0;
       --edge: #363844;
       --passed: #68dfa4;
+      --direction: #88c5ff;
       --ok: #cec5ec;
       --wash: #323140;
     }
@@ -1107,7 +1102,6 @@
       font-size: 22px;
     }
     body.eco:has(.mapMode) #sub,
-    .mapMode #key,
     .mapMode #ecoStrip {
       display: none;
     }
@@ -2091,25 +2085,62 @@
         stroke-dashoffset: -93;
       }
     }
-    #pg5.mapMode #key:not([hidden]) {
+    #roleBar {
+      min-width: 0;
+      flex: 1;
+      position: relative;
+      margin-inline: 6px;
+    }
+    #key {
       display: flex;
       align-items: center;
-      flex-wrap: nowrap;
-      gap: 20px;
-      height: 36px;
-      padding: 0 24px;
-      background: var(--card);
-      border-top: 1px solid var(--edge);
-      overflow-x: auto;
-      scrollbar-width: thin;
-      color: var(--ink);
-      white-space: nowrap;
-      min-width: 0;
-      max-width: 100%;
+      gap: 2px;
+      width: max-content;
       font-size: 12px;
     }
-    #key[hidden] {
+    #roleBar[hidden],
+    #roleToggle,
+    #roleBar.compact:not(.expanded) #key {
       display: none;
+    }
+    #roleBar.compact #roleToggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 10px;
+      color: var(--ink);
+      background: var(--card);
+      font-size: 13px;
+      border: 1px solid var(--edge);
+      border-radius: 8px;
+    }
+    #roleBar.compact #key {
+      position: absolute;
+      z-index: 80;
+      inset: calc(100% + 6px) auto auto 0;
+      display: grid;
+      padding: 6px;
+      max-height: min(52dvh, 400px);
+      max-width: min(320px, 80vw);
+      overflow: auto;
+      background: var(--card);
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      box-shadow: 0 10px 30px #11183121;
+    }
+    #roleBar.compact #key button {
+      min-height: 34px;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    #roleBar.compact #key button b {
+      margin-left: auto;
+    }
+    #roleBar :focus-visible {
+      outline: 2px solid var(--ok);
+      outline-offset: -2px;
     }
     #key span {
       display: inline-flex;
@@ -2133,16 +2164,6 @@
     #key button[data-role='hub'],
     #key button[data-role='hub'] b {
       color: var(--guide);
-    }
-    @media (max-width: 900px) {
-      #pg5.mapMode #key:not([hidden]) {
-        padding: 0 12px;
-        gap: 16px;
-      }
-    }
-    #pg5.mapMode #key:not([hidden]) {
-      gap: 3px;
-      padding-inline: 14px;
     }
     #key button {
       display: inline-flex;
@@ -2193,11 +2214,6 @@
     }
     #network .roleMatch .unitName {
       font-weight: 700;
-    }
-    @media (max-width: 900px) {
-      #pg5.mapMode #key:not([hidden]) {
-        padding-inline: 4px;
-      }
     }
     #network .unit.roleMatch.selectedUnit:not(.targetUnit, .linkSource) .disc {
       outline: none;
@@ -2595,11 +2611,20 @@
       display: none;
     }
     #teamBar #workspaceName {
+      flex: 0 1 auto;
+      max-width: min(24vw, 280px);
       padding: 0;
       margin: 0;
       border: 0;
     }
+    body.eco #roleBar {
+      min-width: 82px;
+    }
+    #teamBar #queueHint {
+      max-width: 15vw;
+    }
     #teamBar #taskNav {
+      margin-left: auto;
       order: 0;
       flex: 0 0 auto;
     }
@@ -2626,7 +2651,12 @@
       outline: 2px solid var(--ok);
       outline-offset: 2px;
     }
-    @media (max-width: 760px) {
+    @media (max-width: 1110px) {
+      body.eco #teamBar #queueHint {
+        display: none;
+      }
+    }
+    @media (max-width: 960px) {
       #teamBar :is(#workGroups, #workFiles, #workLibrary) span {
         display: none;
       }
@@ -2643,12 +2673,32 @@
       }
       #teamBar #workspaceName {
         display: block;
-        flex: 1 0 100%;
-        width: 0;
+        flex: 1;
+        max-width: none;
+      }
+      #teamBar #roleBar {
+        flex: 0 0 82px;
+      }
+      #roleBar.compact #key {
+        right: 0;
+        left: auto;
       }
       #teamBar #taskNav {
-        margin-right: auto;
+        margin-inline: 0 auto;
       }
+      body.eco #teamBar::after {
+        content: '';
+        order: 1;
+        flex-basis: 100%;
+        height: 0;
+      }
+      body.eco #teamBar :is(#taskNav, #workLibrary, #workGroups, #workFiles) {
+        order: 2;
+      }
+      body.boardMode #teamBar #workspaceName {
+        flex-basis: 100%;
+      }
+
       #teamBar :is(#workGroups, #workFiles, #workLibrary) {
         padding: 0;
         width: 36px;
@@ -2657,10 +2707,10 @@
     #pg5.mapMode #activityChain[data-mode='checkpoints'] {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-rows: 23px 1fr;
-      height: 96px;
+      grid-template-rows: 32px 1fr;
+      height: 102px;
       gap: 0 12px;
-      padding: 6px clamp(12px, 2vw, 28px) 2px;
+      padding: 6px clamp(14px, 3vw, 52px) 2px;
     }
     .chainHeading,
     .chainControls {
@@ -2670,16 +2720,36 @@
       font-size: 12px;
       min-width: 0;
     }
-    .chainHeading .jumpHead {
-      margin-left: auto;
-      flex: none;
-      font: inherit;
-      font-weight: 650;
-      padding: 3px 8px;
-      background: var(--wash);
-      color: var(--ok);
+    .chainControls button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 10px;
+      height: 30px;
+      font: 600 12px/1 system-ui;
+      white-space: nowrap;
       border: 1px solid var(--edge);
       border-radius: 8px;
+      background: var(--card);
+      color: var(--ink);
+    }
+    .chainControls .jumpHead {
+      color: var(--ok);
+      background: var(--wash);
+    }
+    .chainControls button:hover {
+      border-color: var(--ok);
+    }
+    .chainControls button.needsInput,
+    .checkpoints .userDecision strong {
+      color: var(--direction);
+    }
+    .checkpoints .userDecision .chainPin {
+      background: var(--direction);
+    }
+    #pg5 .chainItem.userDecision {
+      background: color-mix(in srgb, var(--direction) 9%, var(--card));
     }
     .checkpoints .headMark {
       font-size: 10px;
@@ -2725,10 +2795,11 @@
     }
     .chainControls {
       grid-column: 2;
-      grid-row: 1/3;
+      grid-row: 1;
+      gap: 6px;
     }
     .checkpoints {
-      grid-column: 1;
+      grid-column: 1 / -1;
       grid-row: 2;
       overscroll-behavior-x: contain;
     }
@@ -2746,17 +2817,26 @@
     }
     @media (max-width: 630px) {
       .chainControls {
-        grid-row: 1;
         gap: 4px;
       }
       .chainControls button {
-        padding: 2px 5px;
+        padding: 0 6px;
       }
       .chainControls input {
-        max-width: 68px;
+        max-width: 60px;
       }
-      .checkpoints {
-        grid-column: 1/3;
+      .chainHeading {
+        overflow: hidden;
+      }
+      .chainHeading b {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .chainHeading span {
+        display: none;
+      }
+      .chainControls .jumpHead span {
+        display: none;
       }
     }
     .needsInput {
@@ -3178,7 +3258,7 @@
     header .brandBar {
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: clamp(20px, 2.4vw, 36px);
       flex: none;
     }
     header .brandBar .brand {
@@ -3190,16 +3270,17 @@
       color: var(--ink);
     }
     header .brandBar .agora-mark {
-      margin-right: 8px;
+      margin-right: 14px;
     }
     header .brandBar .homeLink {
-      gap: 7px;
+      gap: 8px;
       color: var(--mut);
       font: 600 14px/1.5 system-ui;
-      padding: 8px 11px;
+      padding: 0 14px;
       border: 1px solid var(--edge);
       border-radius: 9px;
-      min-height: 38px;
+      height: 38px;
+      justify-content: center;
     }
     header .brandBar .homeLink:hover {
       background: var(--wash);
@@ -3216,7 +3297,7 @@
     }
     @media (max-width: 930px) {
       header .brandBar {
-        gap: 8px;
+        gap: 16px;
       }
       header .brandBar .brand {
         font-size: 0;
@@ -3239,7 +3320,7 @@
     }
     @media (max-width: 430px) {
       header .brandBar {
-        gap: 4px;
+        gap: 12px;
       }
     }
     @media (max-width: 380px) {
@@ -3254,6 +3335,25 @@
       box-shadow:
         0 0 0 4px var(--card),
         0 0 0 8px var(--ok);
+    }
+    #network .nowDoing.inFlight {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--mut);
+    }
+    #network .nowDoing.streaming {
+      color: white;
+      background: #08785c;
+    }
+    .chainHeading .modelCounts {
+      color: var(--ink);
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    @media (max-width: 870px) {
+      .chainHeading .modelCounts {
+        flex-shrink: 1;
+      }
     }
     .nowDoing {
       position: absolute;
@@ -3314,7 +3414,7 @@
     header .globalNav {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
     }
     header .globalNav svg {
       width: 17px;
@@ -3558,6 +3658,19 @@
   </header>
   <div id="teamBar" role="navigation" aria-label="Team tools">
     <div id="workspaceName"></div>
+    <div id="roleBar" hidden>
+      <button type="button" id="roleToggle" aria-controls="key" aria-expanded="false">
+        Roles<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+      </button>
+      <div
+        id="key"
+        role="group"
+        aria-label="Team roles"
+        title="Click to select a role. Ctrl-click to add or remove roles."
+      ></div>
+    </div>
     <div id="crumbMap"></div>
     <div id="queueHint"></div>
     <div id="quickSelection"></div>
@@ -3751,12 +3864,6 @@
         <section id="traffic"></section>
       </aside>
     </div>
-    <div
-      id="key"
-      role="group"
-      aria-label="Team roles"
-      title="Click to select a role. Ctrl-click to add or remove roles."
-    ></div>
     <div id="activityChain" aria-label="Team activity"></div>
     <section id="timeline"></section>
   </main>
@@ -5078,6 +5185,7 @@
         )
     }
 
+    let currentPage = 'Workspace'
     function tab(n) {
       history.replaceState(
         null,
@@ -5098,20 +5206,18 @@
       if (draft && n === 3) updateSwarm()
       document.querySelectorAll('main').forEach((x, i) => (x.hidden = i !== n))
       document.querySelectorAll('nav button').forEach((x, i) => x.classList.toggle('on', i === n))
-      text(
-        'heading',
-        [
-          'Control room',
-          'Reliability assumptions',
-          'Team & policy',
-          'Swarm designer',
-          'Cost optimizer',
-          'Ecosystem',
-          'Tasks',
-          'Project files'
-        ][n]
-      )
-      if (n === 5 && state) text('heading', state.teamName)
+      currentPage = [
+        'Control room',
+        'Reliability assumptions',
+        'Team & policy',
+        'Swarm designer',
+        'Cost optimizer',
+        'Workspace',
+        'Tasks',
+        'Project files'
+      ][n]
+      agoraTitle(currentPage, state?.teamName)
+      text('heading', n === 5 && state ? state.teamName : currentPage)
       ecoView()
       drawBoard()
     }
@@ -5135,7 +5241,7 @@
       }
       showOtherWork()
       text('workspaceName', /^team\s/i.test(d.teamName) ? d.teamName : 'Team ' + d.teamName)
-      document.title = d.teamName + ' · Agora'
+      agoraTitle(currentPage, d.teamName)
       if (!$('pg5').hidden) text('heading', d.teamName)
       let { t, gate, comparison: c, curve } = d.model,
         r = gate.rows[t.task],
@@ -6123,7 +6229,7 @@
       const who = id => roster.find(a => a.id === id)
       const busy = p =>
         projectMode
-          ? !!(journalData?.running && f?.e?.actor === p.id)
+          ? liveRequest(p.id)?.state === 'Generating'
           : !['Idle', 'Waiting', 'Finished'].includes(activity(p, f))
       if (!group)
         for (const g of net.groups) {
@@ -6223,7 +6329,7 @@
         html:
           '<span class=unitCard><span class=hubGem><svg class="gem" aria-hidden="true" viewBox="0 0 64 64" width="32" height="32"><g class="beatHead"><circle cx="32" cy="17" r="14" fill="#F4A728"/><g transform="translate(32 15) scale(0.875)"><circle cx="-8" cy="0" r="2.5" fill="#542F17"/><circle cx="8" cy="0" r="2.5" fill="#542F17"/><path fill="none" d="M-5 5Q0 10 5 5" stroke="#542F17" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g></g><path class="beatArms" fill="none" d="M5 31Q19 43 32 38Q46 37 59 16" stroke="#F4A728" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path fill="#F4A728" d="M19 37Q32 30 45 37L40 53Q38 61 32 61Q26 61 24 53Z"/><path class="beatStick" fill="none" d="M54 20L60 3" stroke="#F4A728" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>Orchestrator</strong><small>' +
           (projectMode
-            ? esc(projectData().e.type)
+            ? esc(liveRequest(0)?.state || (liveRequests() ? 'Monitoring' : f?.e?.type))
             : watchOn
               ? esc(runEvent().name)
               : f
@@ -6448,10 +6554,7 @@
         const section = $('pg5')
         const top = root.getBoundingClientRect().top + scrollY
         root.style.height =
-          Math.max(
-            380,
-            innerHeight - top - $('key').offsetHeight - $('activityChain').offsetHeight - $('playbar').offsetHeight
-          ) + 'px'
+          Math.max(380, innerHeight - top - $('activityChain').offsetHeight - $('playbar').offsetHeight) + 'px'
         const minX = Math.min(0, ...w.units.map(u => u.x - (u.person ? 52 : 95))),
           maxX = Math.max(w.width, ...w.units.map(u => u.x + (u.person ? 52 : 95)))
         const minY = Math.min(0, ...w.units.map(u => u.y - (u.person ? 55 : 75))),
@@ -6479,7 +6582,6 @@
         innerHeight -
           root.getBoundingClientRect().top -
           scrollY -
-          $('key').offsetHeight -
           $('activityChain').offsetHeight -
           $('playbar').offsetHeight
       )
@@ -7165,6 +7267,7 @@
     function activity(a, f) {
       if (f?.e && projectMode) {
         if (!journalData?.running && !projectTimer) return 'Idle'
+        if (liveRequests()) return liveRequest(a.id)?.state || (f.votes.has(a.id) ? 'Voted' : 'Waiting')
         if (f.e.actor === a.id) return f.e.type === 'Considering' ? 'Voting' : esc(f.e.type)
         if (f.votes.has(a.id)) return f.votes.get(a.id) ? 'Voted yes' : 'Voted no'
         return 'Waiting'
@@ -7628,6 +7731,33 @@
         }
       }
     }
+    function showRoles(open) {
+      $('roleBar').classList.toggle('expanded', open)
+      $('roleToggle').setAttribute('aria-expanded', String(open))
+    }
+    function fitRoles() {
+      const bar = $('roleBar')
+      if (bar.hidden) return
+      bar.classList.remove('compact')
+      const compact = window.innerWidth <= 550 || $('key').scrollWidth > bar.clientWidth
+      bar.classList.toggle('compact', compact)
+      if (!compact) showRoles(false)
+    }
+    new ResizeObserver(fitRoles).observe($('roleBar'))
+    $('roleToggle').onclick = () => showRoles(!$('roleBar').classList.contains('expanded'))
+    document.addEventListener('pointerdown', e => {
+      if (!e.target.closest('#roleBar')) showRoles(false)
+    })
+    $('roleBar').addEventListener('focusout', e => {
+      if (!e.currentTarget.contains(e.relatedTarget)) showRoles(false)
+    })
+    $('roleBar').addEventListener('keydown', e => {
+      if (e.key === 'Escape' && $('roleBar').classList.contains('expanded')) {
+        e.stopPropagation()
+        showRoles(false)
+        $('roleToggle').focus()
+      }
+    })
     function renderRoles(legend, roster) {
       const counts = new Map()
       for (const p of roster) {
@@ -7658,8 +7788,11 @@
           .join('')
         legend.onclick = e => {
           const button = e.target.closest('button')
-          if (button) pickRole(button.dataset.role, e.ctrlKey || e.metaKey)
+          if (!button) return
+          pickRole(button.dataset.role, e.ctrlKey || e.metaKey)
+          if (!e.ctrlKey && !e.metaKey && $('roleBar').classList.contains('compact')) showRoles(false)
         }
+        fitRoles()
       }
       highlightRoles()
     }
@@ -7912,14 +8045,19 @@
                 ? [e.actor, 0, e.to]
                 : [e.actor, 0]
             : []
-      const requests =
-        journalData?.running && e.decision && e.type !== 'Decision'
-          ? events
-              .filter(x => x.type === 'Considering' && x.decision === e.decision && !votes.has(x.actor))
-              .map(x => ({ id: 0, to: x.actor, via: x.via || [0, x.actor] }))
-          : via.length
-            ? [{ id: via[0], to: via.at(-1), via }]
-            : []
+      const live = liveRequests()
+      const requests = live
+        ? live
+            .filter(x => x.actor && x.state !== 'Queued')
+            .map(x => {
+              const route =
+                e.decision &&
+                events.findLast(r => r.type === 'Considering' && r.decision === e.decision && r.actor === x.actor)
+              return { id: 0, to: x.actor, via: route?.via || [0, x.actor] }
+            })
+        : via.length
+          ? [{ id: via[0], to: via.at(-1), via }]
+          : []
       return {
         e: { ids: [], ...e },
         votes,
@@ -8094,8 +8232,37 @@
         }
       }
     }
+    function liveRequests() {
+      return projectMode && journalData?.running && projectCursor < 0 && !historical()
+        ? journalData.requests
+        : undefined
+    }
+    function liveRequest(id) {
+      return liveRequests()?.find(x => x.actor === id)
+    }
+    function modelCounts() {
+      const requests = liveRequests()
+      if (!requests?.length) return ''
+      const counts = ['Generating', 'In flight', 'Queued']
+        .map(state => {
+          const items = requests.filter(x => x.state === state)
+          return items.length ? items.length + ' ' + state.toLowerCase() : ''
+        })
+        .filter(Boolean)
+        .join(' · ')
+      return (
+        '<span class=modelCounts title="Generating means output has started. In flight means the model has not returned tokens. Queued requests are waiting in Agora.">' +
+        esc(counts) +
+        '</span>'
+      )
+    }
     function workStatus(id) {
+      const request = liveRequest(id)
+      if (request) return esc(request.state + ' · ' + request.model)
+      if (liveRequests() && journalData.paused) return 'Paused'
       const s = journalData?.running && projectMode && !historical() && journalData.states?.[id]
+      if (liveRequests() && s?.status === 'Voting') return 'Pending'
+      if (liveRequests() && s?.status === 'Working') return esc('Assigned · ' + s.reason)
       const names = s?.waitingFor
         ?.filter(x => x > 0)
         .map(namedAgent)
@@ -8118,19 +8285,7 @@
         : ''
     }
     function projectDock() {
-      const { e, votes } = projectData(),
-        events = projectEvents(),
-        total = events.length,
-        n = projectCursor < 0 ? total : projectCursor + 1
-      const yes = [...votes.values()].filter(Boolean).length
-      const report = liveReport()
-      const label = e.question || e.type
-      const latest = e.decision && projectSlice().findLast(x => x.decision === e.decision && x.type === 'Ballot')
-      const answer =
-        (votes.size ? yes + ' yes · ' + (votes.size - yes) + ' no · ' : '') +
-        (e.type === 'Considering'
-          ? agent(e.actor) + ' considering' + (latest ? ' · ' + statusLine(latest) : '')
-          : statusLine(e))
+      const { votes } = projectData()
       const transport = historical()
         ? '<input aria-label="Project history" type=range min=0 max="' +
           (total - 1) +
@@ -8157,46 +8312,35 @@
             : '<button onclick="modelSetup()">Local model</button>'
       checkpointChain(projectSlice(), pendingInput() + transport)
       text('queueHint', projectStatus())
-      if (journalData?.running)
+      if (journalData?.running && !historical()) {
         for (const [id, st] of Object.entries(journalData.states || {})) {
           const node = $('network').querySelector('[data-unit="a' + id + '"]')
           if (!node) continue
           node.querySelector('.sleepMark')?.remove()
-          if (!report.voteOpen && st.status === 'Waiting for input' && !votes.has(+id)) {
-            const label = document.createElement('span')
-            label.className = 'nowDoing waitLabel'
+          const call = liveRequest(+id)
+          if (!call && votes.has(+id)) continue
+          const label = document.createElement('span')
+          label.className = 'nowDoing waitLabel'
+          if (call) {
+            label.textContent = call.state
+            if (call.state === 'Generating') {
+              node.classList.add('liveActor')
+              label.className = 'nowDoing streaming'
+            } else if (call.state === 'In flight') label.className = 'nowDoing inFlight'
+          } else if (journalData.paused) label.textContent = 'Paused'
+          else if (st.status === 'Waiting for input') {
+            const names = st.waitingFor.filter(x => x > 0).map(namedAgent)
             label.textContent = st.waitingFor.includes('user')
               ? 'Needs you'
-              : st.waitingFor.some(x => x > 0)
-                ? 'Waiting for ' +
-                  st.waitingFor
-                    .filter(x => x > 0)
-                    .map(namedAgent)
-                    .join(', ')
+              : names.length
+                ? 'Waiting for ' + names.join(', ')
                 : 'Waiting'
-            node.append(label)
-          }
+          } else if (st.status === 'Voting') label.textContent = 'Pending'
+          else if (st.status === 'Working') label.textContent = 'Assigned'
+          else label.textContent = st.status
+          node.append(label)
         }
-      const pending = report.voteOpen
-        ? report.session
-            .filter(item => item.type === 'Considering' && item.decision === report.round.id && !votes.has(item.actor))
-            .map(item => item.actor)
-        : journalData?.states
-          ? Object.keys(journalData.states)
-              .filter(id => journalData.states[id].status === 'Working')
-              .map(Number)
-          : [e.actor]
-      for (const id of pending)
-        if (journalData?.running && id && !votes.has(id)) {
-          const node = $('network').querySelector('[data-unit="a' + id + '"]')
-          if (node) {
-            node.classList.add('liveActor')
-            const caption = document.createElement('span')
-            caption.className = 'nowDoing'
-            caption.textContent = report.voteOpen ? 'Voting' : 'Working'
-            node.append(caption)
-          }
-        }
+      }
       for (const [id, yes] of votes)
         $('network')
           .querySelector('[data-unit="a' + id + '"]')
@@ -8379,69 +8523,6 @@
     function followedProject() {
       return selectedProject || state?.development?.id || 0
     }
-    function liveReport() {
-      const events =
-          historical() && projectCursor >= 0 ? projectSlice().filter(x => x.session) : journalData?.events || [],
-        e = events.at(-1) || {}
-      const round = events.findLast(x => x.type === 'Voting' && x.session === e.session)
-      const verdict = round && events.findLast(x => x.type === 'Decision' && x.decision === round.id)
-      const ballots = round ? events.filter(x => x.type === 'Ballot' && x.decision === round.id) : []
-      const yes = ballots.filter(x => x.yes).length
-      const session = events.filter(x => x.session === e.session)
-      const proposal = session.findLast(x => x.type === 'Proposal')
-      const pending = journalData?.running
-      const ticket =
-        journalData?.tickets?.find(x => x.id === e.ticket) ||
-        journalData?.tickets?.findLast(x => x.session === e.session)
-      const voteOpen =
-        !!round &&
-        !verdict &&
-        pending &&
-        ['Voting', 'Considering', 'Ballot', 'Format retry', 'Output limit'].includes(e.type)
-      const speaker = e.actor ? agent(e.actor) : 'Orchestrator'
-      const stage = voteOpen
-        ? 'Voting · ' + (round.expected - ballots.length) + ' pending'
-        : pending
-          ? speaker + ' · ' + e.type
-          : e.type
-      const tally = round
-        ? ballots.length + '/' + round.expected + ' voted · ' + yes + ' yes · ' + (ballots.length - yes) + ' no'
-        : ''
-      const attempt = proposal?.attempt || session.filter(x => x.type === 'Proposal').length
-      const reason =
-        e.type === 'Stopped' &&
-        !session.some(x => x.type === 'Objective') &&
-        !ticket &&
-        proposal &&
-        verdict &&
-        !verdict.yes
-          ? 'No implementation ticket was created. The team declined the scope after ' +
-            attempt +
-            ' vote' +
-            (attempt === 1 ? '' : 's') +
-            '. ' +
-            e.text
-          : e.type === 'Stopped'
-            ? e.text
-            : !ticket && pending
-              ? session.some(x => x.type === 'Objective')
-                ? 'Goal confirmed. A majority reviews the task draft.' +
-                  (['Planning', 'Delegated', 'Review findings'].includes(e.type) ? ' ' + e.text : '')
-                : 'A majority must approve the proposal before a ticket opens.'
-              : e.text
-      const objective = session.some(x => x.type === 'Objective')
-      const subject =
-        objective && !ticket
-          ? proposal
-            ? 'Task draft ' + attempt + ' of 4 · ' + agent(proposal.actor)
-            : 'Planning'
-          : proposal && !ticket
-            ? 'Scope proposal ' + attempt + ' of 3'
-            : ticket
-              ? 'Ticket L' + ticket.id
-              : 'Project proposal'
-      return { round, verdict, ballots, tally, stage, reason, subject, ticket, voteOpen, proposal, attempt, session, e }
-    }
     function latestProjectDock() {
       checkpointChain(journalData.events, '')
     }
@@ -8479,49 +8560,17 @@
       const pos = old?.scrollLeft || 0,
         follow = !old || old.scrollWidth - old.clientWidth - pos < 16
       const focus = old?.contains(document.activeElement) ? document.activeElement.dataset.check : null
-      const labels = {
-        'Test drafted': 'Test drafted',
-        'Invalid plan': 'Invalid plan',
-        'Unchanged draft': 'Unchanged draft',
-        'Invalid tests': 'Invalid tests',
-        'Feedback delivered': 'Changes proposed',
-        'Task revision': 'Task revised',
-        'Task completed': 'Task completed',
-        Contribution: 'Contribution ready',
-        'Tests approved': 'Tests approved',
-        'Test results': 'Test results',
-        Testing: 'Running tests',
-        'Waiting for input': 'Input requested',
-        'Input received': 'Answer received',
-        'Draft retry': 'Draft incomplete',
-        Objective: 'Goal confirmed',
-        Planning: 'Planning',
-        Proposal: 'Task drafted',
-        Assigned: 'Task assigned',
-        Design: 'Design ready',
-        'Acceptance scenarios': 'Tests planned',
-        Working: 'Implementing',
-        Repair: 'Revising',
-        Submitted: 'Version submitted',
-        Review: 'Review complete',
-        Approved: 'Approved',
-        Blocked: 'Blocked',
-        Stopped: 'Stopped',
-        Interrupted: 'Interrupted',
-        'Ready for inspection': 'Ready for inspection',
-        Investigating: 'Investigating',
-        Diagnosis: 'Diagnosis',
-        Preparing: 'Preparing',
-        Connecting: 'Connecting',
-        'Operator finding': 'Issue reported',
-        'Review findings': 'Findings'
-      }
+      const paused = journalData.paused && projectCursor < 0,
+        live = journalData.running && !paused && projectCursor < 0
+      const chain = chainHead(events, live)
+      const steps = new Map(chain.checkpoints.map(item => [item.id, item.title]))
+      const firstEvent = events.find(e => e.type === 'Connecting')
       const nodes = [],
         rounds = new Map()
       for (const e of events) {
         if (!nodes.length)
           nodes.push({
-            e: { ...e, type: 'Objective', text: activeProject()?.brief || '', actor: 0 },
+            e: { ...e, id: firstEvent?.id, type: 'Objective', text: activeProject()?.brief || '', actor: 0 },
             title: 'Goal received',
             sub: 'Orchestrator',
             detail: []
@@ -8529,7 +8578,8 @@
         const m =
           e.type === 'Read-back result' && e.status === 'unconfirmed'
             ? { type: 'Check understanding', agent: e.actor, summary: e.text }
-            : milestone(e)
+            : milestone(e) ||
+              (e.id && steps.has(e.id) ? { type: steps.get(e.id), agent: e.actor, summary: e.text } : null)
         const pending = rounds.get(e.decision)
         if (pending && ['Discussion', 'Final voting'].includes(e.type)) {
           pending.phase = e.type
@@ -8549,7 +8599,12 @@
             ...e,
             text: ['Team blocker', 'Resolution proposed', 'Dispute resolved'].includes(e.type) ? e.text : m.summary
           },
-          title: m.type,
+          title:
+            e.type === 'Waiting for input'
+              ? 'Your decision needed'
+              : e.type === 'Input received'
+                ? 'Your answer'
+                : m.type,
           sub: m.type === 'Task completed' ? m.summary : e.type === 'Decision' ? e.text : who,
           detail: [],
           votes: []
@@ -8585,10 +8640,6 @@
       }
       const last = nodes.at(-1)
       if (!last) return
-      const paused = journalData.paused && projectCursor < 0,
-        live = journalData.running && !paused && projectCursor < 0
-      const chain = chainHead(events, live)
-      const endId = chain.checkpoints.at(-1)?.id
       const endIndex = nodes.findLastIndex(n => n.e.type !== 'Voting' || n.result)
       const html = nodes
         .map(({ e, title, sub, result }, index) => {
@@ -8601,6 +8652,10 @@
             (index ? '<span class=chainArrow aria-hidden=true>→</span>' : '') +
             '<button class="chainItem' +
             current +
+            (['Waiting for input', 'Input received', 'Direction applied'].includes(e.type) ||
+            (e.type === 'Dispute resolved' && e.source === 'operator')
+              ? ' userDecision'
+              : '') +
             (bad ? ' declined' : e.type === 'Decision' && result?.yes === true ? ' passed' : '') +
             '" data-check="' +
             index +
@@ -8645,18 +8700,20 @@
         '<div class=chainHeading><b>Team activity' +
         (!historical() && journalData.workflow ? ' · ' + esc(journalData.workflow.state) : '') +
         '</b>' +
+        modelCounts() +
         utilizationLabel(journalData.sessions?.find(s => s.id === events.at(-1)?.session)) +
         '<span title="' +
         esc(line) +
         '">' +
         esc(line) +
-        '</span><button class=jumpHead type=button title="Jump to latest activity">' +
-        (paused ? 'Paused' : live ? 'Live' : 'Head') +
-        ' →</button></div><div class="chainTrack checkpoints" tabindex="0" aria-label="Project checkpoints">' +
+        '</span></div><div class="chainTrack checkpoints" tabindex="0" aria-label="Project checkpoints">' +
         html +
         next +
-        '</div>' +
-        (transport ? '<div class=chainControls>' + transport + '</div>' : '')
+        '</div><div class=chainControls>' +
+        transport +
+        '<button class=jumpHead type=button title="Jump to latest activity" aria-label="Jump to latest activity"><span>' +
+        (live ? 'Live' : 'Head') +
+        '</span><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden=true><path d="M2 8h11M8 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>'
       const track = el.querySelector('.checkpoints')
       el.querySelector('.jumpHead').onclick = () => {
         track.scrollLeft = track.scrollWidth
@@ -8756,13 +8813,27 @@
             ' · <a download=activity.json href="/chain/' +
             followedProject() +
             '">Activity summary</a>' +
-            (journalData.workflow?.actions.some(a => ['recover', 'suspend'].includes(a))
+            (journalData.savedSteps?.includes(e.id)
               ? ' · <a download="project-' +
                 followedProject() +
+                '-event-' +
+                e.id +
                 '.agora.json" href="/activity/' +
                 followedProject() +
-                '" title="Includes private ballots and project files">Save private activity</a>'
-              : '') +
+                '/' +
+                e.id +
+                '" title="Includes private ballots and files through event ' +
+                e.id +
+                '">Save through this step</a>'
+              : ['Stopped', 'Blocked'].includes(e.type) &&
+                  journalData.savedSteps?.length &&
+                  e.id === journalData.events.at(-1).id
+                ? ' · <a download="project-' +
+                  followedProject() +
+                  '-last.agora.json" href="/activity/' +
+                  followedProject() +
+                  '/latest" title="Includes private ballots and project files">Save last completed step</a>'
+                : '') +
             '</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">' +
             esc(e.question || e.text) +
             '</p><b>' +
@@ -8814,6 +8885,7 @@
         const signature = [
           id,
           r.events?.length,
+          JSON.stringify(r.requests),
           r.running,
           r.paused,
           activeProject()?.status,
@@ -9268,16 +9340,9 @@
         $('moveMenu').hidden = true
       }
       const legend = $('key')
-      legend.hidden = !onMap
-      if (onMap) {
-        renderRoles(legend, roster)
-        legend.onwheel = e => {
-          if (legend.scrollWidth > legend.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-            legend.scrollLeft += e.deltaY
-            e.preventDefault()
-          }
-        }
-      }
+      $('roleBar').hidden = !onMap
+      if (onMap) renderRoles(legend, roster)
+      else showRoles(false)
       $('playbar').hidden = !inReplay
       $('step').max = Math.max(0, frames.length - 1)
       $('step').value = idx

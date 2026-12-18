@@ -49,6 +49,8 @@ The roster is supplied by the team. A provider advertises **model IDs**, never t
 
 ### Terminal reference
 
+[First project walkthrough](user-guide.md) · [Complete CLI reference](cli.md) · [AI assistant guide](ai-guide.md)
+
 Run commands from the directory containing agora.cjs. A terminal from Codex, Claude or another host can run these commands when it has Node, the same directory and permission to access localhost. This is not a way to reuse a host's desktop sign-in, subscription, memory, tools or credentials. A terminal host without the required inference endpoint can still manage a running Agora installation.
 
 Use `node agora.cjs help` to browse commands, `node agora.cjs help run` or `node agora.cjs run --help` to check one command, and `node agora.cjs --version` to identify the installed release. Help works with the service offline.
@@ -79,7 +81,7 @@ Append `--json` to `teams`, `agents`, `models`, `projects`, `status`, `watch` or
 | stop PROJECT | Cancel the current session. An inference server may still finish an outstanding request. |
 | suspend PROJECT | Interrupt the current session and keep its recovery checkpoint. |
 | recover PROJECT | Verify and continue the interrupted activity. |
-| export PROJECT FILE.agora.json | Save a private copy of an active or interrupted session. Also available as save-activity. |
+| export PROJECT FILE.agora.json [EVENT\|latest] | Save a private copy of the current session or a [specific recovery point](decisions-and-recovery.md#restore-a-completed-step). Also available as save-activity. |
 | import FILE.agora.json [--team NAME] | Preview a saved team or restore it to a new team and project. Also available as open-activity. |
 | bridge MODULE PORT | Runs a trusted CommonJS adapter on a separate loopback port. Keep this process running while using it. |
 
@@ -110,7 +112,7 @@ node agora.cjs bind studio MODEL_E 6 A00
 node agora.cjs agents 6
 ```
 
-For team 1, a specific identity wins, then an exact role, then the team's default, then the global default. In this example A08 uses MODEL_D even if that agent has the Code reviewer role. The orchestrator uses MODEL_E. An unavailable override blocks preflight rather than silently changing the intended model. Refresh Models after loading or unloading weights. Model IDs are case-sensitive. A model appearing in a list does not guarantee support for a particular request size or prompt format.
+For team 6, a specific identity wins, then an exact role, then the team's default, then the global default. In this example A08 uses MODEL_D even if that agent has the Code reviewer role. The orchestrator uses MODEL_E. An unavailable override blocks preflight rather than silently changing the intended model. Refresh Models after loading or unloading weights. Model IDs are case-sensitive. A model appearing in a list does not guarantee support for a particular request size or prompt format.
 
 Server names use a lowercase letter followed by up to 31 lowercase letters, numbers or underscores. Registration accepts HTTP on localhost or 127.0.0.1 with an explicit port at least 1024 and path /v1. No URL credentials, fragments or query strings. localhost is normalized to 127.0.0.1. Registration and assignment are separate so a disconnected server can be configured before it starts. The web catalog lists reachable IDs and preserves unavailable bindings. There is no persistent cache of every unloaded model.
 
@@ -227,7 +229,7 @@ Use `smoke 1 assign PROVIDER MODEL` for a draft default, `smoke 1 stop` to cance
 
 ## Provider and adapter contract
 
-Direct registration requires two non-streaming JSON operations.
+Direct registration supports two standard JSON operations. For endpoints identified as llama.cpp, the project runner requests streaming chat completions and accepts a standard JSON response as well. A streamed implementation should send text deltas, a finish reason and the final `[DONE]` event. Use a generic adapter for a provider that cannot support llama.cpp requests.
 
 1. GET /v1/models returns an object containing a data array. Each item has a string id.
 2. POST /v1/chat/completions accepts the chosen model, system and user messages, temperature and max_tokens. It returns choices[0].message.content as nonempty text and should supply finish_reason. Long implementation responses ending in length are rejected. A reasoning-only, tool-only, multipart or empty response does not satisfy the contract.
@@ -297,7 +299,7 @@ Ready independent assignments can run in parallel. Each owner works on one task 
 
 A development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
 
-The journal contains raw individual responses, reasons and tallies. Keep it private. Voters share anonymous arguments and evidence. The proposer receives consolidated feedback. Shared model families, prompts and evidence still allow correlated mistakes. Confidentiality depends on the operator and the model provider.
+The journal and the compressed step copies under `projects/PROJECT/checkpoints/` contain raw individual responses, reasons and tallies. Keep them private. Voters share anonymous arguments and evidence. The proposer receives consolidated feedback. Shared model families, prompts and evidence still allow correlated mistakes. Confidentiality depends on the operator and the model provider.
 
 A rejected draft receives feedback and up to four total attempts. The runner can transfer a planning draft to another agent. Repeated drafts consume attempts without repeating the same vote. See [operator direction](#operator-direction) for what happens next.
 
@@ -313,9 +315,13 @@ Each new component adds a creation and delivery vote. A correction adds a repair
 
 ### Monitoring a project
 
+The team phase and model activity are separate. During Voting all voting members participate in the round. Only some may have a provider slot. In Workspace and `watch`, **Queued** means waiting in Agora, **In flight** means dispatched without output observed yet, and **Generating** means the provider started returning tokens. An in-flight request may still be waiting inside the provider. Non-streaming providers remain in flight until completion. Polling can miss short calls. None of these states measures CPU cores. A pause can leave existing requests in flight while further work waits.
+
+Use `status PROJECT --json` or `watch PROJECT --json` for the live `requests` array. Each entry identifies the actor, model, mode and state. Actor 0 is the orchestrator. The logical agent assignment is separate. These live snapshots contain no partial responses and are excluded from the activity ledger. Historical replays use recorded events.
+
 The Projects page is the entry point for project-specific work. The project URL carries the project ID. Switching between Workspace and Tasks retains that ID. The regular team workspace remains available for team structure changes outside a monitored session. The project view is read-only for the graph so an operator cannot accidentally drag a running team into a different topology.
 
-* Workspace shows the project status, teams, participating agents, current event or question, messages and vote markers. Select an agent to inspect its assigned role, model binding, actions and recorded votes. Green edges visualize the exchange represented by the current event. A green check is a yes, a red cross a no. Pending requests are distinct from no. Select Activity for all saved events.
+* Workspace shows the project status, teams, participating agents, current event or question, messages and vote markers. Select an agent to inspect its assigned role, model binding, actions and recorded votes. Green edges visualize the exchange represented by the current event. A green check is a yes, a red cross a no. Pending requests are distinct from no. Select a checkpoint in Team activity to inspect its details.
 * Tasks lists open, accepted tickets, with creator, current owner, status and priority. The most urgent tickets appear first. Missing priorities display as P2 Normal. Priority sorting changes presentation only.
 * Browser refreshes read state from the service. The monitor polls the journal approximately every 900 ms. If several events arrive within one interval, the current graph may skip intermediate frames. They remain in the journal. The graph is an event visualization, not a network packet trace.
 * The live runner routes requests through the service. Author, QA and designer exchange explicit artifacts through the orchestrator. Existing workspace group links describe the configured team network. The local runner does not implement independent peer processes, direct provider-to-provider conversations or automatic lead routing. It does not send messages to third parties.
@@ -461,6 +467,8 @@ Open the team workspace without a project selected. A direct request such as “
 In a selected project, “Start the project” uses its existing brief. A specific build instruction is appended to that session only. A repair request needs an existing submission. The available runtime produces a single browser HTML file. Include requirements directly in the message. A00 may incorporate information from an attachment in the proposal. Only the approved project text reaches the team. Inspect it before applying.
 
 “Are the agents available?” checks A00 and each roster member against registered model IDs. It also sends one short chat probe per distinct available provider and model pair. This can incur inference charges. Expand the reply to see individual assignment results. A successful shared probe does not prove independent workers, capacity, model quality or availability for long jobs. Proposal creation and application only check catalog discovery. Ask for status to see current activity.
+
+When a team is idle, you can also request a library draft. Ask the orchestrator to have an agent draft a Markdown skill or note. Check the recipient, filename and instructions before choosing **Apply**. The assigned agent’s model writes the proposed text. Review it separately in **Team library** before publishing. The chat attachment stays in the conversation. Only the approved instructions go to the author.
 
 The model assigned to A00 interprets each message in context. There is no user command grammar. A00 can answer, ask a follow-up, check availability, report progress or draft an action compatible with the selected workspace. The server validates the structured response and retries a formatting failure once. A proposed new project receives a second model check for a concrete feature grounded in the request. These calls may incur usage charges. A model can misunderstand context or miss a requirement. Review the proposed name, brief and acceptance criteria, or respond with a correction.
 

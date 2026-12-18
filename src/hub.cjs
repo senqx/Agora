@@ -786,10 +786,13 @@ function createHub({ host, instance, pages }) {
   }
 
   const handoff = require('./handoff.cjs')
-  function exportActivity(id) {
+  function exportActivity(id, event) {
     const p = projects.find(p => p.id === id && !p.deleted)
     requireThat(p, 'Unknown project')
-    return handoff.bundle(p, journal(id))
+    if (event !== undefined) return event === 'latest' ? handoff.lastStep(p) : handoff.loadStep(p, event)
+    const r = journal(id)
+    if (!r?.recovery && ['Blocked', 'Stopped'].includes(r?.status)) return handoff.lastStep(p)
+    return handoff.bundle(p, r)
   }
   function openActivity({ bundle, name }) {
     const { suggested, state, targets, preview } = handoff.inspect(bundle)
@@ -874,6 +877,8 @@ function createHub({ host, instance, pages }) {
   function remember(r) {
     const e = r.events.at(-1)
     const workflow = activity.workflow(r)
+    if (['Stopped', 'Blocked'].includes(r.status) && handoff.savedSteps(r.project).length)
+      workflow.actions.push('save-activity')
     if (e)
       lastActivity.set(r.project, {
         workflow,
@@ -1087,12 +1092,13 @@ function createHub({ host, instance, pages }) {
     r.status = 'Connecting'
     storage.ledger(p, r)
     let recording
-    const save = () => {
+    const save = (checkpoint = false) => {
       if (recording?.replaying) return
       storage.ledger(p, r, false)
       r.workflow = activity.workflow(r)
       if (r.running) session.utilization = meter.summary()
       recovery.seal(r)
+      if (checkpoint) handoff.saveStep(p, r)
       atomic(file, r)
       remember(r)
     }
@@ -1114,7 +1120,7 @@ function createHub({ host, instance, pages }) {
       activity.transition(r, e)
       r.events.push(e)
       r.status = r.questions?.length && type === 'Dependencies' && !e.agents?.length ? 'Waiting for input' : type
-      save()
+      save(true)
       if (['Ready for inspection', 'Blocked', 'Stopped', 'Waiting for input'].includes(type)) {
         const summary =
           e.kind === 'direction'
@@ -1235,6 +1241,7 @@ function createHub({ host, instance, pages }) {
     const develop = require('./develop.cjs')
     recording = recovery.recorder(r, restoring, controller.signal)
     emit('Connecting', 'Checking ' + session.model + ' on ' + r.recovery.seed.endpoint)
+    controller.requests = new Set()
     liveRuns.set(p.id, controller)
     const replayReady = () =>
       recording.start({
@@ -1250,6 +1257,7 @@ function createHub({ host, instance, pages }) {
       meter,
       gate,
       recording,
+      requests: controller.requests,
       replayReady,
       originalRequest: saved.originalRequest,
       managerBrief: saved.managerBrief,
@@ -1354,13 +1362,53 @@ function createHub({ host, instance, pages }) {
       const p = projects.find(x => x.id === id && !x.deleted)
       requireThat(p, 'Project unavailable')
       storage.interrupt(p, r)
+      handoff.saveStep(p, r)
       atomic(journalFile(id), r)
     }
     return r || {}
   }
 
-  for (const p of projects)
-    if (!p.deleted && p.team != null && fs.existsSync(journalFile(p.id))) remember(readJournal(p.id))
+  // Never let a damaged live tail erase a committed step. Restore only on
+  // startup, before any team can issue calls. Keep the suspect bytes for audit.
+  function restart(p) {
+    const file = journalFile(p.id)
+    const latest = handoff.savedSteps(p.id)[0]
+    if (!fs.existsSync(file) && !latest) return
+    try {
+      const r = journal(p.id)
+      requireThat(r?.project === p.id && Array.isArray(r.events), 'Invalid project journal.')
+      if (r.recovery) recovery.validate(p, r)
+      else {
+        if (latest && (r.running || r.status === 'Interrupted' || !r.chain)) throw Error('Incomplete activity journal.')
+        storage.ledger(p, r)
+      }
+      if (latest && latest > r.events.length) throw Error('A newer checkpoint exists.')
+      remember(readJournal(p.id))
+    } catch (error) {
+      if (!latest || (error.code && error.code !== 'RECOVERY_MISMATCH')) throw error
+      const previous = storage
+        .history(p.id)
+        .filter(k => k.startsWith('session-'))
+        .sort((a, b) => Number(b.slice(8)) - Number(a.slice(8)))[0]
+      const archived = previous && storage.history(p.id, previous).journal
+      const r = archived?.events.length >= latest ? archived : handoff.lastStep(p).data.journal
+      requireThat(r.team === p.team, 'Restore the original team before recovering this project.')
+      if (fs.existsSync(file))
+        fs.copyFileSync(file, file + '.' + require('node:crypto').randomUUID() + '.damaged', fs.constants.COPYFILE_EXCL)
+      const through = r.recovery ? r.events.at(-2).id : r.events.length
+      console.warn('Project %d restored through event %d. Original journal preserved.', p.id, through)
+      if (r.recovery) {
+        r.events.at(-1).text =
+          'Live journal damaged. Restored through event ' + through + '. Resume activity to continue.'
+        delete r.chain
+        storage.ledger(p, r)
+        recovery.seal(r)
+      }
+      atomic(file, r)
+      remember(r)
+    }
+  }
+  for (const p of projects) if (!p.deleted && p.team != null) restart(p)
   const modelRegistry = require('./registry.cjs')
   async function catalog() {
     const cfg = modelRegistry.load()
@@ -1444,6 +1492,7 @@ function createHub({ host, instance, pages }) {
       journal,
       start: projectRuntime,
       create: projectCommand,
+      proposeDocument: c => teamCommand({ action: 'library', id, ...c }),
       busy: () => projects.find(p => p.team === id && liveRuns.has(p.id)),
       atomic
     })

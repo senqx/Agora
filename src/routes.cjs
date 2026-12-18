@@ -112,8 +112,11 @@ function createRouter(hub) {
         requireThat(req.method === 'POST' && req.headers.origin === 'http://' + host, 'Local panel only')
         return send(changeCatalog(await readBody(req)))
       }
-      const activity = req.url.match(/^\/activity\/(\d+)$/)
-      if (activity && req.method === 'GET') return send(hub.exportActivity(+activity[1]))
+      const activity = req.url.match(/^\/activity\/(\d+)(?:\/(latest|[1-9]\d*))?$/)
+      if (activity && req.method === 'GET')
+        return send(
+          hub.exportActivity(+activity[1], activity[2] && (activity[2] === 'latest' ? 'latest' : +activity[2]))
+        )
       if (req.url === '/activity' && req.method === 'POST') {
         requireThat(req.headers.origin === 'http://' + host, 'Local panel only')
         return send(hub.openActivity(await readBody(req, 64 * 1024 * 1024)))
@@ -156,7 +159,10 @@ function createRouter(hub) {
       if (history && req.method === 'GET') {
         const r = readJournal(+history[1])
         // Recovery data is private and can be large. Only export it on explicit request.
-        return send({ ...r, recovery: undefined, recoveryHash: undefined })
+        const live = liveRuns.get(+history[1])
+        const requests = live && !live.restoring ? Array.from(live.requests) : []
+        const savedSteps = require('./handoff.cjs').savedSteps(+history[1])
+        return send({ ...r, requests, savedSteps, recovery: undefined, recoveryHash: undefined })
       }
       const art = req.url.match(/^\/artifact\/(\d+)\/(\d+)\/(\d+)$/)
       if (art && req.method === 'GET') {

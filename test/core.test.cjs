@@ -212,6 +212,49 @@ test('Executable instructions survive long context without being reported as exe
     ['equals', 3]
   ])
 })
+test('A truncated ballot gets a shorter retry with the same admissible evidence and no inferred support', async () => {
+  const events = [],
+    schemas = []
+  const result = await privatePanel(async (a, system, prompt, schema, signal, stage) => {
+    if (stage === 'discussion')
+      return { raw: JSON.stringify({ reason: 'Third row missing', evidence: 'E3' }), model: 'test' }
+    if (a.id === 1 && stage === 'initial') {
+      schemas.push(schema.json_schema.schema.anyOf)
+      if (schemas.length === 1) return { truncated: true, raw: '{"vote":"NO"', model: 'test' }
+      assert.match(prompt, /Never pad fields/)
+    }
+    return {
+      model: 'test',
+      raw: JSON.stringify({
+        vote: 'NO',
+        kind: 'failure',
+        reason: 'Third row missing',
+        required: 'T1',
+        observed: 'FAIL',
+        correction: 'Add third row',
+        evidence: 'E3'
+      })
+    }
+  }, events)
+  assert.equal(schemas.length, 2)
+  const [first, second] = schemas
+  assert.deepEqual(
+    first.map(s => s.required),
+    second.map(s => s.required)
+  )
+  assert.deepEqual(
+    first.map(s => s.properties.kind),
+    second.map(s => s.properties.kind)
+  )
+  assert.deepEqual(
+    first.map(s => s.properties.required),
+    second.map(s => s.properties.required)
+  )
+  assert(second.every((s, i) => s.properties.reason.maxLength < first[i].properties.reason.maxLength))
+  assert.equal(events.filter(e => e.type === 'Invalid review').length, 1)
+  assert.equal(result.accepted, false)
+  assert.equal(result.comparison.raw.finalYes, 0)
+})
 test('Invalid reviews get a single format retry, remain auditable and never become approvals', async () => {
   const events = []
   await assert.rejects(
@@ -259,6 +302,9 @@ test('Model selection uses exact agent, role, team and global precedence', () =>
   assert.throws(() => resolve(1, null, { providers: [], bindings: [] }))
 })
 async function contract(mode, project, operator) {
+  const requests = new Set()
+  let queuedSnapshot,
+    streamingSeen = false
   let layoutAttempts = 0
   let overflow = 0
   let patchPeak = 0,
@@ -281,7 +327,8 @@ async function contract(mode, project, operator) {
     if (req.url === '/v1/models') return send({ data: [{ id: 'fixture' }] })
     let text = ''
     for await (const part of req) text += part
-    const { messages: input, response_format } = JSON.parse(text)
+    const { messages: input, response_format, stream } = JSON.parse(text)
+    if (mode === 'structured') assert.equal(stream, true)
     const cmd = input.at(-1).content.replace(/^Project requirements from the operator:[\s\S]*?\n\n/, '')
     messages.push(cmd)
     let content = 'Isolated protocol fixture'
@@ -302,6 +349,11 @@ async function contract(mode, project, operator) {
           : mode === 'repair' && cmd.includes('Does version 1')
             ? 'NO. A09 recommends replacing selection sort with quicksort. | excerpt: protocol'
             : 'YES. Test vote.'
+      if (mode === 'structured') {
+        queuedSnapshot ??= structuredClone([...requests])
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+        res.write('data: {"choices":[{"delta":{"reasoning_content":"test"}}]}\n\n')
+      }
       active++
       peak = Math.max(peak, active)
       await new Promise(done => setTimeout(done, 25))
@@ -330,6 +382,14 @@ async function contract(mode, project, operator) {
         if (cmd.includes('Role: A2 ') && !cmd.startsWith('Begin')) content = '{"vote":"YES","reason":""}'
       }
       if (cmd.startsWith('Begin')) retries++
+      if (mode === 'structured') {
+        streamingSeen ||= [...requests].some(row => row.state === 'Generating')
+        return res.end(
+          'data: ' +
+            JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] }) +
+            '\n\ndata: [DONE]\n\n'
+        )
+      }
     }
     if (cmd.startsWith('Suggest project skills'))
       content = JSON.stringify({ skills: [{ name: 'Validation', guide: 'Inspect the result', agents: [1] }] })
@@ -661,6 +721,7 @@ async function contract(mode, project, operator) {
   }
   try {
     await (project?.develop || workflow)({
+      requests,
       workspace: project?.workspace,
       askUser:
         mode === 'waiting'
@@ -701,7 +762,20 @@ async function contract(mode, project, operator) {
     service.closeAllConnections()
     service.close()
   }
-  return { files, events, r, error, patchPeak, retries, messages, peak, session }
+  return {
+    files,
+    events,
+    r,
+    error,
+    patchPeak,
+    retries,
+    messages,
+    peak,
+    session,
+    requests,
+    queuedSnapshot,
+    streamingSeen
+  }
 }
 test('A reservation pins file, base, actor and disjoint ranges', () => {
   const edits = require('../src/changes.cjs')
@@ -1471,10 +1545,32 @@ test('A bare rejection needs a reason and minority comments reach the author aft
   assert(messages.every(m => !m.includes('empty list')))
 })
 
+test('Streaming accepts partial UTF-8 text events, counts output and rejects missing terminators', () => {
+  let active = false
+  const stream = workflow.completionStream(() => {
+    active = true
+  })
+  stream.feed('data: {"choices":[{"delta":{"role":"assistant"}}]}\r\n\r\n')
+  assert.equal(active, false)
+  stream.feed('data: {"choices":[{"delta":{"content":"M')
+  stream.feed('øon"},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"completion_tokens":2}}\n\n')
+  assert.equal(active, true)
+  assert.throws(() => stream.result(), /Incomplete/)
+  stream.feed('data: [DONE]\n\n')
+  const result = stream.result()
+  assert.equal(result.choices[0].message.content, 'Møon')
+  assert.equal(result.usage.completion_tokens, 2)
+})
 test('Local slots bound dispatch, with independent reasoned ballots for every voter', async () => {
   const c = await contract('structured')
   assert.ifError(c.error)
   assert.equal(c.peak, 4)
+  assert.equal(c.queuedSnapshot.filter(x => x.state === 'Queued').length, 17)
+  assert.equal(c.queuedSnapshot.filter(x => x.state === 'In flight').length, 4)
+  assert.equal(new Set(c.queuedSnapshot.map(x => x.actor)).size, 21)
+  assert(c.queuedSnapshot.every(x => Object.keys(x).sort().join(',') === 'actor,mode,model,state'))
+  assert(c.streamingSeen)
+  assert.equal(c.requests.size, 0)
   assert(c.session.inference.some(x => x.queueMs >= 20))
   const rounds = c.events.filter(e => e.type === 'Decision')
   assert.equal(rounds.length, 6)
@@ -1500,6 +1596,7 @@ test('A stalled response body cancels the round without dispatching the remainin
   t.mock.method(performance, 'now', () => (now += 1000))
   const c = await contract('timeout')
   assert.match(c.error.message, /timed out after 300s/)
+  assert.equal(c.requests.size, 0)
   assert.equal(c.messages.filter(m => m.startsWith('Evaluate')).length, 4)
   assert.equal(c.events.filter(e => e.type === 'Considering').length, 21)
   assert(!c.events.some(e => ['Decision', 'Ballot'].includes(e.type)))

@@ -1,6 +1,16 @@
 <style>
   #stageShell {
     max-width: 100vw;
+    --chat-width: clamp(382px, 36vw, 540px);
+  }
+  #stageShell:has(#oChat:not([hidden])) #network {
+    width: calc(100% - var(--chat-width));
+  }
+  #stageShell #oDock:has(#oChat:not([hidden])) {
+    inset: 0 0 0 auto;
+    width: var(--chat-width);
+    max-height: none;
+    max-width: 100%;
   }
   #oDock {
     position: absolute;
@@ -84,22 +94,36 @@
     color: var(--ink);
     font: 600 13px system-ui;
   }
-  #oDock #oLaunch:hover {
-    transform: translateY(-2px);
+  #oDock button:focus-visible {
+    outline: 2px solid var(--ok);
+    outline-offset: 2px;
   }
   #oChat {
     display: flex;
     flex-direction: column;
-    width: 346px;
-    max-width: 100%;
-    height: min(456px, 68dvh);
+    width: 100%;
+    height: 100%;
     min-height: 0;
     overflow: hidden;
-    border: 1px solid var(--edge);
-    border-radius: 20px;
+    border-left: 1px solid var(--edge);
     background: var(--card);
-    box-shadow: 0 12px 44px #10172324;
-    font: 14px/1.45 system-ui;
+    font: 14px/1.6 system-ui;
+    box-shadow: -4px 0 18px #10172308;
+  }
+  @media (max-width: 850px) {
+    #stageShell:has(#oChat:not([hidden])) #network {
+      width: 100%;
+    }
+    #stageShell #oDock:has(#oChat:not([hidden])) {
+      position: fixed;
+      width: min(100%, 480px);
+      height: 100dvh;
+      z-index: 110;
+      box-shadow: -6px 0 36px #10172324;
+    }
+    #oChat {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
   }
   #oHead,
   #oForm,
@@ -111,35 +135,88 @@
   }
   #oHead {
     border-bottom: 1px solid var(--edge);
+    padding: 16px 20px;
+    gap: 12px;
+  }
+  #oHead .gem {
+    width: 34px;
+    height: 34px;
+    flex: none;
+  }
+  #oHead div {
+    flex: 1;
+    min-width: 0;
   }
   #oHead strong {
-    flex: 1;
-    font-size: 15px;
+    font-size: 16px;
+    letter-spacing: -0.3px;
+  }
+  #oContext {
+    display: block;
+    font-size: 12px;
+    color: var(--mut);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #oDock #oClose {
+    border-radius: 9px;
   }
   #oFeed {
     flex: 1;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 14px 16px;
+    padding: 20px 22px;
     overflow-wrap: anywhere;
     user-select: text;
   }
   #oFeed > div {
     white-space: pre-wrap;
-    margin: 0 0 14px;
+    margin: 0 0 18px;
   }
   #oFeed .mine {
     margin-left: auto;
     max-width: 86%;
     width: fit-content;
-    padding: 9px 12px;
-    border-radius: 15px 15px 4px;
-    background: var(--base);
+    padding: 10px 14px;
+    border-radius: 16px 16px 4px;
+    background: var(--wash);
+  }
+  #oFeed .response:before {
+    content: 'Orchestrator';
+    display: block;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--mut);
+    margin: 0 0 5px;
+  }
+  #oFeed .intro {
+    font-weight: 600;
+    font-size: 19px;
+    letter-spacing: -0.4px;
+    margin: 12px 0 6px;
+  }
+  #oFeed .hint {
+    color: var(--mut);
+  }
+  #oFeed a {
+    color: var(--ok);
+    font-weight: 600;
   }
   #oFeed .offer {
-    padding: 12px;
+    line-height: 1.55;
+  }
+  #oFeed .offer .actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  #oFeed .offer {
+    padding: 16px;
     border: 1px solid var(--edge);
-    border-radius: 13px;
+    border-radius: 12px;
+    background: var(--base);
   }
   #oFeed .offer button {
     font-size: 13px;
@@ -147,22 +224,35 @@
     padding: 6px 12px;
     border-radius: 10px;
     margin: 8px 6px 0 0;
+    border: 1px solid var(--edge);
+    color: var(--ink);
+    background: var(--card);
   }
   #oDock #oSend,
-  #oFeed .offer button:first-of-type {
+  #oFeed .offer .actions button:first-of-type,
+  #oFeed #oUpdate button {
     background: var(--ink);
     color: var(--card);
   }
   #oForm {
     border: 1px solid var(--edge);
-    margin: 0 10px 10px;
-    border-radius: 18px;
-    padding: 6px;
-    gap: 3px;
+    margin: 0 16px 16px;
+    border-radius: 14px;
+    padding: 10px;
+    gap: 8px;
     align-items: flex-end;
+    background: var(--card);
   }
   #oForm:focus-within {
-    border-color: #d79636;
+    border-color: var(--ok);
+    box-shadow: 0 0 0 3px var(--wash);
+  }
+  #oDock #oSend {
+    border-radius: 10px;
+  }
+  #oDock button:disabled {
+    cursor: wait;
+    opacity: 0.55;
   }
   #oForm textarea {
     border: 0;
@@ -170,7 +260,7 @@
     resize: none;
     padding: 6px 2px;
     min-height: 32px;
-    max-height: 96px;
+    max-height: min(152px, 22dvh);
     flex: 1;
     min-width: 0;
     width: 0;
@@ -263,8 +353,9 @@
   </button>
   <div id="oChat" hidden role="region" aria-label="Orchestrator chat">
     <div id="oHead">
-      ICON28<strong>Orchestrator</strong
-      ><button id="oClose" aria-label="Collapse Orchestrator chat" title="Collapse chat">
+      ICON28
+      <div><strong>Orchestrator</strong><small id="oContext"></small></div>
+      <button id="oClose" aria-label="Close Orchestrator chat" title="Close chat (Esc)">
         <svg
           class="bubbleOutline"
           viewBox="0 0 48 48"
@@ -458,10 +549,13 @@
         link.target = '_blank'
         link.rel = 'noopener'
         line('').append(link)
-      } else if (!data.rows.length) line('What would you like to work on?')
+      } else if (!data.rows.length && !notice) {
+        line('What should the team work on?', 'intro')
+        line('Describe the outcome, check progress or request a draft for the team library.', 'hint')
+      }
       el('Attach').title = data.model ? 'Attach a text file up to 8 KB for ' + data.model : 'Set up Models first'
       for (const m of data.rows) {
-        line((m.name ? '📎 ' + m.name + '\n' : '') + m.text, m.role === 'user' ? 'mine' : '')
+        line((m.name ? '📎 ' + m.name + '\n' : '') + m.text, m.role === 'user' ? 'mine' : 'response')
         if (m.checks) {
           const details = document.createElement('details'),
             title = document.createElement('summary')
@@ -477,26 +571,41 @@
         const a = m.proposal
         if (a) {
           const box = line(
-            (a.op === 'create'
-              ? 'Create and start · '
-              : a.op === 'start'
-                ? 'Start development · '
-                : 'Request a repair vote · ') +
+            (a.op === 'library'
+              ? 'Request a draft · '
+              : a.op === 'create'
+                ? 'Create and start · '
+                : a.op === 'start'
+                  ? 'Start development · '
+                  : 'Request a repair vote · ') +
               a.project +
-              (a.brief && !a.feedback ? '\n' + a.brief + '\n' + a.criteria : '') +
+              (a.brief && !a.feedback ? '\n' + a.brief + (a.criteria ? '\n' + a.criteria : '') : '') +
               (a.direction ? '\nSession request: ' + a.direction : '') +
               (a.feedback ? '\n' + a.feedback : '') +
               '\n' +
-              (a.result || 'Applying starts model requests and shares project details with the assigned providers.'),
+              (a.result ||
+                (a.op === 'library'
+                  ? 'Apply to send these instructions to the selected agent.'
+                  : 'Applying starts model requests and shares project details with the assigned providers.')),
             'offer'
           )
-          if (!a.result)
+          if (a.op === 'library' && a.result === 'Draft ready for review') {
+            const link = document.createElement('a')
+            link.href = '/#library/' + spaceId
+            link.textContent = 'Review in Team library'
+            box.append(document.createElement('br'), link)
+          }
+          if (!a.result) {
+            const actions = document.createElement('div')
+            actions.className = 'actions'
+            box.append(actions)
             for (const op of ['apply', 'reject']) {
               const btn = document.createElement('button')
               btn.textContent = op === 'apply' ? 'Apply' : 'Reject'
               btn.onclick = () => request({ op, id: a.id })
-              box.append(btn)
+              actions.append(btn)
             }
+          }
         }
         const target = a?.projectId || m.link
         if (Number.isSafeInteger(target)) {
@@ -595,8 +704,18 @@
       el('Launch').setAttribute('aria-expanded', String(show))
       el('Chat').hidden = !show
       displayNotice()
-      if (show) request()
-      else el('Launch').focus()
+      if (show) {
+        el('Context').textContent = [
+          document.getElementById('workspaceName')?.textContent,
+          selectedProject && typeof activeProject === 'function' ? activeProject()?.name : ''
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        request().then(() => {
+          if (!el('Chat').hidden) input.focus()
+        })
+      } else el('Launch').focus()
+      window.dispatchEvent(new Event('resize'))
     }
     el('Launch').onclick = () => open(true)
     el('Close').onclick = () => open(false)

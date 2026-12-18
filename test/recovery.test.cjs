@@ -269,6 +269,67 @@ function setup(hub) {
     criteria: 'Show the word Fixture'
   })
 }
+test('Chat sends an approved library request to the selected agent and keeps publication separate', async t => {
+  const { hub, load } = install(t)
+  setup(hub)
+  const calls = []
+  const service = http.createServer(async (req, res) => {
+    let data = ''
+    for await (const part of req) data += part
+    const { model, messages } = JSON.parse(data)
+    calls.push({ model, messages })
+    const content =
+      model === 'manager'
+        ? JSON.stringify({
+            action: 'library',
+            agent: 'A03',
+            kind: 'skill',
+            name: 'smoke.md',
+            brief: 'Write a smoke checklist.'
+          })
+        : '# Smoke test\nInspect the launch screen.'
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }))
+  })
+  await new Promise(done => service.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    service.closeAllConnections()
+    service.close()
+  })
+  load('registry').save({
+    providers: [{ name: 'local', url: 'http://127.0.0.1:' + service.address().port + '/v1' }],
+    bindings: [
+      { team: '0', target: 'A00', provider: 'local', model: 'manager' },
+      { team: '0', target: 'A03', provider: 'local', model: 'tester' }
+    ]
+  })
+  const chat = body => hub.teamOrchestratorChat(0, 0, body)
+  const request = { op: 'send', text: 'Please ask our tester for a smoke test skill.' }
+  const propose = async () => (await chat(request)).rows.at(-1).proposal
+  await chat({ op: 'reject', id: (await propose()).id })
+  assert.equal(calls.length, 1)
+  const { id } = await propose()
+  assert.equal(hub.shelf(hub.teams[0]).docs.length, 0)
+  await chat({ op: 'apply', id })
+  await assert.rejects(chat({ op: 'apply', id }), /no longer pending/)
+  assert.deepEqual(
+    calls.map(x => x.model),
+    ['manager', 'manager', 'tester']
+  )
+  assert.equal(calls.at(-1).messages.at(-1).content, 'Write a smoke checklist.')
+  const library = hub.shelf(hub.teams[0])
+  assert.equal(library.docs[0].versions.length, 0)
+  assert.equal(library.docs[0].pending.agent, 3)
+  assert.match(library.docs[0].pending.text, /Inspect the launch screen/)
+  const updated = hub.teamCommand({
+    action: 'library',
+    op: 'approve',
+    id: 0,
+    revision: library.revision,
+    name: 'smoke.md'
+  })
+  assert.equal(updated.docs[0].versions[0].agent, 3)
+  assert.equal(hub.liveRuns.size, 0)
+})
 test(
   'A restarted team continues a partial vote and restores the exact pending user question',
   { timeout: 140000 },
@@ -367,6 +428,18 @@ test(
     const q = waiting.questions[0]
     assert.equal(q.kind, 'direction')
     assert.match(q.text, /Arguments against/)
+    // Every visible milestone, including the pending question, has a separate
+    // sealed prefix. Later replies must not leak into an earlier export.
+    const handoffStore = load('handoff')
+    const ids = handoffStore.savedSteps(1)
+    assert.equal(ids[0], q.id)
+    for (const block of waiting.chain.blocks) {
+      const id = block.details.event
+      if (!id || waiting.events[id - 1].type === 'Interrupted') continue
+      const savedStep = hub.exportActivity(1, id)
+      assert.equal(savedStep.data.journal.chain.blocks.at(-2).hash, block.hash)
+      assert.deepEqual(savedStep.data.journal.events.slice(0, -1), waiting.events.slice(0, id))
+    }
     const copy = install(t)
     copy.load('registry').save(config)
     const bundle = JSON.parse(JSON.stringify(hub.exportActivity(1)))
@@ -395,6 +468,21 @@ test(
     await wait(copy.hub, r => !copy.hub.liveRuns.size && !r.running)
     assert.equal(hub.journal(1).questions[0].id, q.id)
     await suspend()
+    // Simulate losing the live JSON after a step committed. Reopen from
+    // disk with no in-memory queue, then continue through the original question.
+    const storage = load('storage')
+    const file = storage.journal(1)
+    fs.writeFileSync(file, '{"events":[')
+    const restarted = load('hub').createHub({ host: '127.0.0.1', pages: {} })
+    t.after(() => {
+      for (const engine of restarted.engines.values()) engine.close()
+    })
+    const restoredStep = restarted.journal(1)
+    assert.equal(restoredStep.status, 'Interrupted')
+    assert.match(restoredStep.events.at(-1).text, /Restored through event/)
+    assert.deepEqual(restoredStep.events.slice(0, -1), waiting.events.slice(0, q.id))
+    assert.deepEqual(restoredStep.questions, [q])
+    assert(fs.readdirSync(path.dirname(file)).some(n => n.endsWith('.damaged')))
     await command('recover')
     const restored = await wait(hub, r => r.running && r.questions?.length)
     assert.deepEqual(restored.questions, [q])
@@ -419,6 +507,11 @@ test(
     assert(submission?.digest)
     const current = hub.exportActivity(1)
     assert(current.data.files.some(f => f.name === 'v1.html'))
+    const buildStep = hub.exportActivity(1, submission.id)
+    assert.equal(buildStep.data.journal.events.at(-2).type, 'Submitted')
+    assert(buildStep.data.files.some(f => f.name === 'v1.html'))
+    assert(!buildStep.data.files.some(f => f.name.endsWith('.checks.json')))
+    assert.equal(copy.hub.openActivity({ bundle: buildStep }).events, submission.id + 1)
     const fork = copy.hub.openActivity({ bundle: JSON.parse(JSON.stringify(current)), name: 'Gamma' })
     assert.equal(fork.team, 1)
     assert.equal(fork.project, 2)
@@ -444,5 +537,14 @@ test(
     const disputed = decisions.find(d => d.resolution?.source === 'operator')
     assert.equal(disputed.accepted, true)
     assert.equal(decisions.find(d => d.id === disputed.resolution.vote).resolutionOf, disputed.id)
+    // A partial gzip or tampered digest must not make an earlier checkpoint unusable.
+    const [latest, prior] = handoffStore.savedSteps(1)
+    const stepPath = storage.safe('projects', '1', 'checkpoints', latest + '.json.gz')
+    fs.truncateSync(stepPath, 12)
+    assert.throws(() => hub.exportActivity(1, latest))
+    const fallback = hub.exportActivity(1, 'latest')
+    assert.equal(fallback.data.journal.events.at(-2).id, prior)
+    assert.equal(copy.hub.openActivity({ bundle: fallback }).voters, 15)
+    assert.equal(hub.journal(1).status, 'Ready for inspection')
   }
 )

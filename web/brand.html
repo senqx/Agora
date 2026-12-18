@@ -1,4 +1,10 @@
 <script>
+  function agoraTitle(page, team) {
+    const name = team?.trim()
+    const label = name && (/^team\s/i.test(name) ? name : 'Team ' + name)
+    const title = ['Agora', label, page].filter(Boolean).join(' · ')
+    if (document.title !== title) document.title = title
+  }
   const agoraBusy = (() => {
     const box = document.querySelector('.agora-mark'),
       icon = box.firstElementChild

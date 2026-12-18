@@ -107,7 +107,45 @@ function activeDeadline(ms) {
   timer.unref()
   return { signal: controller.signal, close: () => clearInterval(timer) }
 }
-function exchange(url, token, body, signal) {
+// llama.cpp streams one JSON event per data line. Only keep the final answer,
+// never forward partial votes or reasoning to the observer.
+function completionStream(onToken) {
+  let buffer = '',
+    content = '',
+    finish,
+    usage,
+    ended = false
+  function read(line) {
+    if (!line.startsWith('data:')) return
+    const raw = line.slice(5).trim()
+    if (raw === '[DONE]') {
+      ended = true
+      return
+    }
+    if (ended) throw Error('Unexpected model data after completion.')
+    const event = JSON.parse(raw)
+    if (event.error) throw Error('The model interrupted its response.')
+    const choice = event.choices?.[0]
+    const delta = choice?.delta
+    if (delta?.content || delta?.reasoning_content || delta?.reasoning) onToken()
+    if (typeof delta?.content === 'string') content += delta.content
+    if (choice?.finish_reason) finish = choice.finish_reason
+    if (event.usage) usage = event.usage
+  }
+  return {
+    feed(chunk) {
+      const lines = (buffer + chunk).split('\n')
+      buffer = lines.pop()
+      for (const line of lines) read(line)
+    },
+    result() {
+      if (buffer) read(buffer)
+      if (!finish || !ended) throw Error('Incomplete streaming model response.')
+      return { choices: [{ finish_reason: finish, message: { content } }], usage }
+    }
+  }
+}
+function exchange(url, token, body, signal, onToken) {
   return new Promise((resolve, reject) => {
     const req = http.request(
       url,
@@ -126,16 +164,25 @@ function exchange(url, token, body, signal) {
             })
           )
         }
+        const stream =
+          onToken && /^text\/event-stream\b/i.test(res.headers['content-type'] || '') ? completionStream(onToken) : null
         let text = ''
         res.setEncoding('utf8')
         res.on('data', chunk => {
-          text += chunk
+          if (!stream) text += chunk
+          else
+            try {
+              stream.feed(chunk)
+            } catch {
+              reject(Error('Invalid stream from ' + url))
+              res.destroy()
+            }
         })
         res.on('end', () => {
           try {
-            resolve({ data: JSON.parse(text), server: res.headers.server })
-          } catch {
-            reject(Error('Invalid JSON from ' + url))
+            resolve({ data: stream ? stream.result() : JSON.parse(text), server: res.headers.server })
+          } catch (error) {
+            reject(stream ? error : Error('Invalid JSON from ' + url))
           }
         })
       }
@@ -189,6 +236,7 @@ async function develop({
   workspace = null,
   originalRequest = '',
   recording,
+  requests = new Set(),
   replayReady,
   inspectRelease = null
 }) {
@@ -239,6 +287,19 @@ async function develop({
   }
   async function dispatch(current, path, body, cancel) {
     if (gate) await gate.wait()
+    if (!body) return send(current, path, body, cancel)
+    // Transient provider activity is deliberately outside the deterministic
+    // journal. A slot is a request limit, not evidence of token generation.
+    const { actor, model, mode } = current
+    const request = { actor, model, mode, state: 'Queued' }
+    requests.add(request)
+    try {
+      return await send(current, path, body, cancel, request)
+    } finally {
+      requests.delete(request)
+    }
+  }
+  async function send(current, path, body, cancel, live) {
     const { endpoint, provider, actor } = current,
       token = auth(provider)
     const pool = pools.get(endpoint)
@@ -270,7 +331,19 @@ async function develop({
     const combined = AbortSignal.any([signal, ...(cancel ? [cancel] : []), deadline.signal])
     try {
       combined.throwIfAborted()
-      const { data, server } = await exchange(endpoint + path, token, body, combined)
+      if (live) live.state = 'In flight'
+      const streaming = !!live && pool.streaming
+      const { data, server } = await exchange(
+        endpoint + path,
+        token,
+        streaming ? { ...body, stream: true, stream_options: { include_usage: true } } : body,
+        combined,
+        streaming
+          ? () => {
+              live.state = 'Generating'
+            }
+          : undefined
+      )
       if (!body && !pool) {
         const llama = server === 'llama.cpp' || data.data?.some(m => m.owned_by === 'llamacpp')
         let slots = Number(process.env.AGORA_MODEL_SLOTS)
@@ -291,7 +364,7 @@ async function develop({
             }
           }
         }
-        pools.set(endpoint, { slots, structured: llama, active: 0, waiters: [] })
+        pools.set(endpoint, { slots, structured: llama, streaming: llama, active: 0, waiters: [] })
       }
       if (body) {
         session.inference ??= []
@@ -324,6 +397,7 @@ async function develop({
       if (err.code && !combined.aborted) throw Error('Local endpoint ' + endpoint + ' failed: ' + err.code)
       throw err
     } finally {
+      if (live) requests.delete(live)
       if (body) done?.()
       deadline.close()
       if (body) {
@@ -3557,6 +3631,7 @@ function submittedDocument(answer) {
 }
 // The module is the workflow itself. Its parsing helpers are attached for the service and the tests.
 module.exports = Object.assign(develop, {
+  completionStream,
   selectRuntime,
   eventModel,
   repairSource,

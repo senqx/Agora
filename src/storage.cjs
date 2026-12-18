@@ -394,9 +394,12 @@ function readJson(file, fallback) {
   }
 }
 function atomic(file, data) {
+  atomicBytes(file, JSON.stringify(data))
+}
+function atomicBytes(file, bytes) {
   const temp = file + '.' + require('node:crypto').randomUUID() + '.tmp'
   try {
-    fs.writeFileSync(temp, JSON.stringify(data), { flag: 'wx', flush: true, mode: 0o600 })
+    fs.writeFileSync(temp, bytes, { flag: 'wx', flush: true, mode: 0o600 })
     renameLocal(temp, file)
   } finally {
     fs.rmSync(temp, { force: true })
@@ -420,6 +423,7 @@ module.exports = {
   milestone,
   interrupt,
   atomic,
+  atomicBytes,
   renameLocal,
   suite,
   profiles

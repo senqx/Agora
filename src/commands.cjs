@@ -7,8 +7,14 @@ const groups = {
     serve: ['', 'Start the local service and Team Hub.'],
     models: ['', 'List model IDs from each provider.'],
     add: ['NAME URL', 'Register a local /v1 provider.'],
-    bind: ['NAME MODEL [TEAM [TARGET]]', 'Set the default model or override a role or agent such as A01.'],
-    unbind: ['[TEAM [TARGET]]', 'Remove one binding. With no arguments this clears the global default.'],
+    bind: [
+      'NAME MODEL [TEAM [TARGET]]',
+      'Set the global or team default. TARGET can be an exact role, an agent like A01, A00 for the orchestrator or Implementation for eligible distributed work.'
+    ],
+    unbind: [
+      '[TEAM [TARGET]]',
+      'Remove one binding. With no arguments this clears the global default. A team ID alone clears its default.'
+    ],
     remove: ['NAME', 'Remove an unused provider.'],
     bridge: ['ADAPTER [PORT]', 'Run a trusted local adapter.'],
     public: ['[start|stop ID]', 'List built-in models or manage a local model process.']
@@ -16,12 +22,18 @@ const groups = {
   'Teams and projects': {
     teams: ['', 'List teams, states and voting seats.'],
     agents: ['TEAM', 'Show agent roles and assigned models.'],
-    'team-new': ['FILE.json [--draft]', 'Create a team from roles and agent instructions.'],
+    'team-new': [
+      'FILE.json [--draft]',
+      'Create a team from roles and agent instructions. Use --draft to review it or run a smoke test before launch.'
+    ],
     smoke: [
       'TEAM [ACTION [ARG [OPTION]]]',
-      'Inspect readiness. Use suggest, stop, assign PROVIDER MODEL or run CASES.json [--distributed|--individual].'
+      'Inspect team readiness. Use suggest, stop, assign PROVIDER MODEL or run CASES.json [--distributed|--individual]. Distributed mode shares evidence. Individual mode evaluates each agent separately.'
     ],
-    launch: ['TEAM [--reviewed]', 'Launch a configured team after review.'],
+    launch: [
+      'TEAM [--reviewed]',
+      'Launch a configured team. Use --reviewed only to acknowledge a smoke result you have examined.'
+    ],
     projects: ['', 'List projects, states and team IDs.'],
     'project-new': ['TEAM NAME BRIEF CRITERIA', 'Create a project. Quote arguments containing spaces.'],
     chat: ['TEAM TEXT [PROJECT]', 'Message the orchestrator.'],
@@ -36,10 +48,10 @@ const groups = {
   'Work and review': {
     run: [
       'PROJECT [--distributed [OPTIONS]]',
-      'Start work. With --distributed use --interfaces FILE.json or legacy [--resume] [--audit-grid]. For interrupted work use recover.',
+      'Start work. Use --distributed for shared investigation. Add --interfaces FILE.json for component contracts, or --resume for legacy integration reuse and --audit-grid for the experimental grid task. Use recover to resume an interruption.',
       4
     ],
-    status: ['PROJECT', 'Show progress, disputes and questions. Pipes receive the full JSON snapshot.'],
+    status: ['PROJECT', 'Show progress, model requests, disputes and questions. Pipes receive the full JSON snapshot.'],
     watch: [
       'PROJECT',
       'Follow progress until the session ends. Ctrl+C only stops watching. --json prints one object per update.'
@@ -61,12 +73,12 @@ const groups = {
     suspend: ['PROJECT', 'Save an interruption point and release the running session.'],
     recover: ['PROJECT', 'Verify and resume an interruption with the current team.'],
     export: [
-      'PROJECT FILE.agora.json',
-      'Save private activity, including ballots. Does not overwrite files or suspend the team. Alias: save-activity.'
+      'PROJECT FILE.agora.json [EVENT|latest]',
+      'Save private activity, including ballots. Choose a saved event or latest for the last verified step. Existing files are protected.'
     ],
     import: [
       'FILE.agora.json [--team NAME]',
-      'Preview a trusted file. Add --team NAME to restore a separate team and project, then use recover. Alias: open-activity.'
+      'Preview a trusted file. Add --team NAME to restore a separate team and project, then use recover.'
     ]
   },
   'Team resources': {
@@ -77,28 +89,55 @@ const groups = {
   }
 }
 const commands = Object.assign(Object.create(null), ...Object.values(groups))
-const canonical = name => (name === 'save-activity' ? 'export' : name === 'open-activity' ? 'import' : name)
+const aliases = { 'save-activity': 'export', 'open-activity': 'import' }
+const canonical = name => (Object.hasOwn(aliases, name) ? aliases[name] : name)
 const structured = new Set(['teams', 'projects', 'agents', 'models', 'status', 'watch', 'disputes'])
 const line = text => String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')
 const usage = op => [op, commands[op][0], structured.has(op) ? '[--json]' : ''].filter(Boolean).join(' ')
 function invalid(message) {
   throw Object.assign(Error(message), { exitCode: 2 })
 }
-function help(command) {
-  const op = canonical(command)
-  if (op) {
-    if (!commands[op]) invalid('Unknown command "' + line(op) + '". Run node agora.cjs help.')
-    return console.log('Usage: node agora.cjs ' + usage(op) + '\n\n' + commands[op][1])
-  }
-  console.log(
-    'Agora · local agent workspace\nUsage: node agora.cjs COMMAND [ARGS]\n\nStart with doctor, then serve. Open another terminal in the same installation.'
+function catalog() {
+  return Object.entries(groups).flatMap(([group, entries]) =>
+    Object.entries(entries).map(([name, [, description]]) => ({
+      name,
+      group,
+      usage: usage(name),
+      description,
+      json: structured.has(name),
+      aliases: Object.keys(aliases).filter(alias => aliases[alias] === name)
+    }))
   )
-  for (const [group, entries] of Object.entries(groups)) {
-    console.log('\n' + group)
-    for (const name of Object.keys(entries)) console.log('  ' + usage(name))
+}
+function help(command, json = false) {
+  const op = canonical(command)
+  const items = catalog()
+  if (op && !commands[op]) invalid('Unknown command "' + line(op) + '". Run node agora.cjs help.')
+  const version = require('../package.json').version
+  if (json)
+    return console.log(JSON.stringify({ version, commands: op ? items.filter(c => c.name === op) : items }, null, 2))
+  if (op) {
+    const item = items.find(x => x.name === op)
+    console.log('Usage: node agora.cjs ' + item.usage + '\n\n' + item.description)
+    if (item.aliases.length) console.log('Also available as ' + item.aliases.join(', ') + '.')
+    if (item.json) console.log('Append --json for structured output.')
+    return
   }
   console.log(
-    '\nRun node agora.cjs help COMMAND or COMMAND --help for details.\nUse --version for the installed version. See docs/operator-guide.md.'
+    'Agora ' +
+      version +
+      ' · local agent workspace\nUsage: node agora.cjs COMMAND [ARGS]\n\nStart with doctor, then serve. Open another terminal in the same installation.'
+  )
+  let section
+  for (const item of items) {
+    if (section !== item.group) {
+      section = item.group
+      console.log('\n' + section)
+    }
+    console.log('  ' + item.usage.padEnd(47) + '  ' + item.description.split('. ')[0].replace(/\.$/, ''))
+  }
+  console.log(
+    '\nUse help COMMAND or COMMAND --help for details. Use --version or --help --json for tools.\nRead docs/user-guide.md for a walkthrough and docs/cli.md for the full reference.'
   )
 }
 function validate(op, values) {
@@ -122,6 +161,7 @@ function validate(op, values) {
   if (op === 'publish' && c && !['note', 'skill'].includes(c)) fail()
   if (op === 'plugins' && b && !['off', 'notify', 'chat'].includes(c)) fail()
   if (op === 'import' && b && (b !== '--team' || !c)) fail()
+  if (op === 'export' && c && c !== 'latest' && (!/^[1-9]\d*$/.test(c) || !Number.isSafeInteger(+c))) fail()
   if (
     op === 'smoke' &&
     b &&
@@ -148,13 +188,18 @@ function validate(op, values) {
 }
 function parse(argv) {
   const [name, ...values] = argv
-  if (!name || ['help', '-h', '--help'].includes(name)) return help(values[0])
+  if (!name || ['help', '-h', '--help'].includes(name)) {
+    const json = values.at(-1) === '--json'
+    if (json) values.pop()
+    if (values.length > 1) invalid('Use node agora.cjs help [COMMAND] [--json].')
+    return help(values[0], json)
+  }
   if (['-V', '--version'].includes(name)) return console.log(require('../package.json').version)
   const op = canonical(name)
-  if (!commands[op] || values.includes('--help') || values.includes('-h')) return help(op)
+  if (!commands[op] || values.includes('--help') || values.includes('-h')) return help(op, values.includes('--json'))
   const json = structured.has(op) && values.at(-1) === '--json'
   if (json) values.pop()
   validate(op, values)
   return { op, values, json }
 }
-module.exports = { parse, help, line }
+module.exports = { parse, help, line, catalog }

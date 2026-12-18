@@ -51,6 +51,30 @@ async function listen(server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   return server.address().port
 }
+test('CLI help and the published reference agree on every command and alias', async () => {
+  const help = async (...args) =>
+    JSON.parse((await run(process.execPath, ['agora.cjs', ...args], { cwd: repo, windowsHide: true })).stdout)
+  const { commands, version } = await help('--help', '--json')
+  assert.equal(version, require('../package.json').version)
+  const doc = fs.readFileSync(path.join(repo, 'docs', 'cli.md'), 'utf8').replaceAll('\\|', '|')
+  const unique = new Set()
+  for (const item of commands) {
+    const row =
+      '| `' +
+      item.usage +
+      '` | ' +
+      item.description +
+      (item.aliases.length ? ' Alias `' + item.aliases[0] + '`.' : '') +
+      ' |'
+    assert(doc.includes(row), 'Refresh docs/cli.md for ' + item.name)
+    for (const name of [item.name, ...item.aliases]) {
+      assert(!unique.has(name))
+      unique.add(name)
+    }
+  }
+  assert.equal(commands.length, doc.split('\n').filter(s => s.startsWith('| `')).length)
+  assert.deepEqual((await help('help', 'save-activity', '--json')).commands, [commands.find(x => x.name === 'export')])
+})
 test('Dispute counts separate independent evidence, ratified proposals, user directions and open cases', () => {
   const { disputeReport } = require('../src/cli.cjs')
   const { summary } = require('../src/voting.cjs')

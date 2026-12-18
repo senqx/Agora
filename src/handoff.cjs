@@ -3,6 +3,7 @@
 // Git config, scripts or filesystem paths from the exporting installation.
 const fs = require('node:fs')
 const crypto = require('node:crypto')
+const zlib = require('node:zlib')
 const storage = require('./storage.cjs')
 const recovery = require('./recovery.cjs')
 const { goodText, freeRole, assessDraft, buildRoster } = require('./setup.cjs')
@@ -189,6 +190,63 @@ function restoreProject(data, p) {
   recovery.seal(r)
   storage.atomic(storage.journal(p.id), r)
   require('./audit.cjs').audit(p.id)
+  saveStep(p, r)
   return r
 }
-module.exports = { bundle, inspect, restoreProject }
+// A checkpoint is an independent, portable activity file. The synthetic
+// interruption belongs only to the copy. It never changes the live history.
+function savedSteps(id) {
+  const dir = storage.safe('projects', String(id), 'checkpoints')
+  if (!fs.existsSync(dir)) return []
+  return fs
+    .readdirSync(dir)
+    .filter(name => /^[1-9]\d*\.json\.gz$/.test(name))
+    .map(name => Number(name.slice(0, -8)))
+    .filter(Number.isSafeInteger)
+    .sort((a, b) => b - a)
+}
+function stepFile(id, event) {
+  check(Number.isSafeInteger(event) && event > 0, 'Invalid checkpoint event.')
+  return storage.safe('projects', String(id), 'checkpoints', event + '.json.gz')
+}
+function saveStep(p, r) {
+  const e = r.events.at(-1)
+  if (!r.recovery || !e || ['Stopped', 'Blocked', 'Ready for inspection'].includes(e.type)) return
+  if (
+    e.type !== 'Connecting' &&
+    !(e.type === 'Read-back result' && e.status === 'unconfirmed') &&
+    !storage.milestone(e) &&
+    !require('./activity.cjs').chainHead([e], false).checkpoints.length
+  )
+    return
+  const snapshot = bundle(p, structuredClone(r))
+  storage.dir('projects', String(p.id), 'checkpoints')
+  storage.atomicBytes(stepFile(p.id, e.id), zlib.gzipSync(JSON.stringify(snapshot), { level: 1 }))
+}
+function loadStep(p, event) {
+  const bytes = fs.readFileSync(stepFile(p.id, event))
+  const snapshot = JSON.parse(zlib.gunzipSync(bytes))
+  const { data, digest } = snapshot
+  check(data?.format === format && recovery.hash(data) === digest, 'Damaged checkpoint.')
+  const r = data.journal
+  check(
+    data.project.id === p.id &&
+      (r.events.at(-2)?.id === event || r.events.length === event) &&
+      r.events.at(-1)?.type === 'Interrupted',
+    'Wrong activity checkpoint.'
+  )
+  recovery.validate(p, r)
+  return snapshot
+}
+function lastStep(p) {
+  for (const event of savedSteps(p.id)) {
+    try {
+      return loadStep(p, event)
+    } catch (error) {
+      if (error.code && !['Z_DATA_ERROR', 'Z_BUF_ERROR', 'RECOVERY_MISMATCH'].includes(error.code)) throw error
+      console.warn('Skipping damaged activity for project %d at event %d.', p.id, event)
+    }
+  }
+  throw Error('No verified activity checkpoint is available.')
+}
+module.exports = { bundle, inspect, restoreProject, savedSteps, saveStep, loadStep, lastStep }

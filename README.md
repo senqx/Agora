@@ -11,7 +11,8 @@
 
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
-  <a href="#your-first-project">First project</a> ·
+  <a href="docs/user-guide.md">User guide</a> ·
+  <a href="docs/cli.md">CLI reference</a> ·
   <a href="#how-review-works">How review works</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
@@ -103,7 +104,7 @@ node agora.cjs answer PROJECT_ID REQUEST_ID "Keep the current layout. Fix the re
 node agora.cjs watch PROJECT_ID
 ```
 
-Closing the browser leaves the team running. Use `pause` and `resume` for a short break. **Resume activity** continues an interrupted session. **Projects → Open activity** suggests a matching team for a saved checkpoint. [Disputed votes and recovery](docs/decisions-and-recovery.md)
+Closing the browser leaves the team running. Use `pause` and `resume` for a short break. **Resume activity** continues an interrupted session. Open a completed step in **Team activity** and choose **Save through this step** for a private recovery file. **Projects → Open activity** suggests a matching team for a saved checkpoint. [Disputed votes and recovery](docs/decisions-and-recovery.md)
 
 </details>
 
@@ -121,7 +122,9 @@ Each normal development decision uses three model calls per voter before retries
 
 ## Help and development
 
-- [Operator guide](docs/operator-guide.md) · [Troubleshooting](docs/operator-guide.md#troubleshooting) · [CLI reference](docs/operator-guide.md#terminal-reference)
+- [User guide](docs/user-guide.md) · [Every CLI command](docs/cli.md) · [Quick guide for AI assistants](docs/ai-guide.md)
+- [Operator guide](docs/operator-guide.md) · [Troubleshooting](docs/operator-guide.md#troubleshooting)
+- Run `node agora.cjs --help`, `node agora.cjs help run` or `node agora.cjs --help --json` in the installed version.
 - [Contributing and running tests](CONTRIBUTING.md) · [Implementation review](docs/implementation-review.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)
 - [Security and private reports](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 

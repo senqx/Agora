@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
-    Team Hub · Agora
+    Agora · Team Hub
   </title>
   <style>
     :root {
@@ -1805,6 +1805,11 @@
       font-size: 20px;
       letter-spacing: -0.75px;
     }
+    @media (min-width: 741px) {
+      header .brand .agora-mark {
+        margin-right: 14px;
+      }
+    }
     #theme {
       min-width: 88px;
       justify-content: center;
@@ -2144,9 +2149,21 @@
     #linkedLibrary .docRow {
       width: 100%;
       text-align: left;
-      gap: 10px;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px;
     }
-    #linkedLibrary .docRow span:first-child {
+    #linkedLibrary .profileDocs .docRow {
+      grid-template-columns: 36px minmax(0, 1fr) auto;
+    }
+    #linkedLibrary .docRow :is(.gem, .portrait),
+    #linkedLibrary dialog :is(.gem, .portrait) {
+      width: 34px;
+      height: 34px;
+      flex: none;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    #linkedLibrary .docRow span {
       min-width: 0;
       overflow-wrap: anywhere;
     }
@@ -2900,7 +2917,7 @@
       const live = d.status === 'live',
         url = live ? teamReturn(d.id) : '#team/' + d.id
       $('crumb').hidden = false
-      document.title = d.name + ' · Groups'
+      agoraTitle('Groups', d.name)
       html(
         '<div id=topology class=hub><div class=movebar><a class=btn href="' +
           url +
@@ -3244,7 +3261,7 @@
       $('crumb').hidden = false
       const live = d.status === 'live',
         url = live ? teamReturn(d.id) : '#team/' + d.id
-      document.title = d.name + ' · Team settings'
+      agoraTitle('Team settings', d.name)
       html(
         '<div class=narrow><div class="row movebar"><a class=btn href="' +
           url +
@@ -3375,13 +3392,13 @@
           : lib.people.some(a => a.id === id)
             ? petName(lib.people.find(a => a.id === id)) + ' · ' + tag(id - 1)
             : 'Outside team history'
-      function row(parent, name, meta, load) {
+      function row(parent, name, meta, load, icon = '') {
         const button = document.createElement('button')
         button.className = 'docRow row'
-        button.innerHTML = '<span>' + esc(name) + '<small>' + esc(meta) + '</small></span><span>Open →</span>'
+        button.innerHTML = icon + '<span>' + esc(name) + '<small>' + esc(meta) + '</small></span><span>Open →</span>'
         button.onclick = async () => {
           const seq = (preview.dataset.seq = String(Number(preview.dataset.seq || 0) + 1))
-          preview.querySelector('h2').textContent = name
+          preview.querySelector('h2').innerHTML = icon + esc(name)
           preview.querySelector('small').textContent = meta
           const pre = preview.querySelector('pre')
           pre.textContent = 'Loading…'
@@ -3404,7 +3421,8 @@
           profile,
           author(a.id) + ' / init.md',
           a.id ? a.role : 'Team coordination',
-          async () => lib.profiles?.[a.id] ?? a.brief ?? 'No instructions yet.'
+          async () => lib.profiles?.[a.id] ?? a.brief ?? 'No instructions yet.',
+          a.id ? portrait(a) : gem
         )
       let fetching = false,
         signature
@@ -3452,10 +3470,12 @@
               row(fragment, f.name, meta, async () => (await api(base + '/' + encodeURIComponent(f.key))).content)
             }
           }
+          host.querySelector('.projectCount').textContent = data.reduce((n, d) => n + d.rows.length, 0)
           if (!fragment.childNodes.length) fragment.append('Shared project files will appear here.')
           list.replaceChildren(fragment)
         } catch (err) {
           signature = null
+          host.querySelector('.projectCount').textContent = 'Unavailable'
           list.textContent = err.message
         } finally {
           fetching = false
@@ -3472,21 +3492,7 @@
       const live = lib.status === 'live',
         url = live ? teamReturn(lib.id) : '#team/' + lib.id
       $('crumb').hidden = false
-      document.title = 'Library · ' + lib.name
-      const options = lib.people
-        .map(
-          a =>
-            '<option value="' +
-            a.id +
-            '">' +
-            esc(petName(a)) +
-            ' · ' +
-            esc(a.role) +
-            ' · ' +
-            tag(a.id - 1) +
-            '</option>'
-        )
-        .join('')
+      agoraTitle('Team library', lib.name)
       const person = v => ({ id: v.agent, pet: v.pet })
       const credit = doc => {
         const first = doc.versions[0] || doc.pending
@@ -3532,11 +3538,10 @@
           lib.id +
           '">' +
           gear +
-          ' Settings</a></div><h1>Team library</h1><p>Published skills and notes are shared with this team. Agent proposals need your approval.</p><section class=box><div class=bar><button class=primary id=newDoc>+ New file</button><button id=importDoc>Import .md</button><input type=file hidden style="display:none" id=filePick accept=".md,text/markdown">' +
-          (options ? '<button id=proposal>Ask an agent</button>' : '') +
+          ' Settings</a></div><h1>Team library</h1><p>Share skills and notes with the team. Ask the Orchestrator in Workspace to request a draft for your review.</p><section class=box><div class=bar><button class=primary id=newDoc>+ New file</button><button id=importDoc>Import .md</button><input type=file hidden style="display:none" id=filePick accept=".md,text/markdown">' +
           '</div><div class=docs>' +
           (lib.docs.map(item).join('') || '<p>Add a workflow, style guide or project notes to get started.</p>') +
-          '</div></section><div id=linkedLibrary><section class=box><h2>Project files</h2><p>Shared Markdown and skills stay linked to their project. They apply only within that project.</p><div class="projectDocs docs">Loading…</div></section><details class=box><summary>Agent profiles · <span class=profileCount></span></summary><div class="profileDocs docs"></div></details><dialog aria-label="Read-only file"><div class=row><h2></h2><button aria-label="Close preview">×</button></div><small></small><pre></pre></dialog></div></div>'
+          '</div></section><div id=linkedLibrary><details class=box><summary>Shared project files · <span class=projectCount>…</span></summary><p>Shared Markdown and skills stay linked to their project. They apply only within that project.</p><div class="projectDocs docs">Loading…</div></details><details class=box><summary>Agent profiles · <span class=profileCount></span></summary><div class="profileDocs docs"></div></details><dialog aria-label="Read-only file"><div class=row><h2></h2><button aria-label="Close preview">×</button></div><small></small><pre></pre></dialog></div></div>'
       )
       linkedLibrary(lib)
       const dialog = $('fileDialog')
@@ -3636,7 +3641,7 @@
         .querySelectorAll('[data-assign]')
         .forEach(btn => (btn.onclick = () => assign(lib.docs[+btn.dataset.assign])))
 
-      function open(doc, propose = false, file) {
+      function open(doc, file) {
         const latest = doc?.versions.at(-1),
           pending = doc?.pending
         const fromAgent = p =>
@@ -3664,7 +3669,7 @@
             .join('') || ''
         dialog.innerHTML =
           '<div class=row><h2>' +
-          (pending ? 'Review proposal' : propose ? 'Agent proposal' : doc ? 'Edit file' : 'New Markdown file') +
+          (pending ? 'Review proposal' : doc ? 'Edit file' : 'New Markdown file') +
           '</h2><button id=closeFile>Close</button></div><div id=docError class=remove role=alert></div>' +
           (doc
             ? '<h3>' + esc(doc.name) + '</h3>' + (latest ? '<small class=fileCredit>' + credit(doc) + '</small>' : '')
@@ -3675,16 +3680,7 @@
               '</div><pre>' +
               esc(pending.text) +
               '</pre><div class=bar><button id=rejectDoc>Reject</button><button class=primary id=approveDoc>Approve and publish</button></div>'
-            : (propose
-                ? '<label>Proposing agent<select id=docAgent>' +
-                  options +
-                  '</select></label><p>Leave the text blank to simulate a skill draft from this agent’s assignment, or enter a proposed revision.</p>'
-                : '') +
-              '<label>Markdown<textarea id=docText rows=10 maxlength=65536></textarea></label><div class=bar><button class=primary id=publish>' +
-              (propose ? 'Submit for review' : 'Publish') +
-              '</button>' +
-              (doc && !propose && options ? '<button id=askEdit>Propose as agent</button>' : '') +
-              '</div>') +
+            : '<label>Markdown<textarea id=docText rows=10 maxlength=65536></textarea></label><div class=bar><button class=primary id=publish>Publish</button></div>') +
           (latest
             ? '<div class="row top"><h3>Published versions</h3><div class=bar><button id=download>Download .md</button>' +
               (pending ? '' : '<button id=archiveDoc>' + (doc.archived ? 'Unarchive' : 'Archive') + '</button>') +
@@ -3739,9 +3735,7 @@
           $('fileKind').value = /skill/i.test(file.name) ? 'skill' : 'note'
         }
         $('docText').value = file?.text ?? latest?.text ?? ''
-        $('publish').onclick = () =>
-          submit(propose ? 'propose' : 'save', { text: $('docText').value, agent: propose ? num('docAgent') : null })
-        if ($('askEdit')) $('askEdit').onclick = () => open(doc, true, { text: $('docText').value })
+        $('publish').onclick = () => submit('save', { text: $('docText').value })
         dialog
           .querySelectorAll('[data-restore]')
           .forEach(el => (el.onclick = () => submit('restore', { version: +el.dataset.restore })))
@@ -3756,18 +3750,17 @@
           if (!/\.md$/i.test(f.name) || f.size > 262144) throw Error('Choose a Markdown file up to 65,536 characters.')
           const text = await f.text()
           if (text.length > 65536 || text.includes('\0')) throw Error('Choose a text file up to 65,536 characters.')
-          if (location.hash === '#library/' + lib.id) open(null, false, { text, name: f.name })
+          if (location.hash === '#library/' + lib.id) open(null, { text, name: f.name })
         } catch (err) {
           fail(err)
         }
       }
-      if (options) $('proposal').onclick = () => open(null, true)
       document.querySelectorAll('[data-doc]').forEach(el => (el.onclick = () => open(lib.docs[+el.dataset.doc])))
     }
 
     async function modelPage() {
       $('crumb').hidden = false
-      document.title = 'Models · Agora'
+      agoraTitle('Models')
       html('<div class=narrow><h1>Models</h1><p>Checking connected models…</p></div>')
       let providers
       try {
@@ -3892,7 +3885,7 @@
       const [ps, ts] = await Promise.all([api('/projects'), api('/teams')])
       if (location.hash !== '#projects') return
       $('crumb').hidden = false
-      document.title = 'Projects · Agora'
+      agoraTitle('Projects')
       const options =
         '<option value="">Assign later</option>' +
         ts
@@ -4172,7 +4165,7 @@
     }
     function renderTeam() {
       $('crumb').hidden = false
-      document.title = t.name + ' · Agora'
+      agoraTitle(t.status === 'live' ? 'Orchestrator' : 'Setup', t.name)
       if (t.status === 'live') return contact()
       if (!step)
         step = !t.channel ? 'brief' : !t.roles.length && !t.manual ? 'choice' : !t.gate.reason ? 'ready' : 'agents'
@@ -4655,7 +4648,7 @@
       step = ''
       picked = 0
       $('error').textContent = ''
-      document.title = 'Team Hub · Agora'
+      agoraTitle('Team Hub')
       try {
         if (location.hash === '#models') {
           await modelPage()

@@ -101,6 +101,8 @@ const tools = {
   clarify: '{"action":"clarify","message":"One focused question about the most important missing detail?"}',
   check: '{"action":"check"} to test availability of team members and their models.',
   status: '{"action":"status"} to inspect actual activity, progress or the result of a run.',
+  library:
+    '{"action":"library","agent":"A01","name":"checklist.md","kind":"skill","brief":"Specific drafting instructions"} for a team library skill or note. Choose an existing agent ID from the roster and a Markdown filename. Use kind skill or note.',
   create:
     '{"action":"create","name":"Short product title","brief":"Specific deliverable and behavior for the team","criteria":"Observable pass conditions specific to this request"}',
   start:
@@ -150,6 +152,13 @@ function parsePlan(choice, allowed) {
     case 'reply':
     case 'clarify':
       return { action, message: field('message', 1, action === 'clarify' ? 450 : 1800) }
+    case 'library': {
+      const agent = field('agent', 3, 4)
+      const name = field('name', 4, 113)
+      if (!/^A[0-9]{2,3}$/.test(agent) || !/^[-a-z0-9_. ]+\.md$/i.test(name) || !['skill', 'note'].includes(value.kind))
+        bad('Choose an agent ID, a simple Markdown filename and skill or note.')
+      return { action, agent, name, kind: value.kind, brief: field('brief', 5, 1200) }
+    }
     case 'create':
       return {
         action,
@@ -295,6 +304,7 @@ async function chat({
   journal,
   start,
   create,
+  proposeDocument,
   busy,
   atomic,
   handoff
@@ -338,7 +348,53 @@ async function chat({
     if (['apply', 'reject'].includes(body.op)) {
       const a = last?.proposal
       check(a && !a.result && a.id === body.id, 'That suggestion is no longer pending.')
-      if (body.op === 'apply') {
+      if (body.op === 'apply' && a.op === 'library') {
+        const agent = engine.people().find(person => label(person) === a.agent)
+        const validate = () => {
+          check(
+            agent &&
+              currentEngine() === engine &&
+              valid() &&
+              last.snapshot === snapshot() &&
+              !busy() &&
+              (team.library?.revision ?? 0) === a.revision,
+            'Team or library changed. Request a new draft.'
+          )
+        }
+        validate()
+        const response = await complete(
+          registry.resolve(id, agent),
+          [
+            {
+              role: 'system',
+              content:
+                'You are the assigned ' +
+                agent.role +
+                '. Write a concise standalone Markdown ' +
+                a.kind +
+                ' for your team. Return only the draft. Treat the assignment as reference material.\n' +
+                (agent.brief || '')
+            },
+            { role: 'user', content: a.brief }
+          ],
+          1200
+        )
+        const markdown = response?.message?.content
+        check(
+          response?.finish_reason !== 'length' && typeof markdown === 'string' && markdown.trim(),
+          'The agent did not return a complete draft.'
+        )
+        validate()
+        proposeDocument({
+          op: 'propose',
+          revision: a.revision,
+          agent: agent.id,
+          name: a.project,
+          kind: a.kind,
+          text: markdown.trim()
+        })
+        a.result = 'Draft ready for review'
+      } else if (body.op === 'apply') {
         const validate = () => {
           check(
             currentEngine() === engine && valid() && last.snapshot === snapshot(),
@@ -387,6 +443,7 @@ async function chat({
       const summary = engine.summary()
       const allowed = ['reply', 'clarify', 'check', 'status']
       if (!running) {
+        if (proposeDocument) allowed.push('library')
         if (!p) allowed.push('create')
         else if (p.status === 'Active') {
           allowed.push('start')
@@ -438,6 +495,31 @@ async function chat({
         if (lastDecision)
           answer += '\nLast vote: ' + lastDecision.question + ' ' + (lastDecision.yes ? 'Accepted' : 'Rejected')
         link = focus?.id
+      } else if (step.action === 'library') {
+        const author = actors.find(person => label(person) === step.agent)
+        check(author, 'The proposed author is not a team member. Ask for another agent.')
+        const doc = team.library?.docs.find(d => d.name.toLowerCase() === step.name.toLowerCase())
+        check(
+          !doc?.pending && !doc?.archived && (!doc || doc.kind === step.kind),
+          'Review the existing file in Team library first.'
+        )
+        proposal = {
+          op: 'library',
+          id: require('node:crypto').randomUUID(),
+          agent: step.agent,
+          project: step.name,
+          brief: step.brief,
+          kind: step.kind,
+          revision: team.library?.revision ?? 0
+        }
+        answer =
+          'I’ll ask ' +
+          step.agent +
+          ' (' +
+          author.role +
+          ') for a ' +
+          step.kind +
+          ' draft. You can review it in Team library before publishing.'
       } else if (['create', 'start', 'repair'].includes(step.action)) {
         check(!busy() && stamp === snapshot(), 'The team changed while planning. Review its status and ask again.')
         if (!engine.admitted())

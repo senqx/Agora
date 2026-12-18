@@ -253,9 +253,14 @@ async function main(argv) {
     )
   }
   if (op === 'export') {
-    const bundle = await service('/activity/' + Number(a))
+    const bundle = await service('/activity/' + Number(a) + (c ? '/' + c : ''))
     fs.writeFileSync(b, JSON.stringify(bundle), { flag: 'wx', mode: 0o600 })
-    return out({ file: b, head: bundle.data.journal.chain.head, private: true })
+    return out({
+      file: b,
+      head: bundle.data.journal.chain.head,
+      throughEvent: bundle.data.journal.events.at(-2)?.id,
+      private: true
+    })
   }
   if (op === 'import') {
     const file = fs.statSync(a)
@@ -407,6 +412,8 @@ async function monitor(service, op, project, json) {
         activity: chain,
         scores: (r.actors || []).map(a => ({ actor: a.id, ...activity.voteScore(events, a.id) })),
         agents: r.states,
+        requests: r.requests ?? [],
+        savedSteps: r.savedSteps ?? [],
         questions: r.questions,
         latest: events.at(-1)
       })
@@ -419,6 +426,7 @@ async function monitor(service, op, project, json) {
       checkpoint: chain.checkpoints.length,
       working: r.paused ? null : chain.working,
       disputes: counts,
+      requests: r.requests ?? [],
       lastDispute: decisions.at(-1),
       questions: r.questions || []
     }
@@ -428,6 +436,10 @@ async function monitor(service, op, project, json) {
       else {
         const now = frame.working ? ' → [NOW · ' + frame.working + ']' : ''
         console.log(line(frame.state + ' · [HEAD #' + frame.checkpoint + ' · ' + frame.head + ']' + now))
+        for (const state of ['Generating', 'In flight', 'Queued']) {
+          const ids = frame.requests.filter(x => x.state === state).map(x => 'A' + String(x.actor).padStart(2, '0'))
+          if (ids.length) console.log('  ' + state + ' (' + ids.length + ')  ' + ids.join(' '))
+        }
         if (!last || last.disputes.opened !== counts.opened || last.disputes.pending !== counts.pending)
           console.log(totals(counts))
         for (const q of frame.questions) {
