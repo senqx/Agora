@@ -422,7 +422,7 @@ async function executeSuite(exe, suite, html, signal, inspect, invert = []) {
       )
     })
     const doc =
-      '<!doctype html>' +
+      '<!doctype html><meta charset="utf-8">' +
       csp +
       '<pre id="results"></pre><script>const keys=' +
       JSON.stringify(keys) +

@@ -4,8 +4,8 @@ const fs = require('node:fs'),
   pathLib = require('node:path')
 const { root, tideglass } = require('./paths.cjs')
 const { requireThat, readBody } = require('./web.cjs')
-const { newMesh, routeFor, trimMesh, changeMesh, methods, checkSwarm, valid } = require('./simulator.cjs')
-const { planFor, conversation, answer, goodText, freeRole, buildRoster, assessDraft } = require('./setup.cjs')
+const { newMesh, routeFor, trimMesh, changeMesh, methods, checkSwarm, valid } = require('./team/simulator.cjs')
+const { planFor, conversation, answer, goodText, freeRole, buildRoster, assessDraft } = require('./team/setup.cjs')
 const { createEngine } = require('./engine.cjs')
 const recovery = require('./recovery.cjs')
 function createHub({ host, instance, pages }) {
@@ -1037,10 +1037,14 @@ function createHub({ host, instance, pages }) {
       }
     }
     session.votingProtocol = require('./voting.cjs').protocol
-    session.disputePolicy = require('./disputes.cjs').policy
     session.blockerPolicy = 'owner-v1'
-    session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'full'
-    requireThat(['adaptive', 'full'].includes(session.votingPolicy), 'AGORA_VOTING_POLICY must be adaptive or full.')
+    session.orchestrated = true
+    session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'consensus'
+    session.disputePolicy = session.votingPolicy === 'consensus' ? 'consensus-v3' : require('./disputes.cjs').policy
+    requireThat(
+      ['consensus', 'adaptive', 'full'].includes(session.votingPolicy),
+      'AGORA_VOTING_POLICY must be consensus, adaptive or full.'
+    )
     session.implementationThinking = process.env.AGORA_IMPLEMENTATION_THINKING === '1'
     session.auditGrid = c.auditGrid === true
     session.resume = c.resume === true
@@ -1370,6 +1374,17 @@ function createHub({ host, instance, pages }) {
           return
         }
         if (controller.suspend) return
+        if (!controller.signal.aborted && r.recovery && (e.invalidReview || e.failedModelEffect)) {
+          // Replay the valid ballots and retry only the failed request on recovery.
+          if (e.invalidReview) (r.recovery.retryReviews ??= []).push(e.invalidReview)
+          if (e.failedModelEffect)
+            r.recovery.effects = r.recovery.effects.filter(item => item.key !== e.failedModelEffect)
+          session.usage = require('./usage.cjs').report(session.inference)
+          session.interruption = e.message.slice(0, 500)
+          controller.suspend = true
+          save()
+          return
+        }
         for (const t of r.tickets) if (t.session === session.id && !t.done) t.status = 'Blocked'
         emit(
           !controller.signal.aborted && e.code === 'REVIEW_BLOCKED' ? 'Blocked' : 'Stopped',
@@ -1395,6 +1410,7 @@ function createHub({ host, instance, pages }) {
         r.running = false
         r.paused = false
         session.utilization = meter.summary()
+        session.usage = require('./usage.cjs').report(session.inference)
         session.end = new Date().toISOString()
         try {
           save()

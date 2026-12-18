@@ -1,7 +1,7 @@
 'use strict'
 // Minimum-cost team search for the policy page.
 const { isMainThread, parentPort, workerData } = require('node:worker_threads')
-const { requireThat } = require('./web.cjs')
+const { requireThat } = require('../web.cjs')
 const { qualify, methods } = require('./simulator.cjs')
 function validatePlan(c) {
   const number = (x, l, h) => Number.isFinite(x) && x >= l && x <= h,

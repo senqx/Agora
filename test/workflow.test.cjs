@@ -157,7 +157,7 @@ test('A locked team retains live controls and a failed session cannot write late
   hub.teams.push({ id: 0, name: 'Alpha', status: 'live' })
   hub.engines.set(0, {
     people: () => people,
-    channels: () => load('simulator').newMesh(),
+    channels: () => load('team/simulator').newMesh(),
     admitted: () => admitted,
     roleNames: () => ['Engineer'],
     policyRevision: () => 1,

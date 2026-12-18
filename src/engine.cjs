@@ -28,9 +28,9 @@ const {
   path,
   fullGate,
   valid
-} = require('./simulator.cjs')
-const { validatePlan, buildTeam, workerFile } = require('./optimizer.cjs')
-const { goodText, freeRole, minSize } = require('./setup.cjs')
+} = require('./team/simulator.cjs')
+const { validatePlan, buildTeam, workerFile } = require('./team/optimizer.cjs')
+const { goodText, freeRole, minSize } = require('./team/setup.cjs')
 function createEngine(file, meta, latestRun, hub) {
   const { host, shelf, shared } = hub,
     { panel, sizing, lab, conversationPanel } = hub.pages

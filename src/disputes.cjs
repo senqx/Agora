@@ -5,12 +5,16 @@ const close = (yes, n) => n > 0 && 5 * yes >= 2 * n && 5 * yes <= 3 * n
 const agreement = (yes, n) => 5 * yes > 3 * n
 const proceed = 'Proceed with the exact submission after mandatory checks.'
 const revise = 'Return the submission to its owner for revision.'
-function argumentsFor(ballots, clean, verified = false) {
+function argumentsFor(ballots, clean, consensus = false, verified = false) {
   const side = yes =>
     [
       ...new Set(
         ballots
-          .filter(b => (!verified || !b.nonblocking) && (b.originalVote === 'YES') === yes)
+          .filter(
+            b =>
+              (!verified || !b.nonblocking) &&
+              (b.originalVote === 'YES' && !(consensus && b.kind === 'clarify')) === yes
+          )
           .map(b =>
             clean(
               verified
@@ -54,6 +58,7 @@ const schema = (name, values) => ({
 
 async function resolve({
   verified,
+  consensus,
   actors,
   maker,
   question,
@@ -69,7 +74,7 @@ async function resolve({
   askOperator,
   holdVote
 }) {
-  const sides = argumentsFor(ballots, clean, verified)
+  const sides = argumentsFor(ballots, clean, consensus, verified)
   const base = { sourceDecision: decision }
   const assignee = investigator(actors, maker, ballots)
   event('Disputed', question, { ...base, ...sides, actor: 0, to: assignee.id })
@@ -95,8 +100,7 @@ async function resolve({
     signal.throwIfAborted()
     try {
       const format = schema(name, values)
-      if (verified) {
-        if (!proofs.length) return null
+      if (verified && proofs.length) {
         const spec = format.json_schema.schema
         spec.required = ['action', 'citation']
         delete spec.properties.reason
@@ -108,7 +112,7 @@ async function resolve({
           instructions +
           ' Return JSON only with action (' +
           values.join(' or ') +
-          (verified
+          (verified && proofs.length
             ? ') and citation (copy one exact proof from Arguments against).'
             : ') and reason (one concrete explanation, 8 to 600 characters).'),
         context,
@@ -118,7 +122,7 @@ async function resolve({
       )
       if (!answer.truncated) {
         const parsed = JSON.parse(answer.raw)
-        if (verified) {
+        if (verified && proofs.length) {
           if (!values.includes(parsed?.action) || !proofs.includes(parsed.citation)) return null
           return { action: parsed.action, reason: clean(parsed.citation) }
         }
@@ -148,7 +152,7 @@ async function resolve({
     action: finding?.action || 'unresolved'
   })
   const provenConflict = ballots.some(b => !b.yes && b.proof)
-  if (check?.passed === true && !provenConflict && finding?.action === 'confirmed')
+  if (!consensus && check?.passed === true && !provenConflict && finding?.action === 'confirmed')
     return finish('evidence', 'proceed', reason)
   const message = 'We cannot resolve this decision. ' + question + '\n' + summary + '\nIndependent check\n' + reason
   event('Team blocker', message, { ...base, actor: assignee.id, to: 0 })

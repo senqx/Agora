@@ -233,7 +233,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
     const { messages, model } = JSON.parse(body)
     calls.push({ model, prompt: messages.map(m => m.content).join(' ') })
     hits.set(model, (hits.get(model) || 0) + 1)
-    const needsRevision = disputed && !messages.some(m => m.content.includes('Use the approved single panel'))
+    if (messages.some(m => m.content.includes('Use the approved single panel'))) disputed = false
+    const needsRevision = disputed
     const content =
       needsRevision && messages.at(-1).content.includes('As Planner')
         ? JSON.stringify({
@@ -297,7 +298,12 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
                                 : messages.at(-1).content.includes('Return only a complete standalone')
                                   ? '<!doctype html><html><body>Fixture</body></html>'
                                   : 'YES. Contract test only.'
-    res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }))
+    res.end(
+      JSON.stringify({
+        usage: { prompt_tokens: 10, completion_tokens: 2 },
+        choices: [{ message: { content }, finish_reason: 'stop' }]
+      })
+    )
   })
   let server
   t.after(async () => {
@@ -416,16 +422,21 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
     'Ready for inspection',
     JSON.stringify(journal.events.filter(e => ['Blocked', 'Pilot failed', 'Test results'].includes(e.type)))
   )
-  assert.equal(journal.events.filter(e => e.type === 'Ballot').length, 105)
-  assert.equal(journal.events.filter(e => e.type === 'Plan feedback').length, 42)
-  assert.equal(journal.events.filter(e => e.type === 'Consultation').length, 2)
+  assert.equal(journal.events.filter(e => e.type === 'Ballot').length, 0)
+  assert.equal(journal.events.filter(e => e.type === 'Plan feedback').length, 0)
+  assert.equal(journal.events.filter(e => e.type === 'Consultation').length, 0)
+  assert.equal(journal.events.find(e => e.type === 'Dependency graph').actor, 0)
   assert.match(await cli('check', '1'), /"passed": true/)
   assert.match(await cli('watch', '1'), /HEAD/)
-  assert(hits.get('beta') >= 25)
+  assert(hits.get('beta') >= 5)
   await node(root, 'benchmarks/estuary/benchmark.cjs', 'compare', 'trial')
   const report = JSON.parse(fs.readFileSync(path.join(dir, 'report.json')))
   assert(report.inputMatches)
   assert.equal(report.audit.completed, 5)
+  const usage = report.audit.sessions[0].usage
+  assert.equal(usage.total, usage.calls * 12)
+  assert.equal(usage.activities.Voting.calls, 105)
+  assert.equal(usage.missing, 0)
   const voter = path.join(dir, 'src', 'voting.cjs'),
     source = fs.readFileSync(voter, 'utf8')
   fs.appendFileSync(voter, '\n// Different runtime\n')
@@ -448,7 +459,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   delete broken.events[authority.id - 1].authority
   fs.writeFileSync(path.join(copy, 'journal.json'), JSON.stringify(broken))
   await assert.rejects(node(root, 'src/audit.cjs', '1'), /Missing test approval record/)
-  assert.equal(journal.events.filter(e => e.type === 'Assessment').length, 105)
+  assert.equal(journal.events.filter(e => e.type === 'Assessment').length, 0)
   assert.equal(journal.events.filter(e => e.type === 'Initial ballot').length, 105)
   for (const d of report.audit.sessions[0].decisions) {
     assert.equal(d.explicitApprovals, d.yes)
@@ -473,9 +484,10 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.equal(projects[1].team, 1)
   assert.match(projects[1].brief, /clock website/)
   journal = await waitForJournal(readProject(2))
-  assert.equal(journal.events.filter(e => e.type === 'Ballot').length, 105)
-  assert.equal(journal.events.filter(e => e.type === 'Plan feedback').length, 42)
-  assert.equal(journal.events.filter(e => e.type === 'Consultation').length, 2)
+  assert.equal(journal.events.filter(e => e.type === 'Ballot').length, 0)
+  assert.equal(journal.events.filter(e => e.type === 'Plan feedback').length, 0)
+  assert.equal(journal.events.filter(e => e.type === 'Consultation').length, 0)
+  assert.equal(journal.events.find(e => e.type === 'Dependency graph').actor, 0)
   const done = (await (await fetch(url + '/team/1/state')).json()).development
   assert.equal(done.id, 2)
   assert.equal(done.running, false)
@@ -597,7 +609,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const waiting = await waitForJournal(readLive, true)
   assert.equal(waiting.status, 'Waiting for input')
   assert.equal(waiting.states[4].status, 'Waiting for input')
-  assert.deepEqual(waiting.states[1].waitingFor, [4])
+  assert.deepEqual(waiting.states[1].waitingFor, [0])
   const busy = await (await binding(1)).json()
   assert(busy.busy)
   assert.equal((await binding(1, { ...switchRequest, model: 'alpha', stamp: busy.stamp })).status, 400)
@@ -650,7 +662,11 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.deepEqual(saved.journal.events, latest.events)
   assert.equal(saved.chain.head, JSON.parse(await cli('chain', String(project.id))).head)
   assert.equal(latest.events.filter(e => e.type === 'Voting' && e.proposal?.collective).length, 1)
-  assert.equal(latest.events.filter(e => e.type === 'Scope review').length, 1)
+  const inspections = latest.events.filter(e => e.type === 'Scope review')
+  assert.equal(inspections.length, 1)
+  assert.ok(inspections[0].reports.length > 0)
+  assert.ok(inspections[0].reports.every(r => r.reviewer !== 1 && !r.invalid && !r.hold))
+  assert.ok(!latest.events.some(e => e.type === 'Voting' && e.question.startsWith('Is the scope of')))
   assert.equal(
     saved.performance.reduce((sum, a) => sum + a.ballots, 0),
     105
@@ -676,10 +692,10 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const question = pending.questions[0]
   assert.equal(question.actor, 0)
   assert.equal(question.kind, 'direction')
-  assert.equal(question.options.length, 3)
+  assert.deepEqual(question.options, [require('../src/disputes.cjs').revise])
   assert.ok(Object.values(pending.states).every(x => x.waitingFor.includes('user')))
-  assert.equal(pending.events.filter(e => e.type === 'Decision' && !e.yes).length, 1)
-  assert.equal(pending.events.filter(e => e.type === 'Unchanged draft').length, 3)
+  assert.equal(pending.events.filter(e => e.type === 'Disputed').length, 1)
+  assert.equal(pending.events.filter(e => e.type === 'Team blocker').length, 1)
   assert.equal((await (await fetch(url + '/teams')).json()).find(t => t.id === 0).state, 'Waiting')
   const direction = 'Use the approved single panel'
   const reply = () =>
@@ -700,7 +716,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   )
   const after = completed.events.slice(completed.events.find(e => e.type === 'Direction applied').id)
   assert.ok(after.some(e => e.type === 'Delegated'))
-  assert.ok(after.some(e => e.type === 'Voting' && e.cards.E1.includes(direction)))
+  assert.ok(after.some(e => e.type === 'Dispute resolved' && e.reason === direction))
+  assert.ok(!after.some(e => e.type === 'Voting' && e.cards.E1.includes(direction)))
   assert.ok(!after.some(e => e.type === 'Voting' && e.question.includes(direction)))
   assert.ok(after.some(e => e.type === 'Test results'))
   const thread = JSON.parse(fs.readFileSync(path.join(dir, 'Agora-chat-0.json')))[projectId]

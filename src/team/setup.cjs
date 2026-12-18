@@ -1,6 +1,6 @@
 'use strict'
 // Draft teams: the setup conversation, suggested roles and the admission check before launch.
-const { requireThat } = require('./web.cjs')
+const { requireThat } = require('../web.cjs')
 const { make, methods, fullGate } = require('./simulator.cjs')
 const domains = [
   [
@@ -36,7 +36,7 @@ const domains = [
 ]
 function domain(text) {
   let scores = [
-    /\b(?:software|game|app|website|code|engine|backend|frontend|python|api|application|debug|programming)\b|c\+\+/gi,
+    /\b(?:software|game|app|html|website|code|engine|backend|frontend|python|api|application|debug|programming)\b|c\+\+/gi,
     /\b(?:research|study|data|analysis|findings|evidence|papers|dataset|experiment)\b/gi,
     /\b(?:write|writing|content|book|blog|marketing|articles?|newsletter|edit|publication)\b/gi,
     /\b(?:operations|support|requests|schedule|tickets|triage|inbox|reporting|meetings)\b/gi
@@ -51,18 +51,17 @@ function planFor(t) {
   const d = domains[i],
     proposal = suggestion(d[1])
   if (i === 3) {
-    let names = ['Coordinator', 'Operator', 'Quality reviewer', 'Analyst'],
+    const names = ['Process specialist', 'Operator', 'Quality reviewer', 'Analyst'],
       work = [
         'own the handoff and correct workflow gaps',
         'process each request against the agreed steps',
         'check exceptions and missed work',
         'track bottlenecks and trends'
       ]
-    names[0] = 'Process specialist'
     proposal.forEach((r, j) => Object.assign(r, { name: names[j], work: work[j] }))
   }
-  let risk = a.focus || '',
-    emphasis = 'balanced',
+  const risk = [a.focus, a.first, a.goal || t.purpose].filter(Boolean).join(' ')
+  let emphasis = 'balanced',
     why = 'The largest group produces the work. Separate reviewers check it independently.'
   if (/security|privacy|sensitive|confidential/i.test(risk)) {
     emphasis = 'audit'
@@ -94,6 +93,17 @@ function planFor(t) {
     r.count = j === 3 ? n - total : Math.round((n * counts[j]) / 15)
     total += r.count
   })
+  if (i === 0) {
+    if (/database|sql|storage|persistence/i.test(text))
+      proposal[0].work = 'implement the application and verify data persistence and recovery'
+    if (/keyboard|screen reader|accessib/i.test(text))
+      Object.assign(proposal[3], {
+        name: 'Accessibility designer',
+        work: 'check keyboard navigation, focus and readable labels'
+      })
+    else if (/\b(?:api|backend|server)\b/i.test(text) && !/frontend|interface|screen|design/i.test(text))
+      Object.assign(proposal[3], { name: 'API designer', work: 'define request, response and error contracts' })
+  }
   if (large) why += ' I suggest 21 voters for the broader scope.'
   else why += ' I suggest ' + n + ' voters, the smallest odd roster that passes our current simulation.'
   return { proposal, why, d }
@@ -199,8 +209,7 @@ function suggestion(goal) {
     roles = ['Writer', 'Editor', 'Fact checker', 'Reader']
     work = ['draft and revise content', 'check clarity and structure', 'verify factual claims', 'evaluate audience fit']
   }
-  let counts = /large|complex|enterprise|huge|multiple|scale/i.test(goal) ? [8, 6, 4, 3] : [6, 4, 3, 2]
-  return roles.map((name, i) => ({ name, color: palette[i], count: counts[i], work: work[i] }))
+  return roles.map((name, i) => ({ name, color: palette[i], work: work[i] }))
 }
 function buildRoster(t) {
   const n = t.members.length,

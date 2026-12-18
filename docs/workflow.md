@@ -2,7 +2,7 @@
 
 [Operator guide](operator-guide.md) · [Correction rules](corrections.md) · [Orbit benchmark](../benchmarks/orbit/README.md)
 
-Follow a project from [planning](#planning-feedback-and-skills) through [assignments](#confirming-assignments), [voting](#two-private-votes-and-one-discussion), [testing](#when-each-role-starts) and [repairs](#concurrent-repairs). Use [run controls and utilization](#run-controls-and-utilization) to interpret the time a team spends working.
+Follow a project from [planning](#planning-feedback-and-skills) through [assignments](#confirming-assignments), [voting](#private-ballots), [testing](#when-each-role-starts) and [repairs](#concurrent-repairs). Use [run controls and utilization](#run-controls-and-utilization) to interpret the time a team spends working.
 
 ## Monitoring a team
 
@@ -57,9 +57,15 @@ The assignment keeps the three-attempt budget. A matching answer ends the exchan
 
 Look for `Read-back` and `Read-back result` in the operator journal. The discussion summary in `node agora.cjs status PROJECT` and `node agora.cjs audit PROJECT` includes the number confirmed on attempts 1, 2 and 3, and assignment details for unresolved cases. A successful answer can come from guessing. Use subsequent work and tests to evaluate real understanding.
 
-## Two private votes and one discussion
+## Private ballots
 
-New projects record `deliberation-v2`. Both votes use the same question, submission and evidence. A vote to attempt repair authorizes another attempt only. The default full policy runs all four steps below. [Adaptive review](decisions-and-recovery.md#review-policy) can finish a routine approval after step 2. A clarification request triggers discussion even when the approval threshold is met.
+The default consensus ballot requires every voter to inspect the evidence independently. An approval needs just `{"vote":"YES","evidence":"E2"}`. An objection needs a verifiable failed test or directly conflicting requirement and submission clauses, plus a reason and correction, for example `{"vote":"NO","kind":"failure","required":"T2","observed":"FAIL","evidence":"E3","reason":"Reset leaves the old score visible.","correction":"Reset the score display too."}`. When the evidence is incomplete, use `{"vote":"UNCERTAIN","evidence":"E1","reason":"The initial score is unspecified."}`.
+
+Approval requires at least 80% explicit YES votes (12 of 15) and zero proven objections. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. Unsupported NO votes are advisory. They never count as consent or open a dispute. A proven objection or insufficient support opens discussion. Every voter checks an anonymous concern and votes again If only advisory objections keep support below 80%, the submission returns for revision. If disagreement persists, everyone votes on the Orchestrator’s proposed resolution. Unresolved cases go to the operator. Required executable checks apply even with unanimous support.
+
+### Legacy review policies
+
+New projects record `deliberation-v2`. Both votes use the same question, submission and evidence. A vote to attempt repair authorizes another attempt only. The legacy full policy runs all four steps below. [Adaptive review](decisions-and-recovery.md#review-policy) can finish a routine approval after step 2. A clarification request triggers discussion even when the approval threshold is met.
 
 1. E1 describes the current scope. E2 contains the submitted item. E3 summarizes available results. These cards may use excerpts. E4 lists executable actions and assertions for the selected checkpoint, component examples, QA proposal or integrated build when applicable. Each T identifier is local to that question. PLANNED cases have no observed result. PASS and FAIL describe actual executions. A reviewer also receives its own isolated observation when available.
 2. Each voter privately returns JSON. YES has kind `approve`, `clarify` or `suggest`. Questions and suggestions remain advisory. NO requires a reason, a proposed correction and supporting evidence. A failure must name an actually failed T identifier. A requirement conflict needs two complete, verbatim clauses from the current scope and proposed change. The validator recognizes opposite predicates and unequal values for the same numeric or boolean setting. It cannot resolve arbitrary natural-language contradictions.
@@ -84,8 +90,8 @@ If a required browser fixture is missing on every verification run, the build ow
 
 ## When each role starts
 
-1. Reviewers independently check assigned scopes against the objective and the dependency map. Every component has a reviewer other than its owner. A concern with a matching excerpt places that scope on hold. Matching text identifies the subject of disagreement and does not prove the concern correct.
-2. One private team vote covers the plan, including ownership, dependencies and holds. Independent owners can begin while a held owner prepares a clarification. A separate vote clears just that scope. Its original contract, required examples and dependencies stay in force. A dependent can begin only after every prerequisite has been delivered and approved. Team-wide votes still pause ordinary work at a safe boundary.
+1. The orchestrator scopes the brief and assigns owners and prerequisites. Voters review the work before execution.
+2. Design and engineering work can overlap after scope approval. A component with declared prerequisites waits for each required ticket to finish. A single agent takes only one assignment at a time.
 3. The integrator uses approved work to publish a standalone pilot. On a new project the orchestrator opens the actual HTML in an isolated browser frame. Startup errors and empty pages block QA. The team can vote to repair the pilot within the build budget.
 4. Only after startup succeeds does the tester receive an executable-test ticket. The ticket records the pilot event, version and content digest. QA receives the brief and a compact inventory of rendered elements. An initial load check cannot establish correct gameplay.
 5. The tester proposes cases with a name, ordered actions and a separate mandatory assertion. Supported actions include click, input and key. Assertions can check text, element count or an attribute. For example, a tester who found a reset button and a score element might submit this case.
@@ -101,9 +107,9 @@ If a required browser fixture is missing on every verification run, the build ow
 
 The orchestrator records the brief in `workspace/brief.md` and proposes project skills before work starts. Assignments name the agents who will use each skill. Published library skills can be referenced. New skill guides are scoped to the project and shown in the assigned agents' profiles. They do not silently change other projects or permanently install tools.
 
-A dedicated Planner owns the normal plan vote. On a fresh project without a Planner, the orchestrator instead authors the action plan and shares the full brief and plan with each agent. Members independently accept it or make a concrete suggestion. The orchestrator responds to every distinct suggestion, including a reason for each decline. The team reviews the revised proposal and explanations. Round two can end the consultation by unanimous acceptance. Otherwise a third review ends the consultation and the orchestrator records its final responses. This cap limits review loops. The final plan can still contain disagreements. Consultations never affect ballot scores.
+New sessions record a Dependency graph event with one-based task IDs, owners and prerequisite IDs. Only earlier tasks can be prerequisites. A fresh team without a Planner proceeds directly from the orchestrator’s plan to component votes. Teams with a Planner review the orchestrator’s ordinary proposal once, including its assignments. Staged builds and fixed interfaces retain their component checks. Older saved sessions retain their original review sequence.
 
-The team votes on the release of work in the plan, then reviews each delivery against its component contract. Integration and final review use the project requirements. Editing a Markdown note does not authorize a task change. The project records the action plan, feedback, decisions and final roadmap as Markdown. A member can publish shared knowledge with `WRITE_NOTE topic.md` followed by Markdown. Changes to another member's note go to its owner. Private ballots stay outside this channel.
+Individual work authorizations, revisions and handoffs remain subject to votes. Editing a Markdown note does not authorize a task change. The project records the action plan, feedback, decisions and final roadmap as Markdown. A member can publish shared knowledge with `WRITE_NOTE topic.md` followed by Markdown. Changes to another member's note go to its owner. Private ballots stay outside this channel.
 
 Project files use stable names. The explorer shows one entry per path. Open the file to see the original creator, latest editor and older revisions. Project output is isolated from other teams. Earlier agent-prefixed workspace files remain readable under descriptive names without rewriting existing archives.
 

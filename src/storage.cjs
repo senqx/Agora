@@ -372,7 +372,8 @@ function interrupt(p, r, time = new Date().toISOString()) {
     time,
     type: 'Interrupted',
     text: r.recovery
-      ? 'Session saved. Resume activity to continue from this checkpoint.'
+      ? (session?.interruption ? session.interruption + ' ' : '') +
+        'Session saved. Resume activity to continue from this checkpoint.'
       : 'The service restarted. No vote was inferred.'
   }
   require('./activity.cjs').transition(r, event)

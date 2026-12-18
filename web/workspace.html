@@ -7302,6 +7302,7 @@
         if (!journalData?.running && !projectTimer) return 'Idle'
         if (liveRequests()) return liveRequest(a.id)?.state || (f.votes.has(a.id) ? 'Voted' : 'Waiting')
         if (f.e.actor === a.id) return f.e.type === 'Considering' ? 'Voting' : esc(f.e.type)
+        if (f.votes.get(a.id) === null) return 'Abstained'
         if (f.votes.has(a.id)) return f.votes.get(a.id) ? 'Voted yes' : 'Voted no'
         return 'Waiting'
       }
@@ -8061,13 +8062,17 @@
       const es = projectEvents()
       return es.slice(0, projectCursor < 0 ? es.length : projectCursor + 1)
     }
+    function ballotValue(b) {
+      if (b.originalVote === 'UNCERTAIN' || b.kind === 'clarify') return null
+      return b.originalVote ? b.originalVote === 'YES' : b.yes
+    }
     function projectData() {
       const events = projectSlice(),
         e = events.at(-1) || { type: 'Project', text: '' },
         votes = new Map()
       if (e.decision)
-        for (const a of events) if (a.decision === e.decision && a.type === 'Ballot') votes.set(a.actor, a.yes)
-      for (const a of e.ballots || []) votes.set(a.actor, a.yes)
+        for (const a of events) if (a.decision === e.decision && a.type === 'Ballot') votes.set(a.actor, ballotValue(a))
+      for (const a of e.ballots || []) votes.set(a.actor, ballotValue(a))
       const via =
         (journalData?.running || projectTimer) && e.via
           ? e.via
@@ -8129,8 +8134,13 @@
         members
           .map(a => {
             const score = voteScore(events, a.id),
-              ballots = events.filter(e => e.type === 'Ballot' && e.actor === a.id),
-              yes = ballots.filter(e => e.yes).length
+              ballots = events
+                .filter(e => e.type === 'Decision')
+                .flatMap(e => e.ballots || [])
+                .filter(b => b.actor === a.id)
+                .map(ballotValue),
+              yes = ballots.filter(v => v === true).length,
+              no = ballots.filter(v => v === false).length
             return (
               '<p>' +
               agent(a.id) +
@@ -8142,8 +8152,10 @@
               ' votes · ' +
               yes +
               ' yes · ' +
-              (ballots.length - yes) +
+              no +
               ' no · ' +
+              (ballots.length - yes - no) +
+              ' abstained · ' +
               events.filter(e => e.type === 'Submitted' && e.actor === a.id).length +
               ' builds · ' +
               events.filter(e => e.type === 'Review' && e.actor === a.id).length +
@@ -8568,6 +8580,47 @@
     function latestProjectDock() {
       checkpointChain(journalData.events, '')
     }
+    function tokenReport(session) {
+      const u = session?.usage
+      if (!u?.calls) return ''
+      const rows = group =>
+        Object.entries(group)
+          .map(
+            ([name, r]) =>
+              '<tr><td>' +
+              esc(name) +
+              '</td><td>' +
+              r.calls +
+              '</td><td>' +
+              r.input +
+              '</td><td>' +
+              r.output +
+              '</td><td>' +
+              r.total +
+              '</td><td>' +
+              r.missing +
+              '</td></tr>'
+          )
+          .join('')
+      const table = (name, group) =>
+        '<table><thead><tr><th>' +
+        name +
+        '</th><th>Calls</th><th>Input</th><th>Output</th><th>Total</th><th>Unavailable</th></tr></thead><tbody>' +
+        rows(group) +
+        '</tbody></table>'
+      return (
+        '<details><summary>' +
+        u.total.toLocaleString() +
+        ' reported tokens · ' +
+        u.calls +
+        ' calls' +
+        (u.missing ? ' · usage unavailable for ' + u.missing : '') +
+        '</summary>' +
+        table('Model', u.models) +
+        table('Activity', u.activities) +
+        '</details>'
+      )
+    }
     function utilizationLabel(session) {
       const u = session?.utilization
       if (!u) return ''
@@ -8735,6 +8788,7 @@
         (!historical() && journalData.workflow ? ' · ' + esc(journalData.workflow.state) : '') +
         '</b>' +
         modelCounts() +
+        tokenReport(journalData.sessions?.find(s => s.id === events.at(-1)?.session)) +
         utilizationLabel(journalData.sessions?.find(s => s.id === events.at(-1)?.session)) +
         '</div><div class="chainTrack checkpoints" tabindex="0" aria-label="Project checkpoints">' +
         html +
@@ -8769,6 +8823,7 @@
             }[cmp.verdict]
           : 'Majority unchanged'
         const raw = cmp?.raw
+        const abstained = detail.filter(b => ballotValue(b) === null).length
         const tally = raw
           ? raw.initialYes +
             ' → ' +
@@ -8778,8 +8833,10 @@
             ' changed vote<br>' +
             raw.finalUnsupported +
             ' unverified objections · ' +
-            (detail.length - cmp.finalYes) +
-            ' supported objections'
+            detail.filter(b => !b.yes && !b.nonblocking && ballotValue(b) === false).length +
+            ' supported objections · ' +
+            abstained +
+            ' abstained'
           : cmp
             ? cmp.initialYes +
               ' → ' +
@@ -8792,9 +8849,13 @@
             : ''
         const comparison = result?.singleRound
           ? '<p>Single round · ' +
-            result.comparison.raw.initialYes +
+            detail.filter(b => ballotValue(b) === true).length +
             ' explicit approvals out of ' +
             detail.length +
+            ' · ' +
+            abstained +
+            ' abstained' +
+            (raw?.finalUnsupported ? ' · ' + raw.finalUnsupported + ' advisory' : '') +
             '</p>'
           : cmp
             ? '<p>' +
@@ -8811,7 +8872,7 @@
             : b.kind === 'suggest'
               ? 'Suggestion'
               : b.kind === 'clarify'
-                ? 'Question'
+                ? 'Abstained'
                 : b.yes
                   ? 'Yes'
                   : 'No'

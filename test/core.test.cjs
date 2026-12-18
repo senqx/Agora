@@ -624,12 +624,14 @@ async function contract(mode, project, operator) {
   }
   if (staged) session.staged = true
   if (['stageRouting', 'stageReport', 'stageUnknown'].includes(mode)) session.blockerPolicy = 'owner-v1'
-  if (mode === 'stageInterfaces') {
+  if (mode === 'stageInterfaces' || mode === 'stageConsensus') {
     session.planPolicy = 'collective-v1'
     session.votingProtocol = deliberation.protocol
-    session.votingPolicy = 'adaptive'
+    session.votingPolicy = mode === 'stageConsensus' ? 'consensus' : 'adaptive'
+    if (mode === 'stageConsensus')
+      Object.assign(session, { orchestrated: true, disputePolicy: 'consensus-v3', blockerPolicy: 'owner-v1' })
   }
-  if (mode === 'stageInterfaces' || mode === 'stageRouting')
+  if (mode === 'stageInterfaces' || mode === 'stageRouting' || mode === 'stageConsensus')
     session.interfaces = require('../src/plan.cjs').interfaces(
       {
         ...(mode === 'stageRouting' ? { fixture: { value: 'number' }, fixtureBefore: ['click'] } : {}),
@@ -968,6 +970,7 @@ test('Versioned workflow promotes only accepted source, keeps candidate diffs an
   const { root, load } = installation(t, [
     'changes',
     'develop',
+    'usage',
     'checks',
     'plan',
     'workspace',
@@ -1120,6 +1123,15 @@ test('A tester can request the submitted build owner without transferring the te
   assert.equal(route.blocker.suggested, 1)
   assert.ok(events.some(e => e.type === 'Feedback received' && e.actor === 1 && e.to === 2))
   assert.ok(events.some(e => e.type === 'Task completed' && e.ticket === route.ticket && e.actor === 2))
+})
+test('Verified consensus distributes scope inspection but votes on the development plan once', async () => {
+  const { events, error } = await contract('stageConsensus')
+  assert.ifError(error)
+  const polls = events.filter(e => e.type === 'Voting')
+  assert.equal(polls.filter(e => e.proposal?.collective).length, 1)
+  assert.ok(!polls.some(e => e.question.startsWith('Is the scope of')))
+  assert.ok(events.some(e => e.type === 'Scope cleared'))
+  assert.ok(events.some(e => e.type === 'Test results'))
 })
 test('Data-only interface contracts separate layout, behavior and integration without full document generation', async () => {
   const c = await contract('stageInterfaces')

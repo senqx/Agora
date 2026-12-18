@@ -24,7 +24,7 @@ module.exports = async function bridge(file, portText = '11888') {
           const ids = await plugin.models()
           if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id.trim()))
             throw Error('Invalid model list')
-          return send(200, { data: ids.map(id => ({ id })) })
+          return send(200, { data: ids.map(id => ({ id })), acceptsSchema: plugin.acceptsSchema === true })
         }
         if (req.url !== '/v1/chat/completions' || req.method !== 'POST') return send(404, { error: 'Unknown route' })
         if (!req.headers['content-type']?.startsWith('application/json')) return send(415, { error: 'Expected JSON' })
@@ -47,6 +47,7 @@ module.exports = async function bridge(file, portText = '11888') {
         if (typeof content !== 'string' || !content.trim()) throw Error('Invalid content')
         send(200, {
           model: x.model,
+          usage: reply?.usage,
           choices: [
             { index: 0, finish_reason: reply?.finish_reason || 'stop', message: { role: 'assistant', content } }
           ]

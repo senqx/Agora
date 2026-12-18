@@ -42,6 +42,8 @@ node agora.cjs serve
 
 Open [Team Hub](http://127.0.0.1:4317/) and leave the terminal running. On Windows, `Start-Agora.cmd` also starts the service. If you use a different `AGORA_PORT`, set it in both terminals and open the printed URL.
 
+For an installed Codex or Claude CLI, see the [low-effort bridge setup](docs/operator-guide.md#low-effort-codex-and-claude-bridge).
+
 ### Explore without a model
 
 In a second terminal in the same directory, run this once to create the [sample team](examples/team.example.json).
@@ -84,8 +86,8 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 
 | Stage | What the team does |
 | --- | --- |
-| Plan | Agents review individual components, then vote on the plan together. Independent work can start while the team resolves concerns about other components. Each implementation still needs its own review. |
-| Review | Every voter submits a private ballot. Full review adds an anonymous exchange and a private revote. A blocking objection needs a verifiable conflict or a recorded failure. |
+| Plan | The orchestrator builds the dependency graph. Independent tasks can run in parallel. Each dependent task receives the approved outputs it needs. |
+| Review | Every voter submits a private ballot. Full review adds an anonymous exchange and a private revote. Any NO triggers discussion under the default policy. |
 | Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. If a tester maintains a test that fails on the build, you decide whether the test stands. |
 | Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |
 | Escalate | After bounded retries, the orchestrator asks for your direction. Your answer is binding. The resulting work still goes through review and testing. |
@@ -112,7 +114,9 @@ Closing the browser leaves the team running. Use `pause` and `resume` for a shor
 
 ## Benchmarks
 
-The default **full** policy uses three calls per voter before retries, or 63 calls for 21 voters. To try [adaptive review](docs/decisions-and-recovery.md#review-policy), set `AGORA_VOTING_POLICY=adaptive` in the environment that starts the server. Routine approvals can finish after one ballot per voter with at least 80% explicit support. A single verified objection forces full review. Test approval, release checks and dispute resolution always retain full review.
+The default **consensus** policy asks every voter for an independent private ballot. Approval requires at least 80% explicit YES votes (12 of 15) and zero proven objections. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. Unsupported NO votes are advisory. They never count as consent or open a dispute. A proven objection or insufficient support triggers an anonymous exchange and a second ballot If only advisory objections keep support below 80%, the submission returns for revision. If disagreement persists, the Orchestrator proposes a resolution for a third vote by everyone. If that fails, the Orchestrator asks the user. Required checks still apply. The older `full` and `adaptive` policies remain available for comparisons through `AGORA_VOTING_POLICY`.
+
+Open **Team activity** after a run or use `node agora.cjs audit PROJECT_ID` to see reported tokens by model and activity. Each development session counts dispatched requests including retries. Missing provider usage is shown separately. Totals exclude setup and chat outside the development session.
 
 For comparisons, record the commit, policy, model assignments, concurrency limits and any user intervention. Keep the activity export private. Share a redacted `node agora.cjs audit PROJECT_ID` report and independent check results alongside timing measurements.
 

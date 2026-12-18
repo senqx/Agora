@@ -120,6 +120,7 @@ test('Close votes use inclusive integer bounds on raw support', () => {
 })
 async function split({
   verified = false,
+  disputePolicy,
   check,
   policy,
   action = 'proceed',
@@ -127,12 +128,13 @@ async function split({
   operator,
   invalid = false,
   confirmed = false,
+  dissent = no,
   first = 3
 } = {}) {
   const log = []
   const actors = [1, 2, 3, 4, 5].map(id => ({ id, role: id === 5 ? 'Tester' : 'Engineer' }))
   const result = await voting.deliberate({
-    verified,
+    disputePolicy: disputePolicy ?? (verified ? 'verified-v2' : policy === 'consensus' ? 'consensus-v2' : 'margin-v1'),
     actors,
     question: 'Does the widget meet the specification?',
     maker: actors[0],
@@ -157,7 +159,7 @@ async function split({
                 : { ...proposal, action }
               : a.id <= (isSecond ? second : first)
                 ? yes
-                : no
+                : dissent
       return { raw: JSON.stringify(value), model: a.id === 5 ? 'different' : 'base' }
     },
     event: (type, text, data) => {
@@ -513,6 +515,12 @@ test(
   'A restarted team continues a partial vote and restores the exact pending user question',
   { timeout: 140000 },
   async t => {
+    const previousPolicy = process.env.AGORA_VOTING_POLICY
+    process.env.AGORA_VOTING_POLICY = 'full'
+    t.after(() => {
+      if (previousPolicy === undefined) delete process.env.AGORA_VOTING_POLICY
+      else process.env.AGORA_VOTING_POLICY = previousPolicy
+    })
     const { hub, load } = install(t)
     setup(hub)
     // Reproduce an interrupted margin-v1 session, including its raw split.
@@ -771,3 +779,200 @@ test(
     assert.equal(hub.journal(1).status, 'Ready for inspection')
   }
 )
+
+test('Verified consensus separates unsupported NO, abstention and proven objections', async t => {
+  const policy = 'consensus',
+    disputePolicy = 'consensus-v3'
+  const { load } = install(t)
+  const file = load('storage').journal(1)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  for (const dissent of [
+    no,
+    { vote: 'NO', evidence: 'E2', reason: 'The widget is invisible.', correction: 'Make it visible.' }
+  ]) {
+    for (const first of [5, 4, 3, 0]) {
+      const { result, log } = await split({ policy, disputePolicy, first, dissent })
+      assert.equal(result.accepted, first >= 4)
+      assert.equal(result.comments.length, 0)
+      assert.equal(result.comparison.accepted, result.accepted)
+      assert.equal(result.comparison.raw.finalUnsupported, 5 - first)
+      assert.equal(
+        log.some(e => e.type === 'Disputed'),
+        false
+      )
+      assert.equal(
+        log.some(e => e.type === 'Discussion'),
+        first < 4
+      )
+      const time = new Date().toISOString()
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          project: 1,
+          actors: [1, 2, 3, 4, 5].map(id => ({ id })),
+          sessions: [{ id: 1, start: time, votingProtocol: voting.protocol, votingPolicy: policy, disputePolicy }],
+          events: log.map(e => ({ ...e, time, session: 1 }))
+        })
+      )
+      const [decision] = load('audit').audit(1).sessions[0].decisions
+      assert.equal(decision.no, 0)
+      assert.equal(decision.explicitApprovals, first)
+    }
+  }
+  const proven = voting.classify(
+    JSON.stringify({ ...no, required: 'Port is 80', observed: 'Port is 81' }),
+    { E1: 'Port is 80', E2: 'Port is 81' },
+    [],
+    false,
+    'Port is 81',
+    true,
+    disputePolicy
+  )
+  assert.ok(proven.proof)
+  const approvals = Array(4).fill({ originalVote: 'YES' })
+  assert.ok(voting.ballotRule(policy, [...approvals, proven], disputePolicy).disputed)
+  assert.ok(
+    voting.ballotRule(
+      policy,
+      [...approvals.slice(1), { originalVote: 'UNCERTAIN' }, { originalVote: 'UNCERTAIN' }],
+      disputePolicy
+    ).disputed
+  )
+  assert.equal(
+    (await split({ policy, disputePolicy, first: 5, check: { passed: false, text: 'Failed gate' } })).result.accepted,
+    false
+  )
+})
+test('Consensus polls everyone once and escalates a persistent lone objection after mediation', async () => {
+  const policy = 'consensus'
+  const clean = await split({ policy, first: 5 })
+  assert.equal(clean.log.filter(e => e.type === 'Initial ballot').length, 5)
+  assert.equal(clean.log.filter(e => e.type === 'Assessment').length, 0)
+  let requests = 0
+  const disputed = await split({
+    policy,
+    first: 4,
+    second: 4,
+    confirmed: true,
+    check: { passed: true, text: 'Visible' },
+    operator: async detail => {
+      requests++
+      assert.match(detail, /proposal/)
+      return disputes.revise
+    }
+  })
+  assert.equal(requests, 1)
+  assert.equal(disputed.result.accepted, false)
+  assert.equal(disputed.log.filter(e => e.type === 'Initial ballot').length, 10)
+  assert.equal(disputed.log.filter(e => e.type === 'Ballot').length, 5)
+  assert.equal(disputed.log.filter(e => e.type === 'Resolution proposed').length, 1)
+})
+
+test('Token report counts retries and distinguishes unavailable usage from zero', () => {
+  const { tokens, report } = require('../src/usage.cjs')
+  const request = { model: 'local', activity: 'Voting' }
+  const summary = report([
+    { ...request, ...tokens({ prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 }) },
+    { ...request, ...tokens({ input_tokens: 8, output_tokens: 2, cached_input_tokens: 5 }) },
+    { ...request, failed: true }
+  ])
+  assert.equal(summary.calls, 3)
+  assert.equal(summary.missing, 1)
+  assert.equal(summary.total, 24)
+  assert.equal(summary.models.local.input, 18)
+  assert.equal(summary.activities.Voting.output, 6)
+})
+
+test('Compact ballots require a real citation and preserve objections, uncertainty and longer quotes', () => {
+  const cards = { E1: 'Goal', E2: 'Proposal' }
+  const read = value => voting.classify(JSON.stringify(value), cards, [], false, cards.E2, true)
+  const approval = { vote: 'YES', evidence: 'E2' }
+  const approved = ballots => voting.ballotRule('consensus', ballots, 'consensus-v2').ratified
+  assert(approved([read(approval)]))
+  assert.throws(() => read({ ...approval, evidence: 'E9' }))
+  assert.throws(() => read({ ...approval, reason: 'Missing board.' }))
+  assert.throws(() => read({ vote: 'NO', evidence: 'E2' }))
+  assert(!approved([read({ vote: 'UNCERTAIN', evidence: 'E1', reason: 'Which board size?' })]))
+  assert(!read({ vote: 'NO', evidence: 'E2', reason: 'Missing board.', correction: 'Add the board.' }).yes)
+  const objection = read({ ...no, required: 'x'.repeat(139) })
+  assert.equal(objection.required.length, 139)
+  assert(!approved([objection]))
+})
+
+test('A failed ballot can resume in the same session without repeating completed votes', async t => {
+  const { hub, load } = install(t)
+  setup(hub)
+  let votes = 0
+  const fixture = http.createServer(async (req, res) => {
+    if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'fixture' }] }))
+    let body = ''
+    for await (const part of req) body += part
+    const [system, user] = JSON.parse(body).messages.map(m => m.content)
+    let content
+    if (system.includes('All supplied documents')) {
+      votes++
+      if (votes === 15) {
+        await wait(hub, r => r.events.filter(e => e.type === 'Initial ballot').length === 14)
+        res.writeHead(503)
+        return res.end('{}')
+      }
+      content = votes === 16 || votes === 17 ? {} : { vote: 'YES', evidence: 'E2' }
+    } else if (system.includes('Confirm the assignment'))
+      content = { plan: 'Complete the assigned task.', answer: 'task plan' }
+    else if (user.startsWith('Suggest project skills'))
+      content = { skills: [{ name: 'Validation', guide: 'Inspect results', agents: [1] }] }
+    else if (user.startsWith('Review one proposed scope'))
+      content = { concern: false, quote: '', reason: 'The widget has an assigned owner.' }
+    else if (user.includes('As Planner'))
+      content = { plan: 'Deliver widget', tasks: [{ title: 'Widget', owner: 1, work: 'Make a widget', after: [] }] }
+    else return
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) }, finish_reason: 'stop' }] }))
+  })
+  await new Promise(done => fixture.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    fixture.closeAllConnections()
+    fixture.close()
+  })
+  load('registry').save({
+    providers: [{ name: 'local', url: 'http://127.0.0.1:' + fixture.address().port + '/v1' }],
+    bindings: [{ team: '*', target: '*', provider: 'local', model: 'fixture' }]
+  })
+  const command = op => hub.projectRuntime({ op, project: 1, registry: true, session: 1 })
+  command('start')
+  const interrupted = await wait(hub, r => r.status === 'Interrupted')
+  assert.equal(interrupted.events.filter(e => e.type === 'Initial ballot').length, 14)
+  await command('recover')
+  const malformed = await wait(hub, r => r.status === 'Interrupted' && r.events.length > interrupted.events.length)
+  assert.equal(malformed.events.filter(e => e.type === 'Invalid review').length, 2)
+  await command('recover')
+  const resumed = await wait(hub, r => r.events.some(e => e.type === 'Decision'))
+  assert.equal(resumed.sessions.length, 1)
+  assert.equal(votes, 18)
+  assert.equal(resumed.events.filter(e => e.type === 'Initial ballot').length, 15)
+  await command('suspend')
+})
+
+test('Consensus counts abstentions against the full roster and preserves prior rules', () => {
+  function accepts(size, yes, last = 'UNCERTAIN', version = 'consensus-v2') {
+    const ballots = Array.from({ length: size }, (_, index) => ({
+      originalVote: index < yes ? 'YES' : last
+    }))
+    return voting.ballotRule('consensus', ballots, version).ratified
+  }
+  assert(accepts(15, 12))
+  assert(!accepts(15, 11))
+  assert(!accepts(15, 14, 'NO'))
+  assert(!accepts(15, 14, 'UNCERTAIN', 'consensus-v1'))
+  assert(!accepts(15, 0))
+  assert(accepts(21, 17))
+  assert(!accepts(21, 16))
+})
+
+test('One abstention in five allows consensus without discussion', async () => {
+  const dissent = { vote: 'UNCERTAIN', evidence: 'E1', reason: 'Cannot assess the layout.' }
+  const { result, log } = await split({ policy: 'consensus', first: 4, dissent })
+  assert.equal(result.accepted, true)
+  assert.equal(result.comments.length, 0)
+  assert.equal(log.filter(e => e.type === 'Decision').length, 1)
+  assert(!log.some(e => e.type === 'Discussion'))
+})
