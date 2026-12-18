@@ -259,6 +259,7 @@ test('Model selection uses exact agent, role, team and global precedence', () =>
   assert.throws(() => resolve(1, null, { providers: [], bindings: [] }))
 })
 async function contract(mode, project, operator) {
+  let layoutAttempts = 0
   let overflow = 0
   let patchPeak = 0,
     patching = 0
@@ -431,7 +432,10 @@ async function contract(mode, project, operator) {
         if (cmd.startsWith('Implement exactly one pure function increment'))
           content = 'function increment(n) {return n+1}'
         if (input[0].content.includes('Create ONLY the static HTML'))
-          content = '<html><body><button>Go</button><output>Widget 1</output></body></html>'
+          content =
+            mode === 'stageInterfaces' && !layoutAttempts++
+              ? '<html><body><button>Go</button></body></html>'
+              : '<html><body><button>Go</button><output>Widget 1</output></body></html>'
         if (input[0].content.includes('Write ONLY classic JavaScript')) content = 'const answer=increment(1)'
         if (input[0].content.includes('Add a single new behavior'))
           content = 'document.querySelector("button").onclick=()=>{}'
@@ -541,6 +545,7 @@ async function contract(mode, project, operator) {
         qa: 'Verify increment',
         appendScript: true,
         gates: {
+          layout: [{ name: 'Output present', steps: [['count', 'output', 1]] }],
           pilot: [{ name: 'Load', steps: [['text', 'output', '0']] }],
           update: [
             {
@@ -590,6 +595,8 @@ async function contract(mode, project, operator) {
   }
   let error
   const runChecks = async (s, h, signal, inspect, options) => {
+    if (mode === 'stageInterfaces' && JSON.parse(s)[0]?.name === 'Output present')
+      return [{ name: 'Output present', passed: h.includes('<output>') }]
     if (mode === 'disputedTest') {
       const broken = h.includes('Protocol 1')
       return JSON.parse(s).map(t =>
@@ -914,6 +921,13 @@ test('Stage plans need concrete scopes and a complete example before voting', ()
 test('Data-only interface contracts separate layout, behavior and integration without full document generation', async () => {
   const c = await contract('stageInterfaces')
   assert.ifError(c.error)
+  const missing = c.events.find(e => e.type === 'Invalid contribution' && e.text.includes('Output present'))
+  const layoutVotes = c.events.filter(e => e.type === 'Voting' && e.question.includes('offline layout'))
+  assert.ok(missing)
+  assert.equal(layoutVotes.length, 1)
+  const layout = c.events.find(e => e.type === 'Layout')
+  assert.ok(missing.id < layout.id && layout.id < layoutVotes[0].id)
+  assert.match(layout.text, /<output>/)
   assert(c.events.some(e => e.type === 'File accepted' && e.filename === 'increment.js'))
   assert(c.events.some(e => e.type === 'Layout' && e.actor !== 1))
   assert.deepEqual(
@@ -930,6 +944,27 @@ test('Data-only interface contracts separate layout, behavior and integration wi
   const spec = require('../benchmarks/orbit/interfaces.json')
   const actors = Array.from({ length: 5 }, (_, i) => ({ id: i + 2 }))
   const contractData = plan.interfaces(spec, actors)
+  assert.throws(
+    () =>
+      plan.interfaces(
+        {
+          ...spec,
+          gates: {
+            layout: [
+              {
+                name: 'Click',
+                steps: [
+                  ['click', 'button'],
+                  ['text', 'p', 'done']
+                ]
+              }
+            ]
+          }
+        },
+        actors
+      ),
+    /static elements/
+  )
   const { validateFixtures } = require('../src/checks.cjs')
   const random = [
     {

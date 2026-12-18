@@ -296,6 +296,13 @@
     }
   ],
   "gates": {
+    "layout": [
+      { "name": "Board container", "steps": [["count", "#sky", 1]] },
+      { "name": "Score display", "steps": [["count", "#points", 1]] },
+      { "name": "Status display", "steps": [["count", "#notice", 1]] },
+      { "name": "Restart button", "steps": [["count", "button#again", 1]] },
+      { "name": "Theme button", "steps": [["count", "button#theme", 1]] }
+    ],
     "pilot": [
       {
         "name": "Two numbered moons on launch",

@@ -15,6 +15,8 @@ Use a dedicated local Agora instance on port 4317. The setup command deletes the
 
 ## Repeating the staged interface benchmark
 
+Record the revision of [interfaces.json](interfaces.json) with every run. Its optional `gates.layout` checks require the board, score, status display and two buttons to exist exactly once before the layout vote. These five static checks run separately from the integrated pilot, update and independent browser suites. In earlier runs the first evidence of a missing control could arrive during integration.
+
 Use the setup above. Replace step 4 with `node agora.cjs run PROJECT --distributed --interfaces benchmarks/orbit/interfaces.json`. Replace PROJECT with the printed numeric ID. The interface file assigns separate owners and provides public examples for this benchmark. This evaluates an operator-specified decomposition. It does not measure how well an unassisted planner would design the team. The implementation model writes the helpers, static layout, integration, tests and additive feature on behalf of assigned agents. The smaller assigned models handle the planner, individual reviews and private votes.
 
 For the bounded reasoning configuration, start the implementation server with `--reasoning auto --reasoning-budget 768` and two slots. Set `AGORA_IMPLEMENTATION_THINKING=1` in the environment of the Agora server before launching it. A different provider may lack these options. Keep public model identities, server settings and the interface revision in your experiment notes. See [correction rules](../../docs/corrections.md).

@@ -26,6 +26,8 @@ Use `node agora.cjs history PROJECT` to list checkpoints and `node agora.cjs his
 
 ## Reproducible input checks
 
+An interface can declare `gates.layout` for elements that the integrator needs before adding behavior. Each case may inspect count, text, attributes or visibility. Agora loads the proposed static page in the browser sandbox. A failed check returns it to the layout owner before voting. Reviewers see the passing cases for the revised page. The separate pilot and update suites still run after integration. Leave dynamically created elements out of the static checks.
+
 The optional `fixtureBefore` list in an interface contract specifies which browser actions require a fixed initial state. The Orbit fixture lists `key` and `swipe` because a fresh board has random positions. If a submitted test omits setup, Agora returns it to QA before voting. The same check applies to public cases. Fresh-load, theme and restart checks can still run without a fixture. This precondition does not guarantee deterministic outcomes if a later action also introduces randomness.
 
 For these contracts the test author chooses a starting state before writing actions. The structured response schema permits `fixture: null` for a fresh page and restricts that branch to actions that need no setup. A fixture object must match the contract's numeric fields and fixed array lengths. Agora converts it into a single setup step and rechecks the result even when a provider ignores the schema. Existing action-based fixtures and saved suites remain readable.

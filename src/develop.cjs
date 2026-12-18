@@ -1524,6 +1524,8 @@ async function develop({
         if (type === 'Layout') {
           job.layout = true
           job.independentTest = true
+          if (interfaces.gates?.layout)
+            instruction += '\nRequired static checks, before scripting: ' + JSON.stringify(interfaces.gates.layout)
         }
         if (type === 'Stage plan') {
           job.format = pilotReview?.format || planning.stageFormat
@@ -1669,8 +1671,28 @@ async function develop({
             job.duplicate = true
             job.notes =
               'Return just a complete static HTML page with inline CSS. No scripts, external links, libraries or inline events.'
+            item.status = 'Repair'
             event('Invalid contribution', job.notes, { actor: agent.id, attempt })
             return
+          }
+          const required = interfaces.gates?.layout
+          if (required?.length) {
+            const results = await verifyBuild(JSON.stringify(required), draft, signal)
+            job.layoutChecks = voting.testCards(required, results)
+            const failed = job.layoutChecks.filter(c => c.passed !== true)
+            if (failed.length) {
+              job.notes =
+                'Correct the static layout. ' +
+                failed
+                  .map(c => c.name + ' · ' + (c.error || 'No browser result'))
+                  .join(' · ')
+                  .slice(0, 600)
+              job.draft = draft
+              job.duplicate = true
+              item.status = 'Repair'
+              event('Invalid contribution', job.notes, { actor: agent.id, attempt, ticket: item.id })
+              return
+            }
           }
         }
         if (type === 'Stage plan') {
@@ -1941,6 +1963,14 @@ async function develop({
               '. A reference-backed failure is evidence about the product.'
           }
           tests = voting.testCards(checks.parse(job.draft)).map((t, i) => ({ ...t, verification: proof.cases[i] }))
+        } else if (job.layoutChecks) {
+          tests = job.layoutChecks
+          check = {
+            kind: 'layout',
+            passed: true,
+            text: tests.length + ' static layout checks passed in the browser. Behavior remains untested.'
+          }
+          scope = interfaces.layout
         } else if (job.unit) {
           tests = voting.examples(job.unit, true)
           scope = 'Component contract: ' + job.unit.signature + '\n' + job.unit.work

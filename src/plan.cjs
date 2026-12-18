@@ -331,13 +331,15 @@ function interfaces(raw, actors) {
     t.imports = t.after.map(n => tasks[n - 1].fn)
   }
   const gates = {}
-  for (const phase of ['pilot', 'update']) {
+  for (const phase of ['layout', 'pilot', 'update']) {
     const tests = raw.gates?.[phase]
     if (tests !== undefined) {
       if (JSON.stringify(tests).length > 6000) throw Error('Shorten the browser contract.')
       gates[phase] = require('./checks.cjs').parse(JSON.stringify(tests))
     }
   }
+  if (gates.layout?.some(test => test.steps.some(([op]) => !['text', 'count', 'visible', 'attr'].includes(op))))
+    throw Error('Layout checks can only inspect static elements before integration.')
   if ((gates.pilot?.length || 0) + (gates.update?.length || 0) > 8)
     throw Error('Use at most eight public browser checks across both stages.')
   const fixture = raw.fixture
