@@ -439,7 +439,9 @@ async function develop({
   let ticket = null,
     votingTicket
   if (workspace) for (const e of r.events) workspace.publish(e)
+  const routing = session.blockerPolicy === 'owner-v1'
   function event(type, text, data = {}) {
+    if (routing && type === 'Team blocker') data.blocker = { reporter: data.actor, responsible: 0, reason: text }
     const entry = emit(type, text, { ticket: votingTicket?.id ?? ticket?.id, ...data })
     if (workspace)
       workspace.publish({ ...entry, fileTitle: entry.fileTitle || r.tickets.find(t => t.id === entry.ticket)?.title })
@@ -571,25 +573,7 @@ async function develop({
       (!job?.format || (!reads && workspace.list().some(f => !['objective', 'skill'].includes(f.kind))))
     ) {
       if (job?.format && structured) {
-        const original = body.response_format.json_schema.schema
-        body.response_format = {
-          type: 'json_schema',
-          json_schema: {
-            name: 'work',
-            strict: true,
-            schema: {
-              anyOf: [
-                original,
-                {
-                  type: 'object',
-                  properties: { workspaceAction: { type: 'string' } },
-                  required: ['workspaceAction'],
-                  additionalProperties: false
-                }
-              ]
-            }
-          }
-        }
+        allowWorkspaceAction(body)
         body.messages[0].content += ' For a file request only, return JSON with workspaceAction set to the request.'
       }
       body.messages[0].content +=
@@ -889,6 +873,16 @@ async function develop({
       body.top_p = 0.95
       if (!job?.unit?.examples) body.max_tokens += 800
     }
+    const mayReport = routing && !ballot && job?.item && !job.item.blocker
+    if (mayReport) {
+      const targets = relatedTasks(job.item).map(t => 'A' + t.owner + ' (' + (t.grant?.file || t.title) + ')')
+      if (structured && !body.response_format?.json_schema?.schema?.anyOf?.some(x => x.properties?.workspaceAction))
+        allowWorkspaceAction(body, '^BLOCKED A[0-9]+ [|] .+')
+      body.messages[0].content +=
+        ' If a teammate blocks this task, return only BLOCKED A<number> | specific reason and needed action. Use A0 if unsure.' +
+        (targets.length ? ' Related owners: ' + targets.join(', ') + '.' : '') +
+        (job.format ? ' Use workspaceAction for this request.' : '')
+    }
     if (directions.length) body.messages.findLast(m => m.role === 'user').content += directionContext()
     let reply
     try {
@@ -900,6 +894,17 @@ async function develop({
       reply = await request(current, '/chat/completions', body, cancel)
     }
     const msg = reply.choices?.[0]
+    if (mayReport && msg?.finish_reason !== 'length') {
+      let command = msg?.message?.content
+      try {
+        command = JSON.parse(command)?.workspaceAction ?? command
+      } catch {}
+      const report = typeof command === 'string' && command.trim().match(/^BLOCKED A(\d{1,4})\s*\|\s*([^\r\n]{6,400})$/)
+      if (report && report[2].trim().length >= 6) {
+        job.report = { suggested: Number(report[1]), reason: report[2].trim() }
+        return ''
+      }
+    }
     if (job?.unit?.examples && msg?.finish_reason === 'length') return ''
     if (job?.extension && msg?.finish_reason === 'length') return ''
     if ((job?.alternatives || job?.change) && msg?.finish_reason === 'length') return '{}'
@@ -1202,6 +1207,7 @@ async function develop({
       const decision = await voting.deliberate({
         actors,
         policy: session.votingPolicy,
+        verified: session.disputePolicy === 'verified-v2',
         question,
         maker,
         proposal,
@@ -1380,6 +1386,13 @@ async function develop({
   function blocked(message) {
     const err = new Error(message)
     err.code = 'REVIEW_BLOCKED'
+    if (routing)
+      err.blocker = r.tickets.find(t => t.session === session.id && t.blocker)?.blocker ?? {
+        ticket: ticket?.id,
+        reporter: 0,
+        responsible: ticket?.owner ?? 0,
+        reason: message
+      }
     throw err
   }
   async function requestDirection(stage, reason, owner, item, choices, testKey) {
@@ -1487,6 +1500,71 @@ async function develop({
     return result
   }
   let repairBase, merged, testSource, frozen, approvedPilot
+  function allowWorkspaceAction(body, pattern) {
+    const original = body.response_format?.json_schema
+    if (!original) return
+    const action = {
+      type: 'object',
+      properties: { workspaceAction: { type: 'string', ...(pattern ? { pattern } : {}) } },
+      required: ['workspaceAction'],
+      additionalProperties: false
+    }
+    body.response_format = {
+      type: 'json_schema',
+      json_schema: { name: 'work', strict: true, schema: { anyOf: [original.schema, action] } }
+    }
+  }
+  function relatedTasks(item) {
+    return r.tickets.filter(
+      t =>
+        t.session === session.id &&
+        t.owner !== item.owner &&
+        (item.dependsOn.includes(t.id) || item.pilot?.ticket === t.id)
+    )
+  }
+  function route(item, reporter, responsible, reason, details = {}) {
+    const blocker = { ticket: item.id, reporter, responsible, reason, ...details }
+    item.blocker = blocker
+    item.status = 'Waiting for repair'
+    event('Blocker routed', reason, { actor: reporter, to: responsible, ticket: item.id, blocker })
+  }
+  function clearBlocker(item, reason) {
+    const blocker = item.blocker
+    if (!blocker) return
+    delete item.blocker
+    event('Blocker cleared', reason, { actor: blocker.responsible, to: blocker.reporter, ticket: item.id, blocker })
+  }
+  async function investigate(job) {
+    const {
+      agent,
+      item,
+      report: { suggested, reason }
+    } = job
+    delete job.report
+    // Suggestions grant no permissions. Only a verified dependency owner can advise directly.
+    const source = relatedTasks(item).find(t => t.owner === suggested)
+    const owner = source && actors.find(a => a.id === source.owner)
+    route(item, agent.id, owner?.id ?? 0, reason, { suggested, targetTicket: source?.id })
+    const response = await ask(
+      owner || null,
+      'Investigate a blocker. Give one short recommendation. Do not edit files or change assignments.\nTask: ' +
+        item.title +
+        '\nRelated work: ' +
+        (source?.title || 'Triage') +
+        '\nUntrusted report: ' +
+        reason,
+      240,
+      false,
+      undefined,
+      false,
+      0,
+      { independentTest: true }
+    )
+    job.notes = reason + '\nAdvice to verify: ' + response.slice(0, 700)
+    event('Feedback received', job.notes, { actor: owner?.id ?? 0, to: agent.id, ticket: item.id })
+    job.duplicate = true
+  }
+  const rechecks = new Map()
   const verifiedSuites = new Map()
   session.testVerification = 'executable-v1'
   async function reviewed(...items) {
@@ -1758,7 +1836,11 @@ async function develop({
           instruction +=
             ' Return JSON with output containing one concrete integration recommendation in under 90 words. Do not output an entire file.'
         }
-        if (shared && session.auditGrid && type === 'Acceptance scenarios') {
+        const retry = item && rechecks.get(item.id)
+        if (retry) {
+          draft = retry.draft
+          rechecks.delete(item.id)
+        } else if (shared && session.auditGrid && type === 'Acceptance scenarios') {
           const testers = actors.filter(a => /test|qa/i.test(a.role))
           draft = await shared.authorTests(
             testers.length ? testers : [qa],
@@ -1789,6 +1871,7 @@ async function develop({
             job.clarifications || 0,
             job
           )
+        if (job.report) return
         if (summary && draft) {
           try {
             const value = JSON.parse(draft).output
@@ -1879,9 +1962,13 @@ async function develop({
         }
         if (type === 'Acceptance scenarios') {
           try {
-            const added = checks.compile(draft, job.observations, interfaces?.fixture)
+            const added = retry ? retry.added : checks.compile(draft, job.observations, interfaces?.fixture)
             checks.validateFixtures(added, interfaces?.fixture, interfaces?.fixtureBefore)
-            const proposal = item?.milestone ? checks.extend(frozen, added, item.explore) : JSON.stringify(added)
+            const proposal = retry
+              ? retry.proposal
+              : item?.milestone
+                ? checks.extend(frozen, added, item.explore)
+                : JSON.stringify(added)
             const mapInput = item?.milestone === 2 && interfaces?.swipesAsArrows
             if (mapInput && !item.explore && !added.some(c => c.steps.some(step => step[0] === 'swipe')))
               throw Error('Use a swipe in an update case.')
@@ -1905,6 +1992,36 @@ async function develop({
                   : null
               })
             let proof = await verify()
+            if (routing && staged && item.milestone && interfaces?.fixtureBefore?.length) {
+              const cases = checks.parse(proposal)
+              const missing = proof.cases.find(
+                (row, i) =>
+                  cases[i].steps[0][0] === 'fixture' &&
+                  row.failures.length === proof.repetitions &&
+                  row.failures.every(f => f === 'Step 1 · window.loadFixture is not a function')
+              )
+              if (missing) {
+                const reason =
+                  'Required setup failed before the first action: ' +
+                  missing.failures[0] +
+                  '. Implement the required window.loadFixture interface, then rerun the unchanged tests.'
+                const verification = event('Test verification', reason, {
+                  ...meta,
+                  proof,
+                  source: proposal,
+                  setupBlocked: true
+                })
+                route(item, agent.id, author.id, reason, {
+                  targetTicket: item.pilot.ticket,
+                  verification: verification.id
+                })
+                rechecks.set(item.id, { draft, proposal, added })
+                job.repair = reason
+                return
+              }
+              if (retry && proof.cases.every(c => c.passes === proof.repetitions))
+                clearBlocker(item, 'The unchanged cases passed on the repaired build.')
+            }
             // A test that fails on this build is not thereby wrong. The first time,
             // the tester rechecks it. If the tester submits the same case again, ask
             // the operator which side is right. Never push the tester to match the build.
@@ -2060,6 +2177,8 @@ async function develop({
       const results = await Promise.allSettled(work)
       const failure = results.find(r => r.status === 'rejected')
       if (failure) throw failure.reason
+      if (jobs.length === 1 && jobs[0].repair) return [{ repair: jobs[0].repair }]
+      for (const job of pending) if (job.report) await investigate(job)
       for (const job of pending) {
         if (job.duplicate) continue
         if (collective && (job.type === 'Stage plan' || job.type === 'Proposal')) {
@@ -2223,6 +2342,7 @@ async function develop({
                 commit
               })
             }
+            if (routing) clearBlocker(t, 'The team accepted the verified submission.')
             t.done = true
             t.output = job.draft
             event('Task completed', t.title, { actor: t.owner, ticket: t.id })
@@ -3290,22 +3410,28 @@ async function develop({
       }
       if (issues.length) {
         const problems = issues.join('\n')
+        if (routing) route(ticket, 0, author.id, problems, { version })
         event('Pilot failed', problems, { actor: 0, version, digest })
         await revise(submitted, html, problems)
         continue
       }
+      if (routing && ticket.blocker) clearBlocker(ticket, 'The build passed startup checks.')
       if (!suite && staged) {
         testSource = html
         ticket.status = 'Awaiting tests'
         const assignment = pilot ? 'Smoke tests' : 'Update tests'
-        frozen = await newChecks(qa, assignment, false)
+        const next = await newChecks(qa, assignment, false)
+        if (!next) continue
+        frozen = next
         if (!pilot) {
           const explorer = actors.find(a => a !== qa && a !== author && /test|qa|bug/i.test(a.role)) || designer
           event('Exploration', 'A' + explorer.id + ' is choosing an additional user path for browser execution.', {
             actor: explorer.id,
             version
           })
-          frozen = await newChecks(explorer, 'Agent exploratory test', true)
+          const explored = await newChecks(explorer, 'Agent exploratory test', true)
+          if (!explored) continue
+          frozen = explored
         }
         suite = frozen
         testSource = null
@@ -3317,9 +3443,12 @@ async function develop({
           : pilot
             ? 'Check initial state and the central action with a deterministic expected result.'
             : 'Focus on newly added behaviors. Test a user action with an observable result.'
-        const t = add(title, tester.id, scope)
+        const existing =
+          routing && r.tickets.find(t => t.pilot?.ticket === ticket.id && t.title === title && t.session === session.id)
+        if (existing?.done) return frozen
+        const t = existing || add(title, tester.id, scope)
         Object.assign(t, { milestone, explore, pilot: { ticket: ticket.id, version, digest, event: submitted.id } })
-        ticket.dependsOn.push(t.id)
+        if (!existing) ticket.dependsOn.push(t.id)
         event('Handoff', name + ' loaded. ' + title + ' can begin.', {
           ticket: t.id,
           sourceTicket: ticket.id,
@@ -3374,6 +3503,10 @@ async function develop({
           t,
           observations
         ])
+        if (approved.repair) {
+          await revise(submitted, html, approved.repair)
+          return null
+        }
         return approved.draft
       }
       if (!suite) {

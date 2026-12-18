@@ -190,6 +190,27 @@ function anonymous(text) {
     .replace(/\s+/g, ' ')
     .trim()
 }
+// Reproduce facts from the actual cards. Never circulate an unverified interpretation.
+function verifiedClaims(rows, cards, assessment = false) {
+  const facts = []
+  for (const b of rows) {
+    if (b.proof) facts.push({ evidence: b.evidence, reason: b.proof })
+    else if (b.nonblocking) {
+      if (
+        b.kind === 'conflict' &&
+        [b.required, b.observed].every((x, i) => x.trim().length >= 8 && cards[i ? 'E2' : 'E1'].includes(x.trim()))
+      )
+        facts.push({
+          evidence: 'E1/E2',
+          reason: 'Compare these excerpts independently: ' + b.required + ' / ' + b.observed
+        })
+    } else if (b.reason.length >= 8 && cards[b.evidence]?.includes(b.reason))
+      facts.push({ evidence: b.evidence, reason: b.reason })
+  }
+  if (!facts.length && !assessment)
+    return ['E1/E2 Check the requirement against the submission and any executed results.']
+  return mix(facts)
+}
 function mix(rows) {
   const distinct = new Map()
   for (const row of rows) {
@@ -363,6 +384,7 @@ function reviewReason(policy, initial, { check, tests = [], resolutionOf }) {
 async function deliberate({
   actors,
   policy = 'full',
+  verified = true,
   question,
   maker,
   proposal,
@@ -454,7 +476,9 @@ async function deliberate({
             : ''
           request = await call(
             a,
-            system,
+            verified && discussion
+              ? system + ' In reason quote an exact excerpt from the cited card, or report uncertainty.'
+              : system,
             prompt + error + guidance,
             retry ? compactSchema : schema,
             round.signal,
@@ -515,7 +539,7 @@ async function deliberate({
   const review = reviewReason(policy, initial, { check, tests, resolutionOf })
   let ballots = initial
   if (review) {
-    const claims = mix(initial)
+    const claims = verified ? verifiedClaims(initial, cards) : mix(initial)
     if (!claims.length) throw Error('No claims available for discussion')
     event('Discussion', 'Checking anonymous arguments', {
       ...base,
@@ -524,7 +548,7 @@ async function deliberate({
     })
     const assessments = await phase('discussion', claims)
     if (assessments.includes(null)) return incomplete()
-    const responses = mix(assessments)
+    const responses = verified ? verifiedClaims(assessments, cards, true) : mix(assessments)
     event('Final voting', 'Final private vote', { ...base, responses })
     ballots = await phase('final', claims, responses)
     if (ballots.includes(null)) return incomplete()
@@ -534,8 +558,9 @@ async function deliberate({
   let accepted = comparison.accepted,
     resolution
   if (resolutionOf) accepted = disputes.agreement(comparison.raw.finalYes, actors.length)
-  else if (disputes.close(comparison.raw.finalYes, actors.length)) {
+  else if (disputes.close(verified ? finalYes : comparison.raw.finalYes, actors.length)) {
     resolution = await disputes.resolve({
+      verified,
       actors,
       maker,
       question,
@@ -553,6 +578,7 @@ async function deliberate({
         const action =
           plan.action === 'proceed' ? 'proceed with the unchanged submission' : 'return the submission for revision'
         const result = await deliberate({
+          verified,
           actors,
           policy,
           goal,
@@ -611,7 +637,7 @@ async function deliberate({
     : resolution
       ? label + ' · resolved by ' + resolution.source
       : label
-  event('Decision', resultLabel, {
+  event('Decision', verified ? resultLabel + ' · effective ' + tally(finalYes) : resultLabel, {
     ...base,
     ...(policy === 'adaptive' ? (review ? { review } : { singleRound: true }) : {}),
     yes: accepted,
@@ -637,6 +663,7 @@ module.exports = {
   message,
   anonymous,
   mix,
+  verifiedClaims,
   testCards,
   examples,
   packet,

@@ -59,8 +59,8 @@ test('One anonymous exchange, a sealed revote and a correction to the owner', as
     assert.ok(prompt.includes('T1 FAIL Rows [["count","tr",3]]'))
   }
   for (const prompt of prompts.slice(-3)) {
-    assert.match(prompt, /A row is shown/)
-    assert.match(prompt, /One row is missing/)
+    assert.doesNotMatch(prompt, /A row is shown|One row is missing/)
+    assert.match(prompt, /T1 · Rows/)
   }
   assert.equal(v.accepted, false)
   assert.equal(v.comparison.verdict, 'improved')
@@ -534,7 +534,13 @@ async function contract(mode, project, operator) {
             : cmd.includes('Focus on newly')
               ? [scenario('reset', 0), scenario('double', 2)]
               : [scenario('add', 1), scenario('plus', 1)]
-          content = JSON.stringify({ cases })
+          if (mode === 'stageRouting') for (const c of cases) c.fixture = { value: 0 }
+          if (['stageReport', 'stageUnknown'].includes(mode) && !layoutAttempts++)
+            content =
+              mode === 'stageUnknown'
+                ? 'BLOCKED A99 | Need clarification about the input'
+                : '{"workspaceAction":"BLOCKED A1 | Need the input type to write these tests"}'
+          else content = JSON.stringify({ cases })
         }
         if (cmd.startsWith('Divide only independent')) content = '{"tasks":[]}'
       }
@@ -617,14 +623,16 @@ async function contract(mode, project, operator) {
     }))
   }
   if (staged) session.staged = true
+  if (['stageRouting', 'stageReport', 'stageUnknown'].includes(mode)) session.blockerPolicy = 'owner-v1'
   if (mode === 'stageInterfaces') {
     session.planPolicy = 'collective-v1'
     session.votingProtocol = deliberation.protocol
     session.votingPolicy = 'adaptive'
   }
-  if (mode === 'stageInterfaces')
+  if (mode === 'stageInterfaces' || mode === 'stageRouting')
     session.interfaces = require('../src/plan.cjs').interfaces(
       {
+        ...(mode === 'stageRouting' ? { fixture: { value: 'number' }, fixtureBefore: ['click'] } : {}),
         pilot: 'Add one',
         update: 'Reset',
         layout: 'Button and output',
@@ -638,6 +646,7 @@ async function contract(mode, project, operator) {
             {
               name: 'Reset',
               steps: [
+                ...(mode === 'stageRouting' ? [['fixture', 'body', '{"value":0}']] : []),
                 ['click', 'button'],
                 ['text', 'output', '0']
               ]
@@ -682,6 +691,12 @@ async function contract(mode, project, operator) {
   }
   let error
   const runChecks = async (s, h, signal, inspect, options) => {
+    if (mode === 'stageRouting' && options?.preflight && h.includes('Widget 1'))
+      return JSON.parse(s).map(t => ({
+        name: t.name,
+        passed: false,
+        error: 'Step 1 · window.loadFixture is not a function'
+      }))
     if (mode === 'stageInterfaces' && JSON.parse(s)[0]?.name === 'Output present')
       return [{ name: 'Output present', passed: h.includes('<output>') }]
     if (mode === 'disputedTest') {
@@ -1070,6 +1085,41 @@ test('Collective scope inspection distributes reviews and rechecks changed depen
   })
   assert.match(missing.holds[2][0], /No valid independent review/)
   assert.equal(missing.holds[0].length, 0)
+})
+test('An unrelated owner suggestion goes to orchestrator triage', async () => {
+  const { events, error } = await contract('stageUnknown')
+  assert.ifError(error)
+  const route = events.find(e => e.type === 'Blocker routed')
+  assert.equal(route.blocker.suggested, 99)
+  assert.equal(route.to, 0)
+  assert.equal(route.blocker.responsible, 0)
+})
+test('A missing required setup routes to engineering and replays the identical QA submission', async () => {
+  const { events, r, error } = await contract('stageRouting')
+  assert.ifError(error)
+  const route = events.find(e => e.type === 'Blocker routed')
+  assert.equal(route.blocker.reporter, 2)
+  assert.equal(route.blocker.responsible, 1)
+  const tests = r.tickets.filter(t => t.title === 'Smoke tests')
+  assert.equal(tests.length, 1)
+  assert.equal(tests[0].owner, 2)
+  assert.equal(tests[0].blocker, undefined)
+  const proofs = events.filter(e => e.type === 'Test verification' && e.ticket === route.ticket)
+  assert.ok(proofs[0].setupBlocked)
+  assert.equal(proofs[0].source, proofs[1].source)
+  assert.notEqual(proofs[0].proof.digest, proofs[1].proof.digest)
+  assert.ok(proofs[1].proof.eligible)
+  assert.ok(events.some(e => e.type === 'Blocker cleared' && e.ticket === route.ticket))
+})
+test('A tester can request the submitted build owner without transferring the test assignment', async () => {
+  const { events, error } = await contract('stageReport')
+  assert.ifError(error)
+  const route = events.find(e => e.type === 'Blocker routed')
+  assert.equal(route.actor, 2)
+  assert.equal(route.to, 1)
+  assert.equal(route.blocker.suggested, 1)
+  assert.ok(events.some(e => e.type === 'Feedback received' && e.actor === 1 && e.to === 2))
+  assert.ok(events.some(e => e.type === 'Task completed' && e.ticket === route.ticket && e.actor === 2))
 })
 test('Data-only interface contracts separate layout, behavior and integration without full document generation', async () => {
   const c = await contract('stageInterfaces')
@@ -2169,6 +2219,37 @@ test('Approval buttons bind to the private operator and current proposal across 
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(answers, ['Use the office theme', 'Light', 'Automatic'])
   service.remove(0)
+})
+test('Teams self-chat verifies sole membership and ignores personal notes and labeled echoes', async t => {
+  const teams = require('../src/plugins.cjs').builtins.find(p => p.id === 'teams')
+  const config = { USER: 'me', CHAT: 'notes', TOKEN: 'mock', SELF: true }
+  const signal = new AbortController().signal
+  let members = [{ userId: 'me' }],
+    out
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (url.includes('/me?')) return Response.json({ id: 'me' })
+    if (url.endsWith('/members')) return Response.json({ value: members })
+    if (opts.body) {
+      out = JSON.parse(opts.body).body.content
+      return Response.json({})
+    }
+    if (url.includes('/messages'))
+      return Response.json({
+        value: ['remember lunch', out, 'Agora, what is the status?', 'Agora 2: status'].map(content => ({
+          messageType: 'message',
+          from: { user: { id: 'me' } },
+          body: { content }
+        }))
+      })
+    return Response.json({ chatType: 'oneOnOne' })
+  })
+  await teams.verify(config, signal)
+  await teams.send(config, 'Team 0 · Question #1', signal)
+  assert.match(out, /🟣 Question/)
+  const rows = await teams.read(config, { team: 0 }, signal)
+  assert.deepEqual(rows.map(x => x.text).filter(Boolean), ['Agora 0: what is the status?'])
+  members.push({ userId: 'someone' })
+  await assert.rejects(teams.verify(config, signal), /self-chat/)
 })
 test('Teams, Outlook, Telegram and Slack use only the configured recipient and sender', async t => {
   const { builtins } = require('../src/plugins.cjs')

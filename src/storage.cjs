@@ -227,12 +227,18 @@ function milestone(e) {
     Disputed: 'Decision disputed',
     'Dispute investigation': 'Independent check',
     'Team blocker': 'Blocker sent to orchestrator',
+    'Blocker routed': 'Blocker assigned',
+    'Blocker cleared': 'Blocker cleared',
     'Resolution proposed': 'Resolution proposed',
     'Resolution unavailable': 'Resolution vote incomplete',
     'Dispute resolved': 'Dispute resolved',
     Resumed: 'Session resumed',
     'Direction applied': 'Your direction applied',
-    'Test verification': e.proof?.eligible ? 'Tests verified' : 'Tests returned to QA',
+    'Test verification': e.setupBlocked
+      ? 'Setup blocked'
+      : e.proof?.eligible
+        ? 'Tests verified'
+        : 'Tests returned to QA',
     Layout: 'Layout ready',
     'Stage plan': 'Development plan',
     'Stage started': 'Stage started',
@@ -286,6 +292,7 @@ function milestone(e) {
     version: e.version,
     summary: text.slice(0, 400)
   }
+  if (e.blocker) detail.blocker = e.blocker
   if (e.type === 'Voting' && e.proposal?.summary) {
     const summary = e.proposal.summary.trim()
     if (!/[{}<>]|^\x60\x60\x60/.test(summary)) detail.purpose = summary.split('\n')[0].slice(0, 220)

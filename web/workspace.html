@@ -4823,6 +4823,7 @@
         .sort((a, b) => taskPriority(a) - taskPriority(b) || a.id - b.id)
     }
     function taskStatus(t) {
+      if (t.blocker && t.status === 'Waiting for repair') return 'Waiting for ' + ticketName(t.blocker.responsible)
       if (
         t.liveTicket &&
         t.status === 'Queued' &&
@@ -4857,7 +4858,10 @@
     function openLiveTicket(id) {
       const t = openTasks().find(t => t.liveTicket && t.id === id)
       if (!t) return
-      const needs = t.dependsOn?.map(n => journalData.tickets.find(x => x.id === n)).filter(x => x && !x.done) || []
+      const needs =
+        t.dependsOn
+          ?.map(n => journalData.tickets.find(x => x.id === n))
+          .filter(x => x && !x.done && x.blocker?.targetTicket !== t.id) || []
       const people = 'Assigned to ' + ticketName(t.owner) + ' · Created by ' + ticketName(t.creator)
       modal(
         '#L' + id + ' · ' + t.title,
@@ -4867,6 +4871,15 @@
           '</p><p class=taskDescription>' +
           esc(t.description || t.title) +
           '</p>' +
+          (t.blocker
+            ? '<h3>Blocker</h3><p>Reported by ' +
+              esc(ticketName(t.blocker.reporter)) +
+              ' · Responsible owner ' +
+              esc(ticketName(t.blocker.responsible)) +
+              '</p><p class="taskDescription">' +
+              esc(t.blocker.reason) +
+              '</p>'
+            : '') +
           (needs.length
             ? '<h3>Waiting for</h3>' +
               needs.map(x => '<p>#L' + x.id + ' · ' + esc(x.title) + ' · ' + esc(ticketName(x.owner)) + '</p>').join('')

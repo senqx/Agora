@@ -37,10 +37,10 @@ The journal records `singleRound` or the reason for extra review on adaptive dec
 
 ## Close decisions
 
-For a complete final ballot of `n` voters and `y` explicit approvals, the decision is disputed when `2n ≤ 5y ≤ 3n`. This includes 6–9 approvals out of 15 and 9–12 out of 21. The margin is a policy choice. It does not estimate the probability of a correct answer.
+For a complete final ballot of `n` voters and `y` nonblocking or approving ballots, the decision is disputed when `2n ≤ 5y ≤ 3n`. This includes 6–9 approvals out of 15 and 9–12 out of 21. The margin is a policy choice. It does not estimate the probability of a correct answer.
 
-1. Count the original responses before unsupported objections become nonblocking. Outside the band, use the existing evidence policy and majority rule. A failed mandatory check blocks acceptance at any margin.
-2. In the band, collect distinct anonymized arguments from each side. Where possible, prefer an investigator from a different model family, then a testing or review role. Model labels are a heuristic for diversity. An investigator may confirm an existing passing check if it addresses the dispute and there is no verified contradiction.
+1. New sessions use the evidence-checked tally. A raw NO without a demonstrated blocker stays in the journal but cannot open a dispute. Older `margin-v1` checkpoints retain raw margins for replay. Outside the band, use the existing evidence policy and majority rule. A failed mandatory check blocks acceptance at any margin.
+2. During review, circulate only verified facts and literal card excerpts. Unsupported allegations stay private. In the dispute band, investigators and the orchestrator must cite an existing verified objection. An invalid citation is inconclusive. A passing example never overrides a verified contradiction.
 3. Otherwise, the team sends the orchestrator a blocker with both arguments and the investigation. The orchestrator can propose proceeding with the exact item or returning it to the owner with a correction. A verified contradiction forbids proceeding. A correction still needs ordinary review after implementation.
 4. Hold one private vote on that proposal, including the normal discussion. It needs **more than 60% explicit approval**. Unsupported objections do not count as support here. The proposal cannot start a nested dispute.
 5. If agreement fails or no usable proposal is produced, the orchestrator asks you. Choose the explicit proceed option for the unchanged submission, or describe a revision. Custom instructions go to the owner as a revision. The team never votes on your direction. The resulting work must pass the applicable checks.

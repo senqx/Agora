@@ -152,11 +152,12 @@ function audit(id) {
         'Invalid disputed decision'
       )
       const ballots = [...q.voters.values()]
-      const raw = ballots.filter(b => b.originalVote === 'YES').length
+      const verified = r.sessions.find(s => s.id === q.session)?.disputePolicy === 'verified-v2'
+      const raw = ballots.filter(b => (verified ? b.yes : b.originalVote === 'YES')).length
       assert(disputes.close(raw, roster.size), 'Dispute outside the margin')
       if (e.type === 'Disputed') {
         assert(!q.dispute && e.actor === 0 && roster.has(e.to) && e.to !== q.maker, 'Invalid independent reviewer')
-        const sides = disputes.argumentsFor(ballots, voting.anonymous)
+        const sides = disputes.argumentsFor(ballots, voting.anonymous, verified)
         assert.deepEqual(e.supporting, sides.supporting)
         assert.deepEqual(e.opposing, sides.opposing)
         q.dispute = e
@@ -164,6 +165,11 @@ function audit(id) {
         assert(q.dispute && !q.resolved, 'Invalid dispute sequence')
         if (e.type === 'Dispute investigation') {
           assert(!q.finding && e.actor === q.dispute.to && e.to === 0, 'Invalid investigation')
+          if (verified && e.text !== 'The independent check was inconclusive.')
+            assert(
+              ballots.some(b => b.proof && voting.anonymous(b.proof) === e.text),
+              'Missing investigator evidence'
+            )
           q.finding = e
         } else if (e.type === 'Team blocker') {
           assert(
@@ -176,6 +182,11 @@ function audit(id) {
             q.blocker && !q.plan && e.actor === 0 && ['revise', 'proceed'].includes(e.action),
             'Unexpected resolution'
           )
+          if (verified)
+            assert(
+              ballots.some(b => b.proof && voting.anonymous(b.proof) === e.text),
+              'Missing resolution evidence'
+            )
           q.plan = e
         } else {
           assert(e.actor === 0 && e.to === q.maker && ['proceed', 'revise'].includes(e.action))
@@ -287,6 +298,8 @@ function audit(id) {
           q.phase === 'initial' && q.initial.size === roster.size && e.claims.length,
           'Missing initial responses or repeated discussion'
         )
+        if (r.sessions.find(s => s.id === e.session)?.disputePolicy === 'verified-v2')
+          assert.deepEqual(e.claims, voting.verifiedClaims([...q.initial.values()], q.cards))
         q.phase = 'discussion'
       } else if (e.type === 'Final voting') {
         assert(q.phase === 'discussion' && q.discussion.size === roster.size, 'Incomplete or repeated exchange')
@@ -361,7 +374,12 @@ function audit(id) {
           else if (
             q.dispute ||
             (r.sessions.find(s => s.id === e.session)?.disputePolicy &&
-              disputes.close(q.comparison.raw.finalYes, roster.size))
+              disputes.close(
+                r.sessions.find(s => s.id === e.session).disputePolicy === 'verified-v2'
+                  ? q.comparison.finalYes
+                  : q.comparison.raw.finalYes,
+                roster.size
+              ))
           ) {
             assert(q.resolved && e.resolution?.event === q.resolved.id, 'Dispute not resolved')
             for (const key of ['source', 'action', 'reason', 'resolutionVote', 'sourceDecision'])

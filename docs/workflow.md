@@ -64,7 +64,7 @@ New projects record `deliberation-v2`. Both votes use the same question, submiss
 1. E1 describes the current scope. E2 contains the submitted item. E3 summarizes available results. These cards may use excerpts. E4 lists executable actions and assertions for the selected checkpoint, component examples, QA proposal or integrated build when applicable. Each T identifier is local to that question. PLANNED cases have no observed result. PASS and FAIL describe actual executions. A reviewer also receives its own isolated observation when available.
 2. Each voter privately returns JSON. YES has kind `approve`, `clarify` or `suggest`. Questions and suggestions remain advisory. NO requires a reason, a proposed correction and supporting evidence. A failure must name an actually failed T identifier. A requirement conflict needs two complete, verbatim clauses from the current scope and proposed change. The validator recognizes opposite predicates and unequal values for the same numeric or boolean setting. It cannot resolve arbitrary natural-language contradictions.
 3. Agora removes ballot metadata, masks common identifiers, deduplicates and shuffles arguments. Each voter investigates one claim and returns evidence and a reason. A bounded digest can shorten individual arguments. Free text may imply a view. No model receives the operator journal or a vote count.
-4. Every voter submits a final private response. A verified rejection reaches the owner on the original work item. Questions and suggestions are recorded separately. Unsupported objections remain visible as unverified, retain their original NO and count on the nonblocking side of the policy tally. They receive no individual agreement credit. A raw approval share from 40% through 60% enters dispute resolution before the policy tally can authorize progress. A wider raw negative majority can still proceed when objections are unsupported. Mandatory test failures always veto release. Malformed replies get one format retry. A second failure leaves the decision incomplete.
+4. Every voter submits a final private response. A verified rejection reaches the owner on the original work item. Questions and suggestions are recorded separately. Unsupported objections remain visible as unverified, retain their original NO and count on the nonblocking side of the policy tally. They receive no individual agreement credit. New sessions open disputes at 40% through 60% effective support. Only verified objections reduce this tally. Raw ballots remain visible for analysis. Mandatory test failures always veto release. Malformed replies get one format retry. A second failure leaves the decision incomplete.
 
 For example, a voter who sees T1 fail could submit
 
@@ -73,6 +73,14 @@ For example, a voter who sees T1 fail could submit
 ```
 
 In Workspace, open a proposal for executable checks and the decision for the tally. In the audit, `comparison.raw` counts original model choices and unverified objections. The outer comparison includes policy adjustments. `switched` counts individual changes, `changed` identifies majority reversals, and `improved` or `worsened` describe agreement with linked tests before a veto. Decisions without an executable target are unscored. A passing suite may miss defects. Keep raw journals private. Earlier versions and the standalone smoke calibration use different scoring rules.
+
+## Blocker ownership
+
+A blocker records who reported it, who is responsible for the next action, and why. Open the blocked task to see both people. The reporter keeps the original assignment.
+
+During a task an agent can send `BLOCKED A4 | Need the input type for the parser before writing the adapter` (or set `workspaceAction` to that string). Use A0 for unknown ownership. Agora checks the suggestion against the task's dependencies and submitted build. Other requests go to the orchestrator for triage. One advisory handoff is allowed per open blocker. Advice grants no write access and does not bypass review.
+
+If a required browser fixture is missing on every verification run, the build owner receives a repair request through the normal revision vote. QA retries the exact proposed suite on the next build before approval. A wrong expected result alone does not trigger this route. Existing repair limits and operator escalation still apply. Activity preserves the report and resolution after the task closes.
 
 ## When each role starts
 

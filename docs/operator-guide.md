@@ -579,6 +579,12 @@ For Teams and Outlook, supply valid delegated Microsoft Graph access tokens. Use
 
 For Slack, install an approved workspace app with a bot. Use [chat:write](https://docs.slack.dev/reference/methods/chat.postMessage/) to send messages and [im:history](https://docs.slack.dev/reference/methods/conversations.history/) to read the bot DM. Send a new top-level DM. Slack chat reads at most 15 recent messages per poll, at least 61 seconds apart. Other providers poll every 15 seconds. Teams reads up to 50 recent messages and Outlook reads 25. Use dedicated channels to prevent missed messages during bursts.
 
+**Optional Teams self-chat**
+
+With workplace authorization, set `AGORA_TEAMS_7_SELF=1` alongside the Teams settings above. Supply a delegated token with User.Read, Chat.Read and ChatMessage.Send. Use the signed-in operator's own ID and an existing self-chat ID. Agora checks that Graph exposes the chat as one-on-one with that operator as its only member. If the tenant cannot verify this, use a dedicated conversation.
+
+Address the assistant with “Agora, what is the status?” or the numbered team prefix. In self-chat, also address custom answers this way. Only addressed text enters the conversation. Replies use colored symbols for questions, approvals, confirmations and updates. Use one team per self-chat. Reading the chat still requires Graph access to recent messages. This mode is off by default.
+
 **Answering from a phone**
 
 1. Use a dedicated private conversation per team. Enable answer or control mode for Telegram, Teams or Slack. For Teams and Slack configure the interactive connection below. Send a normal message such as “What is the status?”

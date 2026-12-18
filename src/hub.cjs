@@ -1037,7 +1037,8 @@ function createHub({ host, instance, pages }) {
       }
     }
     session.votingProtocol = require('./voting.cjs').protocol
-    session.disputePolicy = 'margin-v1'
+    session.disputePolicy = require('./disputes.cjs').policy
+    session.blockerPolicy = 'owner-v1'
     session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'full'
     requireThat(['adaptive', 'full'].includes(session.votingPolicy), 'AGORA_VOTING_POLICY must be adaptive or full.')
     session.implementationThinking = process.env.AGORA_IMPLEMENTATION_THINKING === '1'
@@ -1372,7 +1373,8 @@ function createHub({ host, instance, pages }) {
         for (const t of r.tickets) if (t.session === session.id && !t.done) t.status = 'Blocked'
         emit(
           !controller.signal.aborted && e.code === 'REVIEW_BLOCKED' ? 'Blocked' : 'Stopped',
-          controller.signal.aborted ? 'Stopped by operator.' : e.message.slice(0, 500)
+          controller.signal.aborted ? 'Stopped by operator.' : e.message.slice(0, 500),
+          e.blocker ? { blocker: e.blocker, ticket: e.blocker.ticket, to: e.blocker.responsible } : {}
         )
       })
       .finally(() => {

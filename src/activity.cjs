@@ -102,6 +102,9 @@ function transition(r, e) {
       wait([e.to], 'Independent check')
       set(e.to, 'Working', 'Investigating the dispute')
       break
+    case 'Blocker routed':
+      if (e.actor !== e.to) set(e.actor, 'Waiting for input', e.text, [e.to])
+      break
     case 'Team blocker':
     case 'Resolution proposed':
       wait([0], 'Resolving a disputed decision')
@@ -220,6 +223,8 @@ function chainHead(events, running) {
     Disputed: 'Decision disputed',
     'Dispute investigation': 'Independent check',
     'Team blocker': 'Blocker sent to orchestrator',
+    'Blocker routed': 'Blocker assigned',
+    'Blocker cleared': 'Blocker cleared',
     'Resolution proposed': 'Resolution proposed',
     'Resolution unavailable': 'Resolution vote incomplete',
     'Dispute resolved': 'Dispute resolved',

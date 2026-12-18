@@ -108,6 +108,27 @@ async function slackSocket(token, c, receive, signal) {
   })
   return ws
 }
+// Self-chat shares the operator's identity with the sender. Never forward
+// personal notes or the application's own messages into the model.
+function selfNote(text, team) {
+  const body = text.trim()
+  if (body.startsWith('Agora ' + team + ':')) return body
+  const addressed = /^Agora[, :]+([^\d][\s\S]*)$/i.exec(body)
+  return addressed ? 'Agora ' + team + ': ' + addressed[1].trim() : ''
+}
+function labeled(text, buttons) {
+  const tag =
+    buttons?.options || / · Question #/.test(text)
+      ? '🟣 Question'
+      : buttons || /\bapprove [a-f0-9]{12}\b/i.test(text)
+        ? '🟠 Approval'
+        : / · (?:The team approved|Answer recorded|Development session started)/.test(text)
+          ? '🟢 Confirmed'
+          : / · (?:Work stopped|The team is waiting|I need your input)/.test(text)
+            ? '🔴 Attention'
+            : '🔵 Update'
+  return tag + ' · Agora\n' + text
+}
 const builtins = [
   {
     id: 'teams',
@@ -117,8 +138,20 @@ const builtins = [
     async verify(c, signal) {
       const chat = await json(graph + '/chats/' + encodeURIComponent(c.CHAT), c.TOKEN, null, signal)
       if (chat.chatType !== 'oneOnOne') throw Error('Use a private conversation.')
+      if (c.SELF) {
+        const me = await json(graph + '/me?$select=id', c.TOKEN, null, signal)
+        const members = await json(graph + '/chats/' + encodeURIComponent(c.CHAT) + '/members', c.TOKEN, null, signal)
+        if (
+          me.id !== c.USER ||
+          members['@odata.nextLink'] ||
+          members.value?.length !== 1 ||
+          members.value[0].userId !== me.id
+        )
+          throw Error('Cannot verify a private self-chat.')
+      }
     },
     async send(c, text, signal, buttons) {
+      if (c.SELF) text = labeled(text, buttons)
       if (buttons) return teamsCard(buttons.token, text, buttons, signal)
       await json(
         graph + '/chats/' + encodeURIComponent(c.CHAT) + '/messages',
@@ -139,7 +172,11 @@ const builtins = [
         .map(m => ({
           id: m.id,
           time: Date.parse(m.createdDateTime),
-          text: m.body.contentType === 'html' ? plain(m.body.content) : m.body.content
+          text: c.SELF
+            ? selfNote(plain(m.body?.content || ''), state.team)
+            : m.body.contentType === 'html'
+              ? plain(m.body.content)
+              : m.body.content
         }))
     }
   },
@@ -322,8 +359,13 @@ function create({
   const save = () => atomic(file, db),
     controllers = new Map(),
     pending = new Set()
-  const config = (p, team) =>
-    Object.fromEntries(p.fields.map(k => [k, env['AGORA_' + p.id.toUpperCase() + '_' + team + '_' + k]?.trim()]))
+  const config = (p, team) => {
+    const c = Object.fromEntries(
+      p.fields.map(k => [k, env['AGORA_' + p.id.toUpperCase() + '_' + team + '_' + k]?.trim()])
+    )
+    if (p.id === 'teams' && env['AGORA_TEAMS_' + team + '_SELF'] === '1') c.SELF = true
+    return c
+  }
   function list(team) {
     return [...plugins.values()].map(p => {
       const s = db[team]?.[p.id],
@@ -523,7 +565,7 @@ function create({
     pending.add(key)
     controllers.set(key, controller)
     try {
-      if (s.directions && p.verify && !prompts.has(s)) {
+      if ((s.directions || c.SELF) && p.verify && !prompts.has(s)) {
         await p.verify(c, signal)
         if (!alive()) return
       }

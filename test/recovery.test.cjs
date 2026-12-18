@@ -119,6 +119,7 @@ test('Close votes use inclusive integer bounds on raw support', () => {
   }
 })
 async function split({
+  verified = false,
   check,
   policy,
   action = 'proceed',
@@ -131,6 +132,7 @@ async function split({
   const log = []
   const actors = [1, 2, 3, 4, 5].map(id => ({ id, role: id === 5 ? 'Tester' : 'Engineer' }))
   const result = await voting.deliberate({
+    verified,
     actors,
     question: 'Does the widget meet the specification?',
     maker: actors[0],
@@ -222,6 +224,51 @@ test('Adaptive voting uses only explicit approvals and preserves mandatory revie
   assert.equal(close.result.resolution.source, 'team')
   assert.equal(close.log.filter(e => e.type === 'Discussion').length, 2)
   assert.equal(close.log.find(e => e.type === 'Decision' && e.resolutionOf).review, 'Dispute resolution')
+})
+test('Verified margin requires a real blocker and rejects an invented investigator citation', async () => {
+  const log = []
+  const actors = [1, 2, 3, 4, 5].map(id => ({ id, role: 'Engineer' }))
+  const result = await voting.deliberate({
+    actors,
+    maker: actors[0],
+    question: 'Is this configuration valid?',
+    goal: 'Port must be 80.',
+    evidence: 'Port is 81.',
+    meaning: 'Check the port.',
+    signal: new AbortController().signal,
+    event: (type, text, data) => {
+      const e = { id: log.length + 1, type, text, ...data }
+      log.push(e)
+      return e
+    },
+    call: async (a, system, prompt, schema, signal, stage) => {
+      assert.doesNotMatch(prompt, /Invented condition/)
+      let value = yes
+      if (stage === 'investigation') value = { action: 'confirmed', citation: 'Invented condition' }
+      else if (stage === 'resolution') value = { action: 'revise', citation: 'Port must be 80 ↔ Port is 81' }
+      else if (stage === 'discussion') value = assessment
+      else if (a.id <= 2 && !prompt.includes('Adopt the orchestrator'))
+        value = { ...no, required: 'Port must be 80', observed: 'Port is 81', reason: 'Invented condition' }
+      return { raw: JSON.stringify(value), model: 'fixture' }
+    }
+  })
+  assert.equal(result.resolution.source, 'team')
+  assert.equal(result.accepted, false)
+  assert.equal(log.find(e => e.type === 'Dispute investigation').action, 'unresolved')
+  assert.equal(log.filter(e => e.type === 'Disputed').length, 1)
+})
+test('Advisory rejections stay private and cannot open a dispute on a raw 3–2 split', async () => {
+  const { result, log } = await split({ verified: true })
+  assert.equal(result.accepted, true)
+  assert.equal(result.comparison.raw.finalYes, 3)
+  assert.equal(result.comparison.finalYes, 5)
+  assert.equal(result.resolution, undefined)
+  assert.doesNotMatch(JSON.stringify(log.find(e => e.type === 'Discussion').claims), /hidden|Unverified/)
+  assert.equal(
+    (await split({ verified: true, first: 0, check: { passed: false, text: 'Required check failed' } })).result
+      .accepted,
+    false
+  )
 })
 test('A close split produces one independent check, blocker and private resolution vote', async () => {
   const { result, log } = await split()
@@ -468,6 +515,8 @@ test(
   async t => {
     const { hub, load } = install(t)
     setup(hub)
+    // Reproduce an interrupted margin-v1 session, including its raw split.
+    load('disputes').policy = 'margin-v1'
     let final = 0,
       plans = 0,
       attempts = 0,
