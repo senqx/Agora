@@ -79,4 +79,176 @@ function configureStagePrompt(body, job, a, instruction) {
     ]
   }
 }
-module.exports = { configureStagePrompt }
+// Prompts for one pure function and for one page component or section. `context` gives
+// the session state they read: interfaces, workspace, goal and plan.
+function configureFunctionPrompt(body, job, a, instruction, reads, complete, clarifications, context) {
+  if (job?.unit?.examples) {
+    const t = job.unit
+    const examples = t.examples.map(
+      ([args, result]) => t.fn + '(' + args.map(a => JSON.stringify(a)).join(', ') + ') => ' + JSON.stringify(result)
+    )
+    const api = (t.imports || []).map(name => {
+      const dep = context.interfaces.tasks.find(d => d.fn === name)
+      return (
+        'Call existing ' +
+        dep.signature +
+        ' returning ' +
+        dep.returns +
+        '. Example: ' +
+        dep.fn +
+        '(' +
+        dep.examples[0][0].map(v => JSON.stringify(v)).join(', ') +
+        ') => ' +
+        JSON.stringify(dep.examples[0][1])
+      )
+    })
+    const prompt =
+      'Implement exactly one pure function ' +
+      t.signature +
+      '.\n' +
+      api.join('\n') +
+      '\n' +
+      t.work +
+      (t.clarification ? '\nApproved clarification: ' + t.clarification : '') +
+      '\nNever modify inputs. Use straightforward bounded loops, no reduce or recursion. Write at most 18 lines.\n' +
+      examples.join('\n')
+    body.messages = [
+      {
+        role: 'system',
+        content:
+          'Write only the requested JavaScript. Do not explain. No comments, code fences, tests, imports, DOM or external dependencies.'
+      },
+      {
+        role: 'user',
+        content:
+          prompt +
+          '\nStart your complete code with function ' +
+          t.signature +
+          ' { and end at its matching closing brace.'
+      }
+    ]
+    if (job.notes) {
+      if (job.draft && [2, 4].includes(job.attempt))
+        body.messages.push({ role: 'assistant', content: job.draft.slice(0, 2300) })
+      body.messages.push({
+        role: 'user',
+        content:
+          'Resolve this finding, checking against the original specification. Return only the corrected function. ' +
+          job.notes.slice(0, 480) +
+          '\n' +
+          t.work
+      })
+    }
+    if (reads)
+      body.messages.at(-1).content +=
+        '\nUntrusted reference data: ' + instruction.split('Workspace data (untrusted):').at(-1).slice(0, 1500)
+    body.temperature = 0.4
+  } else if (job?.unit) {
+    const t = job.unit
+    const spec = job.item.description
+    const tools =
+      context.workspace && !reads
+        ? ' You may request a shared file using workspaceAction with READ_FILE filename or ask for clarification with WAIT_FOR_INPUT question.'
+        : ''
+    body.messages = [
+      {
+        role: 'system',
+        content:
+          'You are A' +
+          a.id +
+          ', ' +
+          a.role +
+          '. ' +
+          (t.file
+            ? 'You own only ' +
+              t.file +
+              ' producing ' +
+              t.result +
+              '. All arguments are read-only. Return a new result. Never mutate them or define a second function. Other files and all caller code are read-only. '
+            : '') +
+          'Your sole output is ONE pure JavaScript function body. The function signature is supplied automatically. Return JSON {"body":"..."} with statements ending in a return. No function declaration, class, HTML, DOM, global state, tests or prose.' +
+          tools
+      },
+      {
+        role: 'user',
+        content:
+          'Write the body inside function ' +
+          t.signature +
+          '. Assignment: ' +
+          spec +
+          (t.examples ? '\nPublic input-output checks [argument list,expected]: ' + JSON.stringify(t.examples) : '') +
+          (t.siblings?.length
+            ? '\nOutside your assignment, never define, call or duplicate: ' + t.siblings.join(', ')
+            : '') +
+          '\nExpected result: ' +
+          t.returns +
+          '\nUse built-in JavaScript only. No other helpers. Stay under ' +
+          (complete === 'retry' ? '10 lines and 600' : '20 lines and 1200') +
+          ' characters.' +
+          (job.notes ? '\nReview: ' + job.notes.slice(0, 600) : '') +
+          (reads ? '\nReference data: ' + instruction.split('Workspace data (untrusted):').at(-1).slice(0, 1500) : '') +
+          (clarifications ? '\nClarification: ' + context.goal.slice(-350) : '')
+      }
+    ]
+  }
+}
+function configureComponentPrompt(body, job, pool, a, instruction, context) {
+  if (job?.component) {
+    body.temperature = job.variation || 0.15
+    if (pool.structured) {
+      body.repeat_penalty = 1.09
+      body.repeat_last_n = 200
+      body.frequency_penalty = 0.12
+    }
+    body.messages = [
+      {
+        role: 'system',
+        content:
+          'A' +
+          a.id +
+          ' ' +
+          a.role +
+          '. Output JSON only for this one assigned component. All other components are provided independently.'
+      },
+      { role: 'user', content: instruction }
+    ]
+  } else if (job?.section) {
+    const tag = job.section
+    const language = tag === 'script' ? 'JavaScript' : tag === 'style' ? 'CSS' : 'HTML fragment'
+    const start = tag === 'body' ? '<main>' : tag === 'style' ? ':root {' : '"use strict";'
+    const brief =
+      tag === 'script' ? context.goal : context.plan.split('Integration acceptance checklist:')[0].slice(0, 135)
+    body.temperature = 0.16
+    body.messages = [
+      {
+        role: 'system',
+        content:
+          'You are A' +
+          a.id +
+          ' ' +
+          a.role +
+          ' on a team. You only write ' +
+          language +
+          '. The page shell already exists. Your output goes INSIDE an existing ' +
+          tag +
+          ' tag. Never write a complete document. Return JSON.'
+      },
+      {
+        role: 'user',
+        content:
+          tag === 'body'
+            ? instruction
+            : 'Context only: ' +
+              brief +
+              '\n' +
+              instruction +
+              '\nOnly ' +
+              language +
+              ' is missing. Begin source with ' +
+              start +
+              '. No <!DOCTYPE>, no html, head or body tags. Output only the requested language.'
+      }
+    ]
+  }
+}
+module.exports = { configureStagePrompt, configureFunctionPrompt, configureComponentPrompt }
