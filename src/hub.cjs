@@ -15,11 +15,11 @@ function createHub({ host, instance, pages }) {
   const indexFile = pathLib.join(root, 'Agora-teams.json'),
     legacy = pathLib.join(root, 'Agora-state.json')
   const engines = new Map(),
-    teams = fs.existsSync(indexFile) ? JSON.parse(fs.readFileSync(indexFile, 'utf8')) : []
+    teams = storage.readJson(indexFile, [])
   const control = id => ({ id: 'orchestrator', role: 'Orchestrator', team: id })
   const { atomic, renameLocal } = storage
   const settingsFile = pathLib.join(root, 'Agora-preferences.json')
-  let teamLimit = fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')).teamLimit : 5
+  let teamLimit = storage.readJson(settingsFile, { teamLimit: 5 }).teamLimit
   function preferences(c) {
     if (c) {
       requireThat(Number.isSafeInteger(c.teamLimit) && c.teamLimit >= 1, 'Enter a positive whole number.')
@@ -290,8 +290,6 @@ function createHub({ host, instance, pages }) {
     try {
       if (backup) renameLocal(folder, backup)
       registry.save({ ...models, bindings: models.bindings.filter(b => String(b.team) !== String(t.id)) })
-      channelsService.remove(t.id)
-      smoke.remove(t.id)
       teams[slot] = { id: t.id, status: 'deleted' }
       storeTeams()
     } catch (e) {
@@ -300,6 +298,14 @@ function createHub({ host, instance, pages }) {
       if (backup && fs.existsSync(backup)) renameLocal(backup, folder)
       registry.save(models)
       throw e
+    }
+    // The rollback above cannot restore these, so remove them only once the delete is committed.
+    for (const remove of [channelsService.remove, smoke.remove]) {
+      try {
+        remove(t.id)
+      } catch (e) {
+        console.error('Could not clear data of deleted team ' + t.id + ':', e.message)
+      }
     }
     for (const p of projects.filter(p => p.team === t.id)) {
       p.team = null
@@ -523,7 +529,7 @@ function createHub({ host, instance, pages }) {
   }
   const benchDir = tideglass,
     benchFile = pathLib.join(root, 'Agora-benchmark.json')
-  let bench = fs.existsSync(benchFile) ? JSON.parse(fs.readFileSync(benchFile, 'utf8')) : null
+  let bench = storage.readJson(benchFile, null)
   if (bench?.status === 'running') {
     bench.status = 'interrupted'
     atomic(benchFile, bench)
@@ -546,8 +552,15 @@ function createHub({ host, instance, pages }) {
       chat: []
     })
     const update = () => atomic(benchFile, report)
-    const release = html =>
-      fs.writeFileSync(pathLib.join(root, 'Tideglass-' + report.team + '.html'), html, { flag: 'wx' })
+    // Team IDs are reused after a delete. A build left by an earlier team with this ID
+    // is replaced once. A second release in the same run is still an error.
+    let released = false
+    const release = html => {
+      const file = pathLib.join(root, 'Tideglass-' + report.team + '.html')
+      if (!released) fs.rmSync(file, { force: true })
+      released = true
+      fs.writeFileSync(file, html, { flag: 'wx' })
+    }
     const command = c => (c.action === 'benchmarkRead' ? describe(teams.find(t => t.id === c.id)) : teamCommand(c))
     const hold = async seconds => {
       if (!report.paced) return
@@ -578,8 +591,10 @@ function createHub({ host, instance, pages }) {
       .finally(() => {
         report.finished = new Date().toISOString()
         report.elapsed = Date.parse(report.finished) - Date.parse(report.started)
-        atomic(pathLib.join(root, 'Agora-run-' + report.team + '.json'), report)
         update()
+        // A run that failed before its team existed has nothing to file or import.
+        if (report.team === undefined) return
+        atomic(pathLib.join(root, 'Agora-run-' + report.team + '.json'), report)
         importRun(report)
       })
       .catch(e => {
@@ -617,7 +632,7 @@ function createHub({ host, instance, pages }) {
   }
 
   const projectFile = storage.catalog()
-  let projects = fs.existsSync(projectFile) ? JSON.parse(fs.readFileSync(projectFile, 'utf8')) : []
+  let projects = storage.readJson(projectFile, [])
   for (const p of projects) if (p.status === 'Unassigned') p.team = null
   function importRun(r) {
     if (r?.team == null || r.status !== 'passed' || projects.some(p => p.run === r.team)) return
@@ -635,7 +650,7 @@ function createHub({ host, instance, pages }) {
     atomic(projectFile, projects)
   }
   for (const file of fs.readdirSync(root).filter(f => /^Agora-run-\d+\.json$/.test(f)))
-    importRun(JSON.parse(fs.readFileSync(pathLib.join(root, file), 'utf8')))
+    importRun(storage.readJson(pathLib.join(root, file)))
   function deleteProject(p, c, next) {
     requireThat(
       Number.isSafeInteger(p.id) && p.id > 0 && c.confirm === p.name,
@@ -674,7 +689,7 @@ function createHub({ host, instance, pages }) {
         changed = true
       }
       // Reserve the ID and any legacy import key permanently, without retaining the project contents.
-      next[next.indexOf(p)] = { id: p.id, deleted: true, ...(p.run ? { run: p.run } : {}) }
+      next[next.indexOf(p)] = { id: p.id, deleted: true, ...(p.run != null ? { run: p.run } : {}) }
       atomic(projectFile, next)
       projects = next
     } catch (error) {
@@ -793,7 +808,7 @@ function createHub({ host, instance, pages }) {
   }
   function journal(id) {
     const f = journalFile(id)
-    return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null
+    return storage.readJson(f, null)
   }
   function projectRuntime(c) {
     const p = projects.find(x => x.id === c.project)
@@ -957,7 +972,8 @@ function createHub({ host, instance, pages }) {
     let ended = false
     const emit = (type, text, data = {}) => {
       if (ended) return { ...data, id: 0, session: session.id, type, text, draftOnly: true }
-      const e = { id: r.events.length + 1, session: session.id, time: new Date().toISOString(), type, text, ...data }
+      // Details may carry parsed model output. They must never rename or renumber the event.
+      const e = { session: session.id, time: new Date().toISOString(), text, ...data, id: r.events.length + 1, type }
       if (data.actor != null)
         e.model =
           session.implementation &&
@@ -1006,9 +1022,13 @@ function createHub({ host, instance, pages }) {
     controller.answers = activity.inputQueue(controller.signal, emit, r)
     const localChat = assistant.file(p.team)
     async function postToProject(...messages) {
-      while (assistant.isBusy(p.team) && !controller.signal.aborted)
-        await new Promise(resolve => setTimeout(resolve, 150))
-      await gate.wait()
+      // A chat turn holds its own copy of this file across a model call. One can
+      // start while the session is paused, so check again after the pause ends.
+      do {
+        while (assistant.isBusy(p.team) && !controller.signal.aborted)
+          await new Promise(resolve => setTimeout(resolve, 150))
+        await gate.wait()
+      } while (assistant.isBusy(p.team) && !controller.signal.aborted)
       const db = fs.existsSync(localChat) ? JSON.parse(fs.readFileSync(localChat, 'utf8')) : {}
       const rows = (db[p.id] ??= [])
       rows.push(...messages)

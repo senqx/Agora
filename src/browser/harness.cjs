@@ -220,7 +220,7 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
                 error:
                   (at ? 'Step ' + at : 'Startup') +
                   ' · ' +
-                  short(e.message, 220) +
+                  short(String(e?.message ?? e), 220) +
                   (traced > 1 ? ' | ' + last[1] + ' trace: ' + short(trace, 270) : '')
               },
               '*'

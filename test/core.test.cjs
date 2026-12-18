@@ -1538,6 +1538,20 @@ test('A tester can maintain a failing test and the operator decides whether the 
     [true, false]
   )
   assert.ok(!declined.events.some(e => e.type === 'Tests approved'))
+  // A typed reply is an instruction, not a ruling that the test is wrong. The same
+  // case submitted again returns the same question.
+  const typed = []
+  const instructed = await contract('disputedTest', null, async (actor, text, details) => {
+    typed.push(details.stage)
+    if (typed.length === 3) throw Error('Operator chose to stop')
+    return typed.length === 1 ? 'Check the requirement again before deciding.' : details.options[0]
+  })
+  assert.deepEqual(typed.slice(0, 2), ['Test · Load', 'Test · Load'])
+  assert.ok(
+    instructed.events.some(
+      e => e.type === 'Direction applied' && e.text === 'Check the requirement again before deciding.'
+    )
+  )
   const silent = await contract('disputedTest')
   assert.equal(silent.error?.code, 'REVIEW_BLOCKED')
   assert.ok(

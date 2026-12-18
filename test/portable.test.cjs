@@ -12,7 +12,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms))
 async function waitForJournal(read, untilInput = false, signal = AbortSignal.timeout(90000)) {
   let journal
   while (!signal.aborted) {
-    journal = await read(signal)
+    // A read cut off by the deadline must still report the last stage seen.
+    try {
+      journal = await read(signal)
+    } catch (e) {
+      if (!signal.aborted) throw e
+      break
+    }
     if (!journal.running || (untilInput && journal.questions?.length)) return journal
     await wait(150)
   }

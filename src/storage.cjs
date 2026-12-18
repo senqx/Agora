@@ -159,6 +159,10 @@ function snapshot(p, r, kind) {
   const payload = JSON.stringify({ schema: 2, created, project: p, journal: r, performance, chain })
   fs.writeFileSync(tmp, zlib.gzipSync(payload), { flag: 'wx', flush: true })
   try {
+    // An archive or finish snapshot is taken before the project index is saved. If that
+    // save failed, the retry reuses this revision, so replace the unreferenced copy.
+    // A session snapshot is final and is never replaced.
+    if (kind !== 'session') fs.rmSync(dest, { force: true })
     fs.copyFileSync(tmp, dest, fs.constants.COPYFILE_EXCL)
   } finally {
     fs.unlinkSync(tmp)
@@ -356,6 +360,16 @@ function renameLocal(from, to) {
     }
   }
 }
+// Name the damaged file. A bare parse error at startup gives the operator nothing to act on.
+function readJson(file, fallback) {
+  if (!fs.existsSync(file)) return fallback
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e
+    throw Error('Cannot read ' + path.basename(file) + '. It is not valid JSON. Restore it from a backup.')
+  }
+}
 function atomic(file, data) {
   const temp = file + '.' + require('node:crypto').randomUUID() + '.tmp'
   try {
@@ -366,6 +380,7 @@ function atomic(file, data) {
   }
 }
 module.exports = {
+  readJson,
   migrate,
   catalog,
   project,

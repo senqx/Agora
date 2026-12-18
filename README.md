@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Agora-Iris-17-dark.svg">
-    <img src="Agora-Iris-17-light.svg" width="82" height="82" alt="">
+    <source media="(prefers-color-scheme: dark)" srcset="web/assets/Agora-Iris-17-dark.svg">
+    <img src="web/assets/Agora-Iris-17-light.svg" width="82" height="82" alt="">
   </picture>
 </p>
 

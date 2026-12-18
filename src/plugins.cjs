@@ -1,7 +1,6 @@
 'use strict'
 // Only operator-installed modules are loaded. The web API accepts IDs, never code or URLs.
-const fs = require('node:fs'),
-  path = require('node:path')
+const path = require('node:path')
 const { root } = require('./paths.cjs')
 const graph = 'https://graph.microsoft.com/v1.0'
 const telegram = 'https://api.telegram.org/bot'
@@ -157,7 +156,7 @@ function create({
       throw Error('Invalid channel module')
     plugins.set(p.id, p)
   }
-  const db = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+  const db = require('./storage.cjs').readJson(file, {})
   const save = () => atomic(file, db),
     controllers = new Map(),
     pending = new Set()
@@ -215,13 +214,29 @@ function create({
     pending.add(key)
     controllers.set(key, controller)
     try {
+      let undelivered = false
       if (s.outbox.length) {
         const message = s.outbox[0]
-        await p.send(c, message, signal)
-        if (!alive()) return
-        if (s.outbox[0] === message) s.outbox.shift()
-        s.status = 'Delivered'
-        save()
+        try {
+          await p.send(c, message, signal)
+          if (!alive()) return
+          if (s.outbox[0] === message) s.outbox.shift()
+          s.sendFailures = 0
+          s.status = 'Delivered'
+          save()
+        } catch {
+          if (!alive()) return
+          // One message the provider keeps rejecting must not block later messages
+          // or the inbox. Keep retrying through a short outage, then drop it.
+          undelivered = true
+          s.sendFailures = (s.sendFailures || 0) + 1
+          if (s.sendFailures >= 20 && s.outbox[0] === message) {
+            s.outbox.shift()
+            s.sendFailures = 0
+          }
+          s.status = 'Delivery or inbox error'
+          save()
+        }
       }
       if (!s.inbound) return
       const messages = await p.read(c, { team, offset: s.offset }, signal)
@@ -250,7 +265,7 @@ function create({
         s.status = 'Reply queued'
         save()
       }
-      if (s.status === 'Delivery or inbox error') {
+      if (!undelivered && s.status === 'Delivery or inbox error') {
         s.status = 'Enabled'
         save()
       }

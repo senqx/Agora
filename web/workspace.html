@@ -4581,6 +4581,22 @@
       esc = x => String(x).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'),
       pct = x => (x * 100).toFixed(3) + '%',
       agent = i => 'A' + String(i).padStart(2, '0')
+    // The browser can block storage. Saved layout and theme are optional, so keep
+    // them in memory for this visit and let the page load.
+    const prefs = (() => {
+      try {
+        const saved = window.localStorage
+        saved.getItem('agora-theme')
+        return saved
+      } catch {
+        const memory = new Map()
+        return {
+          getItem: key => (memory.has(key) ? memory.get(key) : null),
+          setItem: (key, value) => memory.set(key, String(value)),
+          removeItem: key => memory.delete(key)
+        }
+      }
+    })()
     let state,
       draft,
       index = 0,
@@ -4597,11 +4613,11 @@
           : 'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z') +
         '"/></svg>' +
         (d ? 'Light' : 'Dark')
-      localStorage.setItem('agora-theme', d ? 'dark' : 'light')
+      prefs.setItem('agora-theme', d ? 'dark' : 'light')
     }
     mode(
-      localStorage.getItem('agora-theme')
-        ? localStorage.getItem('agora-theme') === 'dark'
+      prefs.getItem('agora-theme')
+        ? prefs.getItem('agora-theme') === 'dark'
         : matchMedia('(prefers-color-scheme:dark)').matches
     )
     $('theme').onclick = () => mode(!document.documentElement.classList.contains('dark'))
@@ -5171,7 +5187,7 @@
               ' · ' +
               esc(j.title) +
               '</strong> · ' +
-              j.status +
+              esc(j.status) +
               '</summary><small>' +
               esc(j.taskName) +
               ' · Policy ' +
@@ -5422,7 +5438,13 @@
           d = await res.json()
         if (!res.ok) throw Error(d.error)
         text('error', '')
-        display(d)
+        // The command has been applied. A drawing fault must not read as a failed
+        // command, or a retry would submit it twice.
+        try {
+          display(d)
+        } catch (e) {
+          console.error(e)
+        }
         return true
       } catch (e) {
         text('error', e.message)
@@ -5704,6 +5726,11 @@
       }
     }
     function mapNotice(message, hold = false) {
+      // The notice sits on the map page. From any other page, report in the page error line.
+      if ($('pg5').hidden) {
+        if (message) text('error', message)
+        return
+      }
       clearTimeout(toastTimeout)
       const tip = $('mapNotice')
       tip.textContent = message
@@ -6146,7 +6173,7 @@
       const key = 'agora-nodes-' + spaceId + '-0-' + (editable ? 'live' : 'replay')
       let saved = {}
       try {
-        saved = JSON.parse(localStorage.getItem(key)) || {}
+        saved = JSON.parse(prefs.getItem(key)) || {}
       } catch {}
       Object.assign(w, { width, height, key, saved })
       let offset = 0
@@ -6460,7 +6487,7 @@
         if (u) {
           Object.assign(u, toWorld(point.x, point.y))
           w.saved[key] = [u.x / w.width, u.y / w.height]
-          localStorage.setItem(w.key, JSON.stringify(w.saved))
+          prefs.setItem(w.key, JSON.stringify(w.saved))
           fitClusters(
             { ...w, units: w.units.filter(v => !v.parent) },
             id => w.roster.find(p => p.id === id),
@@ -6484,8 +6511,8 @@
       $('shrink').onclick = () => zoom(0.8)
       $('enlarge').onclick = () => zoom(1.25)
       $('autoArrange').onclick = () => {
-        if (editable && localStorage.getItem(w.key)) saveEdit(w, snapshotEdit(w, false))
-        localStorage.removeItem(w.key)
+        if (editable && prefs.getItem(w.key)) saveEdit(w, snapshotEdit(w, false))
+        prefs.removeItem(w.key)
         camera = null
         refreshMap()
       }
@@ -6835,7 +6862,7 @@
               w.saved[v.parent + ':' + v.key] = [v.x - parent.x, v.y - parent.y]
             } else w.saved[v.key] = [v.x / w.width, v.y / w.height]
           }
-          localStorage.setItem(w.key, JSON.stringify(w.saved))
+          prefs.setItem(w.key, JSON.stringify(w.saved))
         }
       }
       root.onpointerup = root.onpointercancel = finish
@@ -7019,7 +7046,7 @@
       }
     }
     function snapshotEdit(w, remote) {
-      return { remote, positions: localStorage.getItem(w.key), open: [...expanded] }
+      return { remote, positions: prefs.getItem(w.key), open: [...expanded] }
     }
     function saveEdit(w, edit, nextVersion = w.net.version) {
       checkEdits(w)
@@ -7047,8 +7074,8 @@
       from.pop()
       to.push(reverse)
       editVersion = state.revision + '/' + state.mesh.version
-      if (edit.positions === null) localStorage.removeItem(w.key)
-      else localStorage.setItem(w.key, edit.positions)
+      if (edit.positions === null) prefs.removeItem(w.key)
+      else prefs.setItem(w.key, edit.positions)
       if (edit.remote) {
         expanded.clear()
         edit.open.forEach(id => expanded.add(id))
@@ -7127,7 +7154,7 @@
     function activity(a, f) {
       if (f?.e && projectMode) {
         if (!journalData?.running && !projectTimer) return 'Idle'
-        if (f.e.actor === a.id) return f.e.type === 'Considering' ? 'Voting' : f.e.type
+        if (f.e.actor === a.id) return f.e.type === 'Considering' ? 'Voting' : esc(f.e.type)
         if (f.votes.has(a.id)) return f.votes.get(a.id) ? 'Voted yes' : 'Voted no'
         return 'Waiting'
       }
@@ -7341,7 +7368,14 @@
       const title = (id ? agent(id) : 'Orchestrator') + ' · Model'
       modal(title, '<p>Checking connected models…</p>')
       try {
-        const [info, cat] = await Promise.all([invoke(), fetch('/models').then(r => r.json())])
+        const [info, cat] = await Promise.all([
+          invoke(),
+          fetch('/models').then(async r => {
+            const data = await r.json()
+            if (!r.ok) throw Error(data.error || 'Could not load the model list.')
+            return data
+          })
+        ])
         if (!taskDialog.open || $('taskHeading')?.textContent !== title) return
         const { current, context, stamp } = info
         const choices = cat.providers
@@ -8957,7 +8991,11 @@
         )
         .join('')
     }
+    let watchLoading = false
     async function loadWatch() {
+      // One request at a time, so an older reply cannot arrive last and move the replay back.
+      if (watchLoading) return
+      watchLoading = true
       try {
         let r = await fetch('/benchmark/status').then(x => x.json())
         if (r.team !== +spaceId) {
@@ -8988,6 +9026,8 @@
         }
       } catch (e) {
         console.warn(e)
+      } finally {
+        watchLoading = false
       }
     }
     let watchPause
@@ -8995,12 +9035,21 @@
       $('watchEntry').href = '/team/' + spaceId + '/?demo='
       loadProjects()
       loadWatch()
-      setInterval(() => {
+      // A background tab does not need fresh data. Catch up as soon as it is shown again.
+      const watch = () => {
+        if (document.hidden) return
         if (watchLive || (!watchRun && (paramsDemo.has('demo') || state?.jobs.some(j => j.measured)))) loadWatch()
-      }, 1100)
-      setInterval(() => {
+      }
+      const sync = () => {
+        if (document.hidden) return
         if (!selectedProject || !historical()) syncProject().catch(console.warn)
-      }, 900)
+      }
+      setInterval(watch, 1100)
+      setInterval(sync, 900)
+      document.addEventListener('visibilitychange', () => {
+        watch()
+        sync()
+      })
       window.addEventListener('focus', loadProjects)
     }
 
