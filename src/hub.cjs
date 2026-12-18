@@ -1038,6 +1038,8 @@ function createHub({ host, instance, pages }) {
     }
     session.votingProtocol = require('./voting.cjs').protocol
     session.disputePolicy = 'margin-v1'
+    session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'full'
+    requireThat(['adaptive', 'full'].includes(session.votingPolicy), 'AGORA_VOTING_POLICY must be adaptive or full.')
     session.implementationThinking = process.env.AGORA_IMPLEMENTATION_THINKING === '1'
     session.auditGrid = c.auditGrid === true
     session.resume = c.resume === true

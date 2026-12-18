@@ -59,7 +59,7 @@ Look for `Read-back` and `Read-back result` in the operator journal. The discuss
 
 ## Two private votes and one discussion
 
-New projects record `deliberation-v2`. Both votes use the same question, submission and evidence. A vote to attempt repair authorizes another attempt only.
+New projects record `deliberation-v2`. Both votes use the same question, submission and evidence. A vote to attempt repair authorizes another attempt only. The default full policy runs all four steps below. [Adaptive review](decisions-and-recovery.md#review-policy) can finish a routine approval after step 2. A clarification request triggers discussion even when the approval threshold is met.
 
 1. E1 describes the current scope. E2 contains the submitted item. E3 summarizes available results. These cards may use excerpts. E4 lists executable actions and assertions for the selected checkpoint, component examples, QA proposal or integrated build when applicable. Each T identifier is local to that question. PLANNED cases have no observed result. PASS and FAIL describe actual executions. A reviewer also receives its own isolated observation when available.
 2. Each voter privately returns JSON. YES has kind `approve`, `clarify` or `suggest`. Questions and suggestions remain advisory. NO requires a reason, a proposed correction and supporting evidence. A failure must name an actually failed T identifier. A requirement conflict needs two complete, verbatim clauses from the current scope and proposed change. The validator recognizes opposite predicates and unequal values for the same numeric or boolean setting. It cannot resolve arbitrary natural-language contradictions.

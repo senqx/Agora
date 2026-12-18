@@ -120,6 +120,7 @@ test('Close votes use inclusive integer bounds on raw support', () => {
 })
 async function split({
   check,
+  policy,
   action = 'proceed',
   second = 5,
   operator,
@@ -135,6 +136,7 @@ async function split({
     maker: actors[0],
     goal: 'Display the widget',
     evidence: 'The widget is rendered.',
+    policy,
     meaning: 'Review the item.',
     check,
     signal: new AbortController().signal,
@@ -165,6 +167,62 @@ async function split({
   })
   return { result, log }
 }
+test('Single-round audit counts each voter once and refuses a bypass of full review', async t => {
+  const { load } = install(t)
+  const { log } = await split({ policy: 'adaptive', first: 4 })
+  const time = new Date().toISOString()
+  const file = load('storage').journal(1)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const write = votingPolicy =>
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        project: 1,
+        actors: [1, 2, 3, 4, 5].map(id => ({ id })),
+        sessions: [{ id: 1, start: time, votingProtocol: voting.protocol, votingPolicy }],
+        events: log.map(e => ({ ...e, time, session: 1 }))
+      })
+    )
+  write('adaptive')
+  const { audit } = load('audit')
+  const [session] = audit(1).sessions
+  assert.equal(session.ballots, 5)
+  assert.equal(session.decisions[0].explicitApprovals, 4)
+  assert.equal(session.decisions[0].allDispatchedBeforeFirstBallot, true)
+  write('full')
+  assert.throws(() => audit(1), /Required review skipped/)
+})
+test('Adaptive voting uses only explicit approvals and preserves mandatory reviews', async () => {
+  const policy = 'adaptive'
+  const { log } = await split({ policy, first: 4 })
+  assert.equal(voting.summary(log).singleRound, 1)
+  assert.equal(log.filter(e => e.type === 'Initial ballot').length, 5)
+  assert.equal(log.filter(e => ['Discussion', 'Ballot', 'Assessment'].includes(e.type)).length, 0)
+  assert.equal(log.at(-1).ballots.length, 5)
+  assert.equal(log.at(-1).yes, true)
+  const ballots = Array.from({ length: 15 }, (_, i) => ({ yes: true, originalVote: i < 12 ? 'YES' : 'NO' }))
+  const reason = (extra = {}, last = {}) =>
+    voting.reviewReason(policy, [...ballots.slice(0, -1), { ...ballots.at(-1), ...last }], extra)
+  assert.equal(reason(), null)
+  assert.ok(reason({}, { yes: false, proof: 'Contradiction' }))
+  assert.ok(reason({}, { originalVote: 'YES', kind: 'clarify' }))
+  for (const extra of [
+    { resolutionOf: 7 },
+    { check: { kind: 'suite' } },
+    { check: { kind: 'browser', passed: true } },
+    { check: { kind: 'component', passed: false } },
+    { tests: [{ passed: false }] }
+  ])
+    assert.ok(reason(extra))
+  ballots[11].originalVote = 'NO'
+  assert.ok(reason())
+  const full = await split({ first: 5 })
+  assert.ok(full.log.some(e => e.type === 'Discussion'))
+  const close = await split({ policy })
+  assert.equal(close.result.resolution.source, 'team')
+  assert.equal(close.log.filter(e => e.type === 'Discussion').length, 2)
+  assert.equal(close.log.find(e => e.type === 'Decision' && e.resolutionOf).review, 'Dispute resolution')
+})
 test('A close split produces one independent check, blocker and private resolution vote', async () => {
   const { result, log } = await split()
   assert.equal(result.comparison.finalYes, 5)

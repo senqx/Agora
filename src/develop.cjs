@@ -1200,6 +1200,7 @@ async function develop({
       if (session.votingProtocol !== voting.protocol) throw Error('Unsupported voting protocol')
       const decision = await voting.deliberate({
         actors,
+        policy: session.votingPolicy,
         question,
         maker,
         proposal,

@@ -1781,8 +1781,8 @@
       text-align: left;
       padding: 7px 10px;
       border-radius: 10px;
-      border: 0;
-      background: transparent;
+      border: 1px solid var(--edge);
+      background: var(--card);
     }
     #pg5 .chainItem.current,
     #pg5 button.chainItem:hover {
@@ -2708,9 +2708,9 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-rows: 32px 1fr;
-      height: 102px;
-      gap: 0 12px;
-      padding: 6px clamp(14px, 3vw, 52px) 2px;
+      height: 124px;
+      gap: 6px 16px;
+      padding: 10px clamp(14px, 3vw, 52px) 5px;
     }
     .chainHeading,
     .chainControls {
@@ -2751,28 +2751,46 @@
     #pg5 .chainItem.userDecision {
       background: color-mix(in srgb, var(--direction) 9%, var(--card));
     }
+    #pg5 .chainItem.current {
+      border-color: var(--ok);
+    }
     .checkpoints .headMark {
-      font-size: 10px;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--mut);
+      font-weight: 600;
+      color: var(--ok);
+      margin-right: 6px;
     }
     .checkpoints .nextStep {
+      --pending: light-dark(#925509, #ffca78);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       flex: none;
-      border: 1px dashed var(--mut);
-      border-radius: 9px;
-      padding: 7px 10px;
+      border: 1.5px dashed var(--pending);
+      border-radius: 10px;
+      padding: 9px 14px;
+      background: color-mix(in srgb, var(--pending) 8%, var(--card));
+      color: var(--pending);
+    }
+    .nextStep strong,
+    .nextStep small {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: min(270px, 65vw);
+      font-size: 12px;
+    }
+    .nextStep small {
+      margin-top: 3px;
       color: var(--ink);
     }
     .nextStep i {
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      background: var(--ok);
+      background: currentColor;
     }
+
     @media (prefers-reduced-motion: no-preference) {
       .nextStep i {
         animation: headBeat 1.25s ease-in-out infinite alternate;
@@ -2802,6 +2820,8 @@
       grid-column: 1 / -1;
       grid-row: 2;
       overscroll-behavior-x: contain;
+      gap: 10px;
+      border-top: 1px solid var(--edge);
     }
     .checkpoints .passed .chainPin {
       background: var(--passed);
@@ -8635,6 +8655,7 @@
           const vote = rounds.get(e.decision)
           if (vote) {
             vote.result = e
+            if (e.singleRound) vote.votes = [...vote.initial.values()]
             vote.detail = item.detail = vote.votes
             item.result = e
           }
@@ -8643,13 +8664,14 @@
       }
       for (const item of rounds.values()) {
         if (item.result) continue
-        item.title = journalData.running ? item.phase : 'Incomplete vote'
-        item.sub = item.received + '/' + item.e.expected + ' responses'
+        item.title = journalData.running ? 'Question opened' : 'Incomplete vote'
+        item.sub = journalData.running ? item.e.question : item.received + '/' + item.e.expected + ' responses'
         item.detail = item.votes
       }
       const last = nodes.at(-1)
       if (!last) return
-      const endIndex = nodes.findLastIndex(n => n.e.type !== 'Voting' || n.result)
+      const saved = new Set(journalData.savedSteps)
+      const endIndex = nodes.findLastIndex(n => saved.has(n.e.id))
       const html = nodes
         .map(({ e, title, sub, result }, index) => {
           const current = index === endIndex ? ' current' : ''
@@ -8675,7 +8697,7 @@
             '"></span><span><strong><span class=chainNumber>#' +
             (index + 1) +
             '</span>' +
-            (current ? '<span class=headMark>Head · </span>' : '') +
+            (current ? '<span class=headMark>✓ Saved</span>' : '') +
             esc(title) +
             '</strong><small>' +
             esc(sub) +
@@ -8687,22 +8709,12 @@
         ? chain.head + ' → ' + chain.working + (last.e.type === 'Voting' && !last.result ? ' · ' + last.e.question : '')
         : last.e.question || last.e.text
       const next =
-        !paused &&
-        chain.working &&
-        (last.result ||
-          ![
-            'Voting',
-            'Preparing',
-            'Working',
-            'Repair',
-            'Testing',
-            'Planning',
-            'Waiting for input',
-            'Investigating'
-          ].includes(last.e.type))
-          ? '<span class=chainArrow>→</span><span class=nextStep><i></i><strong>' +
+        live && chain.working && !['Waiting for input', 'Your direction needed'].includes(chain.working)
+          ? '<span class=chainArrow aria-hidden=true>→</span><span class=nextStep title="' +
+            esc(line) +
+            '"><i aria-hidden=true></i><span><strong>' +
             esc(chain.working) +
-            '</strong></span>'
+            '</strong><small>In progress · May repeat on restart</small></span></span>'
           : ''
       el.dataset.mode = 'checkpoints'
       el.innerHTML =
@@ -8711,11 +8723,7 @@
         '</b>' +
         modelCounts() +
         utilizationLabel(journalData.sessions?.find(s => s.id === events.at(-1)?.session)) +
-        '<span title="' +
-        esc(line) +
-        '">' +
-        esc(line) +
-        '</span></div><div class="chainTrack checkpoints" tabindex="0" aria-label="Project checkpoints">' +
+        '</div><div class="chainTrack checkpoints" tabindex="0" aria-label="Project checkpoints">' +
         html +
         next +
         '</div><div class=chainControls>' +
@@ -8726,13 +8734,6 @@
       const track = el.querySelector('.checkpoints')
       el.querySelector('.jumpHead').onclick = () => {
         track.scrollLeft = track.scrollWidth
-      }
-      if (live && !next && track.lastElementChild) {
-        const active = track.lastElementChild
-        active.classList.add('nextStep')
-        active
-          .querySelector('.chainPin')
-          ?.replaceWith(Object.assign(document.createElement('i'), { ariaLabel: 'In progress' }))
       }
       track.scrollLeft = follow ? track.scrollWidth : pos
       if (focus != null) track.querySelector('[data-check="' + focus + '"]')?.focus({ preventScroll: true })
@@ -8776,9 +8777,21 @@
               cmp.switched +
               ' switched'
             : ''
-        const comparison = cmp
-          ? '<p>' + tally + '<br>' + rating + (cmp.blocked ? ' · Blocked by checks' : '') + '</p>'
-          : ''
+        const comparison = result?.singleRound
+          ? '<p>Single round · ' +
+            result.comparison.raw.initialYes +
+            ' explicit approvals out of ' +
+            detail.length +
+            '</p>'
+          : cmp
+            ? '<p>' +
+              tally +
+              '<br>' +
+              rating +
+              (result.review ? '<br>' + esc(result.review) : '') +
+              (cmp.blocked ? ' · Blocked by checks' : '') +
+              '</p>'
+            : ''
         const voteLabel = b =>
           b.nonblocking
             ? 'Unverified objection'

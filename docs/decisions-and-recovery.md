@@ -12,7 +12,7 @@ A team can have only one live project session. Use **Workspace**, `node agora.cj
 | Idle | The launched team can take work. Assign a project and start a session. |
 | Connecting | Verify the model roster through locally configured providers. |
 | Working | Run eligible assignments, browser checks or corrections. Independent work can continue while another agent needs input. |
-| Voting | Stop ordinary work. Collect one private initial ballot, one assessment and one private final ballot per voting seat. |
+| Voting | Pause ordinary work for private ballots. The review policy determines whether an anonymous exchange and a second private ballot are required. |
 | Disputed | Check the contested arguments against the exact evidence. The assigned investigator is a reviewer other than the author. |
 | Resolving | The orchestrator receives one blocker and can propose one resolution. Its proposal enters Voting with the original decision linked. |
 | Waiting | Reply in built-in chat or use `answer`. A dispute waits for binding operator direction. |
@@ -24,6 +24,16 @@ A team can have only one live project session. Use **Workspace**, `node agora.cj
 | Off | Restore access to the service or team engine before issuing commands. |
 
 An operator pause takes priority over an open vote. A binding request for direction takes priority over ordinary agent work. During a vote the workflow also identifies the decision and phase. Finishing and archiving are project actions. They leave the team reusable.
+
+## Review policy
+
+Set `AGORA_VOTING_POLICY=adaptive` in the server environment before starting a new session. The default `full` keeps the original two ballots with an anonymous exchange. Recovery uses the recorded policy. Older sessions use full review.
+
+1. Every voter must submit a valid private ballot. Under adaptive review, a routine approval can finish with at least 80% explicit YES votes (12 of 15). Unsupported objections remain advisory and never count toward this threshold.
+2. Even one verified conflict or demonstrated failure forces discussion and a sealed revote. So do failed checks, test approval, pilot and release gates, resolution proposals and support below the threshold. The orchestrator also requests review on any clarification flag. This rule is deterministic and requires no extra model call.
+3. Apply the dispute process below if needed. The user's direction is binding and never goes to a vote. A direction cannot turn a failed test into a passing result.
+
+The journal records `singleRound` or the reason for extra review on adaptive decisions. The audit reports `discussion.singleRound`. In Workspace, **Saved** marks the latest visible step with a stored checkpoint. The dashed live card is provisional. Calls in progress may repeat after recovery.
 
 ## Close decisions
 

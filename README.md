@@ -83,7 +83,7 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 | Stage | What the team does |
 | --- | --- |
 | Plan | The planner proposes tasks and dependencies. If there is no planner, the orchestrator gathers team feedback. Independent assignments can run in parallel. |
-| Review | Agents vote privately, assess anonymous arguments once, then vote privately again. A blocking objection needs a verifiable conflict or a recorded failure. |
+| Review | Every voter submits a private ballot. Full review adds an anonymous exchange and a private revote. A blocking objection needs a verifiable conflict or a recorded failure. |
 | Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. If a tester maintains a test that fails on the build, you decide whether the test stands. |
 | Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |
 | Escalate | After bounded retries, the orchestrator asks for your direction. Your answer is binding. The resulting work still goes through review and testing. |
@@ -110,7 +110,9 @@ Closing the browser leaves the team running. Use `pause` and `resume` for a shor
 
 ## Benchmarks
 
-Each normal development decision uses three model calls per voter before retries. For a 21-voter team that means **63 review calls** in addition to planning, implementation and testing. Providers can queue simultaneous requests.
+The default **full** policy uses three calls per voter before retries, or 63 calls for 21 voters. To try [adaptive review](docs/decisions-and-recovery.md#review-policy), set `AGORA_VOTING_POLICY=adaptive` in the environment that starts the server. Routine approvals can finish after one ballot per voter with at least 80% explicit support. A single verified objection forces full review. Test approval, release checks and dispute resolution always retain full review.
+
+For comparisons, record the commit, policy, model assignments, concurrency limits and any user intervention. Keep the activity export private. Share a redacted `node agora.cjs audit PROJECT_ID` report and independent check results alongside timing measurements.
 
 | Experiment | Voters | What to compare |
 | --- | ---: | --- |

@@ -277,6 +277,7 @@ function summary(events) {
       operator: by('operator')
     },
     decisions: rows.length,
+    singleRound: events.filter(e => e.type === 'Decision' && e.singleRound).length,
     changed: count(x => x.changed),
     switched: rows.reduce((n, c) => n + c.switched, 0),
     unsupported: rows.reduce((n, c) => n + (c.raw?.finalUnsupported || 0), 0),
@@ -346,8 +347,22 @@ function packet(goal, evidence, check, tests, direction = '') {
 function message(b) {
   return (b.proof ? b.proof + ' · ' : '') + b.reason + (b.correction ? ' Suggested correction: ' + b.correction : '')
 }
+// Only routine approvals may finish on the first sealed ballot.
+function reviewReason(policy, initial, { check, tests = [], resolutionOf }) {
+  if (policy !== 'adaptive') return 'Full review policy'
+  if (resolutionOf) return 'Dispute resolution'
+  if (check && (!['component', 'layout'].includes(check.kind) || check.passed !== true)) return 'Mandatory verification'
+  if (tests.some(t => t.passed === false || t.verification)) return 'Test evidence'
+  if (initial.some(b => !b.yes || b.proof)) return 'Supported objection'
+  if (!initial.length || initial.filter(b => b.originalVote === 'YES').length * 5 < initial.length * 4)
+    return 'Below 80% explicit support'
+  if (initial.some(b => b.kind === 'clarify')) return 'Orchestrator requested clarification'
+  return null
+}
+
 async function deliberate({
   actors,
+  policy = 'full',
   question,
   maker,
   proposal,
@@ -495,15 +510,23 @@ async function deliberate({
   }
   const initial = await phase('initial')
   if (initial.includes(null)) return incomplete()
-  const claims = mix(initial)
-  if (!claims.length) throw Error('No claims available for discussion')
-  event('Discussion', 'Checking anonymous arguments', { ...base, claims })
-  const assessments = await phase('discussion', claims)
-  if (assessments.includes(null)) return incomplete()
-  const responses = mix(assessments)
-  event('Final voting', 'Final private vote', { ...base, responses })
-  const ballots = await phase('final', claims, responses)
-  if (ballots.includes(null)) return incomplete()
+  const review = reviewReason(policy, initial, { check, tests, resolutionOf })
+  let ballots = initial
+  if (review) {
+    const claims = mix(initial)
+    if (!claims.length) throw Error('No claims available for discussion')
+    event('Discussion', 'Checking anonymous arguments', {
+      ...base,
+      claims,
+      ...(policy === 'adaptive' ? { review } : {})
+    })
+    const assessments = await phase('discussion', claims)
+    if (assessments.includes(null)) return incomplete()
+    const responses = mix(assessments)
+    event('Final voting', 'Final private vote', { ...base, responses })
+    ballots = await phase('final', claims, responses)
+    if (ballots.includes(null)) return incomplete()
+  }
   const comparison = compare(initial, ballots, check)
   const { finalYes, blocked } = comparison
   let accepted = comparison.accepted,
@@ -529,6 +552,7 @@ async function deliberate({
           plan.action === 'proceed' ? 'proceed with the unchanged submission' : 'return the submission for revision'
         const result = await deliberate({
           actors,
+          policy,
           goal,
           event,
           call,
@@ -580,9 +604,14 @@ async function deliberate({
     ' supported objections · ' +
     comparison.raw.finalUnsupported +
     ' advisory'
-  const resultLabel = resolution ? label + ' · resolved by ' + resolution.source : label
+  const resultLabel = !review
+    ? 'Yes · single round · raw ' + tally(comparison.raw.initialYes)
+    : resolution
+      ? label + ' · resolved by ' + resolution.source
+      : label
   event('Decision', resultLabel, {
     ...base,
+    ...(policy === 'adaptive' ? (review ? { review } : { singleRound: true }) : {}),
     yes: accepted,
     ballots,
     maker: maker.id,
@@ -598,6 +627,7 @@ async function deliberate({
 module.exports = {
   protocol,
   deliberate,
+  reviewReason,
   parse,
   classify,
   compare,

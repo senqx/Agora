@@ -317,6 +317,19 @@ function audit(id) {
         }
         q.voters.set(e.actor, e)
       } else {
+        if (e.singleRound) {
+          assert(
+            q.protocol === voting.protocol && q.phase === 'initial' && q.initial.size === roster.size && !q.voters.size,
+            'Invalid single round'
+          )
+          assert.equal(
+            voting.reviewReason(r.sessions.find(s => s.id === q.session)?.votingPolicy, [...q.initial.values()], q),
+            null,
+            'Required review skipped'
+          )
+          q.voters = new Map(q.initial)
+          q.phase = 'single'
+        }
         assert.equal(q.voters.size, roster.size)
         assert.equal(e.ballots.length, roster.size)
         assert.equal(new Set(e.ballots.map(b => b.actor)).size, roster.size)
@@ -420,13 +433,13 @@ function audit(id) {
       seconds: session.end ? Math.round((Date.parse(session.end) - Date.parse(session.start)) / 1000) : null,
       model: session.model,
       events: events.length,
-      ballots: events.filter(e => e.type === 'Ballot').length,
+      ballots: questions.reduce((n, q) => n + q.voters.size, 0),
       formatRetries: events.filter(e => e.type === 'Format retry').length,
       last: events.at(-1)?.type,
       decisions: decisions.map(q => {
         const round = events.filter(e => e.decision === q.id)
         const dispatched = round.filter(e => e.type === 'Considering')
-        const first = round.find(e => e.type === 'Ballot')
+        const first = round.find(e => e.type === (q.phase === 'single' ? 'Initial ballot' : 'Ballot'))
         const defaultApprovals = round.filter(e => e.type === 'Ballot' && e.yes && e.defaulted).length
         const complete = new Set(dispatched.map(e => e.actor)).size === roster.size
         // An interruption can fall between a decision and its feedback. That also
@@ -438,6 +451,7 @@ function audit(id) {
         return {
           id: q.id,
           question: q.question,
+          ...(q.phase === 'single' ? { singleRound: true } : {}),
           accepted: q.accepted,
           resolutionOf: q.resolutionOf,
           resolution: q.resolved && {

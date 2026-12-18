@@ -297,7 +297,9 @@ A dedicated Planner owns planning where available. Otherwise the orchestrator co
 
 Ready independent assignments can run in parallel. Each owner works on one task per batch. Testing waits for a runnable submission. In-flight model requests settle before review. Work resumes after the pending decisions. Already accepted contributions survive retries. The runner supports one live project per team.
 
-A development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
+Under the default full policy, a development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
+
+For [adaptive review](decisions-and-recovery.md#review-policy), start the server with `AGORA_VOTING_POLICY=adaptive`. Set it on the server process even when another terminal sends the run command. In PowerShell, use `$env:AGORA_VOTING_POLICY='adaptive'` before `node agora.cjs serve`. In a POSIX shell, run `AGORA_VOTING_POLICY=adaptive node agora.cjs serve`. Use `full` to restore the baseline for new sessions. Audit output reports single-round decisions under `sessions[].discussion.singleRound`.
 
 The journal and the compressed step copies under `projects/PROJECT/checkpoints/` contain raw individual responses, reasons and tallies. Keep them private. Voters share anonymous arguments and evidence. The proposer receives consolidated feedback. Shared model families, prompts and evidence still allow correlated mistakes. Confidentiality depends on the operator and the model provider.
 
