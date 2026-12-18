@@ -51,16 +51,26 @@ const roster = actors => actors.map(a => 'A' + a.id + ' ' + a.role + ' ' + a.bri
 const valid = (x, n) => typeof x === 'string' && !!x.trim() && x.length <= n
 async function request(ask, agent, prompt, schema, check, max = 1200, invalid) {
   for (let pass = 0; pass < 2; pass++) {
-    const text = await ask(
-      agent,
-      prompt + (pass ? '\nRepair format. Include every required field and use only the allowed numeric IDs.' : ''),
-      max,
-      false,
-      undefined,
-      false,
-      0,
-      { coordination: true, independentTest: true, format: schema }
-    )
+    let text
+    try {
+      text = await ask(
+        agent,
+        prompt + (pass ? '\nRepair format. Include every required field and use only the allowed numeric IDs.' : ''),
+        max,
+        false,
+        undefined,
+        false,
+        0,
+        { coordination: true, independentTest: true, format: schema }
+      )
+    } catch (err) {
+      // An empty or cut-off reply is a format fault like any other. It gets the same
+      // single retry. Outages and cancellation still end the request.
+      if (!/^Empty or truncated response/.test(err.message)) throw err
+      if (pass && invalid) return invalid
+      if (pass) throw err
+      continue
+    }
     try {
       return check(
         JSON.parse(

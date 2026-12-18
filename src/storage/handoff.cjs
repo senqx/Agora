@@ -11,7 +11,10 @@ const { valid, checkSwarm } = require('../team/simulator.cjs')
 const { requireThat: check } = require('../server/web.cjs')
 const sha = text => crypto.createHash('sha256').update(text).digest('hex')
 const format = 'agora-activity-1'
-const safeArtifact = /^(?:v[1-9]\d*\.(?:html|checks\.json)|stage-[1-9]\d*\.json|acceptance\.json|README\.md)$/
+// A promoted challenge is stored as regression-N.json. Its approval event names the
+// file, so an activity file without it cannot be restored.
+const safeArtifact =
+  /^(?:v[1-9]\d*\.(?:html|checks\.json)|(?:stage|regression)-[1-9]\d*\.json|acceptance\.json|README\.md)$/
 function bundle(p, r) {
   check(r?.recovery, 'Only current or interrupted sessions have a recovery checkpoint.')
   // Work with a copy from disk. A live team keeps its lock and its pending questions.

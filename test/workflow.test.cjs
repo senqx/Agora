@@ -473,6 +473,39 @@ test('Test verification separates repeatability, product failures and bad contro
     /Conflicting/
   )
   await assert.rejects(checks.verifyTests({ suite, source: 'x', run: async () => [] }), /Missing/)
+  // A contract case is not controlled again. Its author cannot edit it, so a build
+  // that defeats its control must not reject the batch.
+  let controlled = 0
+  const frozen = await checks.verifyTests({
+    suite,
+    source: 'candidate',
+    contracts: [sample],
+    run: async (s, html, signal, inspect, options) => {
+      if (options?.negativeControl) controlled++
+      return [{ name: 'Result', passed: true }]
+    }
+  })
+  assert.ok(frozen.eligible, frozen.issues.join(' · '))
+  assert.equal(controlled, 0)
+  assert.equal(frozen.cases[0].control, undefined)
+  // Without the action, an earlier assertion can fail before the final one.
+  const chained = {
+    name: 'Result',
+    steps: [
+      ['click', '#go'],
+      ['text', '#label', 'done'],
+      ['text', '#state', 'ready']
+    ]
+  }
+  const intermediate = await checks.verifyTests({
+    suite: JSON.stringify([chained]),
+    source: 'candidate',
+    run: async (s, html, signal, inspect, options) =>
+      options?.negativeControl
+        ? [{ name: 'Result', passed: false, assertionStep: 1, error: 'Step 1 · unexpected value' }]
+        : [{ name: 'Result', passed: true }]
+  })
+  assert.ok(intermediate.eligible && intermediate.cases[0].control.detected, intermediate.issues.join(' · '))
 })
 test('A browser test must detect missing behavior before its approval vote', async t => {
   const checks = require('../src/browser/checks.cjs')

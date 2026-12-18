@@ -56,6 +56,8 @@ function completionStream(onToken) {
     }
   }
 }
+// Far above any real completion, including a long streamed reasoning trace.
+const responseLimit = 32 * 2 ** 20
 function exchange(url, token, body, signal, onToken) {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -77,10 +79,17 @@ function exchange(url, token, body, signal, onToken) {
         }
         const stream =
           onToken && /^text\/event-stream\b/i.test(res.headers['content-type'] || '') ? completionStream(onToken) : null
-        let text = ''
+        let text = '',
+          received = 0
         res.setEncoding('utf8')
         res.on('data', chunk => {
-          if (!stream) text += chunk
+          // A faulty server must not fill memory. The limit counts everything received,
+          // including streamed reasoning that is never kept.
+          received += chunk.length
+          if (received > responseLimit) {
+            reject(Error('Response from ' + url + ' exceeds ' + responseLimit / 2 ** 20 + ' MB'))
+            res.destroy()
+          } else if (!stream) text += chunk
           else
             try {
               stream.feed(chunk)
@@ -119,9 +128,18 @@ function createModelClient({ session, actors, signal, gate, meter, recording, re
       return await request(current, '/chat/completions', body, cancel)
     } catch (err) {
       if (!body.response_format || ![400, 422].includes(err.status)) throw err
-      pools.get(current.endpoint).structured = false
+      // The refusal may have another cause, such as an over-long prompt. Stop sending
+      // schemas to this endpoint only once the same request succeeds without one.
+      const format = body.response_format
       delete body.response_format
-      return request(current, '/chat/completions', body, cancel)
+      try {
+        const result = await request(current, '/chat/completions', body, cancel)
+        pools.get(current.endpoint).structured = false
+        return result
+      } catch (retryError) {
+        body.response_format = format
+        throw retryError
+      }
     }
   }
   async function dispatch(current, path, body, cancel) {

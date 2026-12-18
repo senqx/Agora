@@ -1711,6 +1711,21 @@ async function develop({
               throw Error('Use a swipe in an update case.')
             if (!testSource || checks.hash(testSource) !== item.pilot.digest)
               blocked('Test proposal lost its submitted build.')
+            // A case the user kept stays in the suite, unchanged, while it applies to
+            // this build. Dropping or rewriting it would let the build avoid the fix.
+            if (job.kept?.size) {
+              const digest = checks.hash(testSource)
+              const present = new Set(checks.parse(proposal).map(c => checks.caseKey(digest, c.steps)))
+              const dropped = [...job.kept]
+                .filter(([key, kept]) => kept.digest === digest && !present.has(key))
+                .map(([, kept]) => kept.name)
+              if (dropped.length)
+                throw Error(
+                  'Include the confirmed test unchanged: ' +
+                    dropped.join(', ') +
+                    '. The user decided that the build must change to pass it.'
+                )
+            }
             const meta = { actor: agent.id, ticket: item.id, attempt, version: item.pilot.version }
             event('Verifying tests', 'Checking reproducibility and assertion sensitivity', { ...meta, stage: type })
             const verify = () =>
@@ -1790,6 +1805,7 @@ async function develop({
                 )
                 if (answer === checks.keepTest) {
                   ;(job.upheld ??= new Set()).add(key)
+                  ;(job.kept ??= new Map()).set(key, { digest: proof.digest, name: c.name })
                   recheck = true
                 } else if (answer === testOptions[1]) (job.declined ??= new Set()).add(key)
                 // A typed reply is an instruction to the team. It neither upholds the
@@ -2868,7 +2884,9 @@ async function develop({
         label +
         ':\n' +
         base.problems +
-        '\nAvoid the rejected change. Failure on v' +
+        // A change that broke nothing is not thereby wrong. Warn only about a real regression.
+        (!comparison || comparison.regressed.length ? '\nAvoid the rejected change.' : '') +
+        '\nFailure on v' +
         version +
         ': ' +
         problems.slice(0, 380)
@@ -2886,7 +2904,9 @@ async function develop({
         null,
         changeSet('Revise ' + label + ' to address the reported issues.', findings)
       )
-    if (!decision?.accepted && !decision?.resolution) {
+    // Only the user's own reply to a dispute already settles what happens next. A team
+    // that declined the repair, directly or through a resolution, still needs direction.
+    if (!decision?.accepted && decision?.resolution?.source !== 'operator') {
       const reason = decision
         ? 'The team declined the proposed repair.'
         : 'Correction budget exhausted. ' +
@@ -2909,6 +2929,9 @@ async function develop({
     // Keep speculation about a discarded change away from the retained source.
     feedback = findings
     if (!keep && requested) feedback += '\nSuggestions to verify against the brief:\n' + requested.slice(0, 1200)
+    // The reviewers' notes on the retained base stay valid until another build replaces it.
+    else if (keep && base.notes)
+      feedback += '\nReviewer notes on ' + label + ' to verify against the brief:\n' + base.notes.slice(0, 1200)
     last = base.html
     if (retained) previousComponents = base.parts
     const startupError = !retained && staged && startupFailures.get(digest)
@@ -3588,6 +3611,7 @@ async function develop({
           version,
           criteria,
           problems,
+          notes: v.notes,
           reproduction: evidence,
           parts: generated?.parts
         }

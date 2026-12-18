@@ -1306,3 +1306,266 @@ test('The orchestrator proposes a draft roster from the team purpose and the use
   })
   assert.equal(team.suggested, undefined, 'A new purpose discards the old proposal')
 })
+
+test('A request cancelled by a failed sibling is not saved as a failure of its own', async () => {
+  const replay = require('../src/storage/recovery.cjs')
+  const r = { actors: [], tickets: [], events: [] }
+  replay.checkpoint(r, { id: 1 }, {}, {})
+  const live = replay.recorder(r, false, new AbortController().signal)
+  const round = new AbortController()
+  const failed = live.effect('model', [1], async () => {
+    throw Object.assign(Error('Local endpoint returned HTTP 500'), { status: 500 })
+  })
+  const cancelled = live.effect(
+    'model',
+    [2],
+    () => new Promise((_, reject) => round.signal.addEventListener('abort', () => reject(round.signal.reason)))
+  )
+  const err = await failed.catch(e => e)
+  round.abort()
+  await assert.rejects(cancelled, { name: 'AbortError' })
+  assert.equal(r.recovery.effects.length, 1)
+  assert.equal(r.recovery.effects[0].failure.status, 500)
+  assert.equal(err.failedModelEffect, r.recovery.effects[0].key)
+})
+
+test('A refused schema stops structured output only once the plain request succeeds', async t => {
+  const { createModelClient } = require('../src/models/client.cjs')
+  let plain = 400
+  const service = http.createServer(async (req, res) => {
+    let text = ''
+    for await (const part of req) text += part
+    res.writeHead(JSON.parse(text).response_format ? 400 : plain)
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }))
+  })
+  await new Promise(done => service.listen(0, '127.0.0.1', done))
+  t.after(() => service.close())
+  const endpoint = 'http://127.0.0.1:' + service.address().port + '/v1'
+  const client = createModelClient({
+    session: {},
+    actors: [],
+    signal: new AbortController().signal,
+    requests: new Set(),
+    auth: () => null,
+    event() {}
+  })
+  client.pools.set(endpoint, { slots: 1, structured: true, streaming: false, active: 0, waiters: [] })
+  const current = { endpoint, provider: 'fixture', actor: 1, model: 'fixture', mode: 'review' }
+  const body = () => ({
+    max_tokens: 8,
+    messages: [{ role: 'user', content: 'Reply' }],
+    response_format: { type: 'json_schema' }
+  })
+  // The endpoint refuses the request with and without a schema, so the schema was not the cause.
+  const refused = body()
+  await assert.rejects(client.completeChat(current, refused), { status: 400 })
+  assert.equal(client.pools.get(endpoint).structured, true)
+  assert.deepEqual(refused.response_format, { type: 'json_schema' })
+  plain = 200
+  const result = await client.completeChat(current, body())
+  assert.equal(result.choices[0].message.content, 'ok')
+  assert.equal(client.pools.get(endpoint).structured, false)
+})
+
+test('A project that never ran can still be finished', t => {
+  const storage = installation(t).load('storage')
+  const p = { id: 1, name: 'Draft', brief: 'Unstarted', criteria: '', revision: 1 }
+  storage.snapshot(p, undefined, 'finish')
+  const saved = storage.history(1, 'finish-1')
+  assert.equal(saved.project.name, 'Draft')
+  assert.deepEqual(saved.performance, [])
+})
+
+test('A model response beyond the size limit is refused instead of buffered', async t => {
+  const { createModelClient } = require('../src/models/client.cjs')
+  const service = http.createServer((req, res) => {
+    req.resume()
+    res.writeHead(200)
+    const block = 'x'.repeat(2 ** 20)
+    const more = () => {
+      while (!res.destroyed && res.write(block));
+      if (!res.destroyed) res.once('drain', more)
+    }
+    res.on('error', () => {})
+    more()
+  })
+  await new Promise(done => service.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    service.closeAllConnections()
+    service.close()
+  })
+  const endpoint = 'http://127.0.0.1:' + service.address().port + '/v1'
+  const client = createModelClient({
+    session: {},
+    actors: [],
+    signal: new AbortController().signal,
+    requests: new Set(),
+    auth: () => null,
+    event() {}
+  })
+  client.pools.set(endpoint, { slots: 1, structured: false, streaming: false, active: 0, waiters: [] })
+  const current = { endpoint, provider: 'fixture', actor: 1, model: 'fixture', mode: 'review' }
+  await assert.rejects(
+    client.completeChat(current, { max_tokens: 8, messages: [{ role: 'user', content: 'Reply' }] }),
+    /exceeds 32 MB/
+  )
+  assert.equal(client.pools.get(endpoint).active, 0)
+})
+
+test('Malformed and interrupted model responses fail the request and release its slot', async t => {
+  const { createModelClient } = require('../src/models/client.cjs')
+  const event = obj => 'data: ' + JSON.stringify(obj) + '\n\n'
+  const replies = {
+    'not json': res => res.end('<html>Bad gateway</html>'),
+    'cut off': res => {
+      res.write('{"choices":[{"message":{"content":"par')
+      res.destroy()
+    },
+    'no terminator': res => {
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.end(event({ choices: [{ delta: { content: 'YES' }, finish_reason: 'stop' }] }))
+    },
+    'broken event': res => {
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.end('data: {"choices":[\n\ndata: [DONE]\n\n')
+    },
+    'provider error': res => {
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.end(event({ error: { message: 'out of memory' } }) + 'data: [DONE]\n\n')
+    }
+  }
+  const service = http.createServer(async (req, res) => {
+    let text = ''
+    for await (const part of req) text += part
+    replies[JSON.parse(text).messages[0].content](res)
+  })
+  await new Promise(done => service.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    service.closeAllConnections()
+    service.close()
+  })
+  const endpoint = 'http://127.0.0.1:' + service.address().port + '/v1'
+  const requests = new Set(),
+    session = {}
+  const client = createModelClient({
+    session,
+    actors: [],
+    signal: new AbortController().signal,
+    requests,
+    auth: () => null,
+    event() {}
+  })
+  client.pools.set(endpoint, { slots: 1, structured: false, streaming: true, active: 0, waiters: [] })
+  const current = { endpoint, provider: 'fixture', actor: 1, model: 'fixture', mode: 'review' }
+  for (const [name, pattern] of [
+    ['not json', /Invalid JSON/],
+    ['cut off', /failed: ECONNRESET|aborted|Invalid JSON/],
+    ['no terminator', /Incomplete streaming/],
+    ['broken event', /Invalid stream/],
+    ['provider error', /Invalid stream/]
+  ]) {
+    await assert.rejects(
+      client.completeChat(current, { max_tokens: 8, messages: [{ role: 'user', content: name }] }),
+      pattern,
+      name
+    )
+    assert.equal(client.pools.get(endpoint).active, 0, name)
+    assert.equal(requests.size, 0, name)
+  }
+  assert.equal(session.inference.length, 5)
+  assert(session.inference.every(x => x.failed))
+})
+
+// A fixed seed keeps the generated cases identical on every run.
+function seeded(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+test('No generated storage path leaves the data folder', t => {
+  const { root, load } = installation(t)
+  const storage = load('storage')
+  const base = path.join(root, 'data') + path.sep
+  const random = seeded(7)
+  const pick = list => list[Math.floor(random() * list.length)]
+  const pieces = ['..', '.', '/', '\\', 'a', 'B', '7', '_', '-', '%2e', ':', ' ', '\0', 'C:', '~', '*', 'é', 'con']
+  let accepted = 0
+  for (let i = 0; i < 4000; i++) {
+    const parts = Array.from({ length: 1 + Math.floor(random() * 3) }, () =>
+      Array.from({ length: Math.floor(random() * 4) }, () => pick(pieces)).join('')
+    )
+    let file
+    try {
+      file = storage.safe(...parts)
+    } catch (e) {
+      assert.match(e.message, /Invalid storage path/, JSON.stringify(parts))
+      continue
+    }
+    accepted++
+    assert(path.resolve(file).startsWith(base), JSON.stringify(parts))
+    assert.equal(path.relative(base, file).split(path.sep).length, parts.length, JSON.stringify(parts))
+  }
+  assert(accepted > 50)
+})
+
+test('Generated task plans are accepted exactly when each task depends only on earlier ones', () => {
+  const { parse } = require('../src/workflow/plan.cjs')
+  const actors = Array.from({ length: 6 }, (_, i) => ({ id: i + 1 }))
+  const random = seeded(11)
+  const values = [0, 1, 2, 3, 4, 5, 6, 7, -1, 1.5, '1', null]
+  let accepted = 0
+  for (let i = 0; i < 3000; i++) {
+    const tasks = Array.from({ length: 1 + Math.floor(random() * 6) }, (_, index) => ({
+      owner: 1 + (index % 6),
+      title: 'Task ' + (index + 1),
+      work: 'Build part ' + (index + 1),
+      // Mostly valid references, with an occasional forward, repeated or malformed one.
+      after: Array.from({ length: Math.floor(random() * 3) }, () =>
+        random() < 0.85 ? 1 + Math.floor(random() * (index + 1)) : values[Math.floor(random() * values.length)]
+      )
+    }))
+    const expected = tasks.every(
+      (task, index) =>
+        new Set(task.after).size === task.after.length &&
+        task.after.every(n => Number.isInteger(n) && n >= 1 && n <= index)
+    )
+    const source = JSON.stringify({ plan: 'Build', tasks })
+    if (!expected) {
+      assert.throws(() => parse(source, actors), /may only depend on earlier task numbers/, source)
+      continue
+    }
+    accepted++
+    assert.deepEqual(parse(source, actors).tasks, tasks)
+  }
+  assert(accepted > 200)
+})
+
+test('The current consensus rule holds for every tally of up to 25 voters', () => {
+  const current = 'consensus-v5'
+  for (let n = 1; n <= 25; n++)
+    for (let yes = 0; yes <= n; yes++)
+      for (let no = 0; yes + no <= n; no++)
+        for (const proven of no ? [false, true] : [false]) {
+          const ballots = Array.from({ length: n }, (_, i) => ({
+            originalVote: i < yes ? 'YES' : i < yes + no ? 'NO' : 'UNCERTAIN',
+            yes: i < yes,
+            proof: proven && i === yes ? 'E1' : undefined
+          }))
+          const label = [n, yes, no, proven].join('/')
+          const rule = voting.ballotRule('consensus', ballots, current)
+          // Integer arithmetic only: 80% explicit YES, and a proven NO always blocks.
+          assert.equal(rule.ratified, !proven && yes * 5 >= n * 4, label)
+          assert.equal(rule.disputed, !rule.ratified, label)
+          // The order of the ballots never matters.
+          assert.equal(voting.ballotRule('consensus', ballots.toReversed(), current).ratified, rule.ratified, label)
+          // One more YES in place of an abstention never turns an approval into a rejection.
+          if (rule.ratified && yes + no < n) {
+            const more = ballots.with(n - 1, { originalVote: 'YES', yes: true })
+            assert(voting.ballotRule('consensus', more, current).ratified, label)
+          }
+        }
+})

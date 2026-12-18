@@ -323,3 +323,14 @@ test('profile snapshots are separate from skills and preserve operator edits', t
   assert.equal(fs.readFileSync(pathFor('A01'), 'utf8'), 'Local notes')
   assert.equal(fs.readFileSync(pathFor('A00'), 'utf8').trim(), 'Track progress')
 })
+
+test('a fenced explanation is read like a bare one', () => {
+  const { parseReason } = require('../src/models/smoke.cjs')
+  const reply = { requirement: 'Total must be 6', failure: 'Adds 2 and 4 but returns 5' }
+  const fence = '\x60\x60\x60'
+  const parsed = parseReason({
+    finish_reason: 'stop',
+    message: { content: fence + 'json\n' + JSON.stringify(reply) + '\n' + fence }
+  })
+  assert.equal(parsed.failure, reply.failure)
+})

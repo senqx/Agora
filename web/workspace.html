@@ -3224,6 +3224,9 @@
     .voteFlag.no {
       background: #bc3e3e;
     }
+    .voteFlag.abstain {
+      background: #5d6673;
+    }
     #taskDialog table .portrait {
       width: 29px;
       height: 29px;
@@ -8163,7 +8166,9 @@
           .querySelector('[data-unit="a' + id + '"]')
           ?.insertAdjacentHTML(
             'beforeend',
-            '<span class="voteFlag ' + (yes ? 'yes' : 'no') + '">' + (yes ? '✓ Yes' : '× No') + '</span>'
+            yes == null
+              ? '<span class="voteFlag abstain">– Abstained</span>'
+              : '<span class="voteFlag ' + (yes ? 'yes' : 'no') + '">' + (yes ? '✓ Yes' : '× No') + '</span>'
           )
       for (const node of $('network').querySelectorAll('[data-person]')) {
         const caption = node.querySelector('.nowDoing,.voteFlag')
@@ -9085,7 +9090,11 @@
                 : 'LIVE'
       $('mapOptions').hidden = !onMap
       $('pg5').classList.toggle('replaying', inReplay)
-      text('queueHint', mode === 'LIVE' ? (j ? tag + ' · ' + stages[f?.status] : '') : mode)
+      // A project view keeps its own status on every tab, not only on the map.
+      text(
+        'queueHint',
+        projectMode && !sample ? projectStatus() : mode === 'LIVE' ? (j ? tag + ' · ' + stages[f?.status] : '') : mode
+      )
       if (!onMap) {
         linkStart = null
         $('mapNotice').hidden = true
