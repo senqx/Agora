@@ -42,7 +42,7 @@ node agora.cjs serve
 
 Open [Team Hub](http://127.0.0.1:4317/) and leave the terminal running. On Windows, `Start-Agora.cmd` also starts the service. If you use a different `AGORA_PORT`, set it in both terminals and open the printed URL.
 
-For an installed Codex or Claude CLI, see the [low-effort bridge setup](docs/operator-guide.md#low-effort-codex-and-claude-bridge).
+For an installed Codex or Claude CLI, see the [low-effort bridge setup](docs/models.md#low-effort-codex-and-claude-bridge).
 
 ### Explore without a model
 
@@ -57,15 +57,15 @@ Refresh Team Hub and open **Mosaic Lab → Build** to reproduce the view above. 
 
 ## Your first project
 
-1. **Connect a model.** Open **Models** to [start a catalog model](docs/operator-guide.md#local-models-and-the-team-smoke-test) or register a local provider. The first catalog download can be several gigabytes. Browser checks require Chrome, Chromium or Edge. If `doctor` cannot find one, set `AGORA_BROWSER` to its executable path.
-2. **Choose the team.** Use Mosaic Lab or select **Create team** and review the suggested roles. Assign a model to each agent in Workspace, including the orchestrator, or set a default using the CLI below. You can [initialize each agent separately](docs/operator-guide.md#individual-initialization).
+1. **Connect a model.** Open **Models** to [start a catalog model](docs/models.md#local-models-and-the-team-smoke-test) or register a local provider. The first catalog download can be several gigabytes. Browser checks require Chrome, Chromium or Edge. If `doctor` cannot find one, set `AGORA_BROWSER` to its executable path.
+2. **Choose the team.** Use Mosaic Lab or select **Create team**, describe the goal and choose **Ask the orchestrator** for a roster that fits it. Assign a model to each agent in Workspace, including the orchestrator, or set a default using the CLI below. You can [initialize each agent separately](docs/models.md#individual-initialization).
 3. **Send a brief.** Open chat in the lower right of Workspace. Try a small request with an observable result.
 
    > Build an offline scorekeeper for two players. Start both scores at zero. Give each player a +1 button. Reset must clear both scores, even after only one player has scored.
 
 4. **Review the proposed action and apply it.** Follow assignments in **Tasks** and decisions in **Team activity**. When the team finishes, inspect **Project files** and the launch instructions. Try the one-sided reset yourself.
 
-**Working from your phone?** Connect a private [Telegram, Slack or Microsoft Teams chat](docs/operator-guide.md#communication-plugins). With project control enabled, you can review a brief, start work and answer team questions. Telegram supports buttons directly. Slack needs Socket Mode and Teams needs a Power Automate workflow. Keep the local server running. External channels are off by default.
+**Working from your phone?** Connect a private [Telegram, Slack or Microsoft Teams chat](docs/plugins.md). With project control enabled, you can review a brief, start work and answer team questions. Telegram supports buttons directly. Slack needs Socket Mode and Teams needs a Power Automate workflow. Keep the local server running. External channels are off by default.
 
 <details>
 <summary><strong>Connect an existing OpenAI-compatible server from the CLI</strong></summary>
@@ -78,7 +78,7 @@ node agora.cjs models
 node agora.cjs bind lab "MODEL_ID"
 ```
 
-This sets the default for unassigned agents. Check overrides with `node agora.cjs agents TEAM_ID`. See [authentication](docs/operator-guide.md#authentication) and [adapters for other providers](docs/operator-guide.md#provider-and-adapter-contract).
+This sets the default for unassigned agents. Check overrides with `node agora.cjs agents TEAM_ID`. See [authentication](docs/operator-guide.md#authentication) and [adapters for other providers](docs/models.md#provider-and-adapter-contract).
 
 </details>
 
@@ -87,7 +87,7 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 | Stage | What the team does |
 | --- | --- |
 | Plan | The orchestrator builds the dependency graph. Independent tasks can run in parallel. Each dependent task receives the approved outputs it needs. |
-| Review | Every voter submits a private ballot. Full review adds an anonymous exchange and a private revote. Any NO triggers discussion under the default policy. |
+| Review | Every voter submits a private ballot. Any NO, or less than 80% YES, opens one anonymous discussion and a second ballot. A proven failure blocks the work. What the team cannot settle goes to the orchestrator and then to you. See [voting](docs/voting.md). |
 | Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. If a tester maintains a test that fails on the build, you decide whether the test stands. |
 | Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |
 | Escalate | After bounded retries, the orchestrator asks for your direction. Your answer is binding. The resulting work still goes through review and testing. |
@@ -114,8 +114,6 @@ Closing the browser leaves the team running. Use `pause` and `resume` for a shor
 
 ## Benchmarks
 
-The default **consensus** policy asks every voter for an independent private ballot. Approval requires at least 80% effective approvals (12 of 15) and zero proven objections. Each valid unsupported NO counts as one approval and stays a NO in the private record. UNCERTAIN is an abstention. Missing or invalid responses leave the round incomplete. Every YES needs a brief reason. A proven objection or fewer than 80% explicit YES votes on the initial ballot triggers an anonymous exchange and a second ballot. A confirmed browser challenge blocks handoff and adds a regression test. If disagreement persists, the Orchestrator proposes a resolution for a third vote by everyone. If that fails, the Orchestrator asks the user. Required checks still apply. The older `full` and `adaptive` policies remain available for comparisons through `AGORA_VOTING_POLICY`. See [executable challenges](docs/workflow.md#executable-challenges).
-
 Open **Team activity** after a run or use `node agora.cjs audit PROJECT_ID` to see reported tokens by model and activity. Each development session counts dispatched requests including retries. Missing provider usage is shown separately. Totals exclude setup and chat outside the development session.
 
 For comparisons, record the commit, policy, model assignments, concurrency limits and any user intervention. Keep the activity export private. Share a redacted `node agora.cjs audit PROJECT_ID` report and independent check results alongside timing measurements.
@@ -131,13 +129,14 @@ For comparisons, record the commit, policy, model assignments, concurrency limit
 ## Help and development
 
 - [User guide](docs/user-guide.md) · [Every CLI command](docs/cli.md) · [Quick guide for AI assistants](docs/ai-guide.md)
-- [Operator guide](docs/operator-guide.md) · [Troubleshooting](docs/operator-guide.md#troubleshooting)
+- [Operator guide](docs/operator-guide.md) · [Models and providers](docs/models.md) · [Operations and audit](docs/operations.md) · [Chat plugins](docs/plugins.md) · [Troubleshooting](docs/operations.md#troubleshooting)
+- [Voting rules](docs/voting.md) · [Correction rules](docs/corrections.md) · [Decisions and recovery](docs/decisions-and-recovery.md)
 - [Core decisions and trade-offs](docs/core-decisions.md) · Why Agora uses this workflow and where it can fail
 - Run `node agora.cjs --help`, `node agora.cjs help run` or `node agora.cjs --help --json` in the installed version.
-- [Contributing and running tests](CONTRIBUTING.md) · [Implementation review](docs/implementation-review.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)
+- [Contributing and running tests](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)
 - [Security and private reports](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
-Keep the service on loopback. Back up local projects and team data separately before upgrading. Check what your providers and plugins can see before sharing code. A fresh clone contains no private workspace history or credentials.
+Keep the service on loopback. Workspace data lives in `data/`. Back it up before upgrading. The first command after an upgrade from 0.1 moves older data into it. Check what your providers and plugins can see before sharing code. A fresh clone contains no private workspace history or credentials.
 
 ## License and authorship
 

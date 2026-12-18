@@ -2,9 +2,9 @@
 
 Run a live 21-voter project on your own inference server. One extra identity, A00, coordinates without voting. The same model can serve every identity. Use a fresh baseline with the same source revision for each comparison.
 
-For a first local run, start the service with `node agora.cjs serve` and open Models. See [local model installation and team smoke testing](../../docs/operator-guide.md#local-models-and-the-team-smoke-test) for the built-in catalog, optional review before launch and CLI workflow.
+For a first local run, start the service with `node agora.cjs serve` and open Models. See [local model installation and team smoke testing](../../docs/models.md#local-models-and-the-team-smoke-test) for the built-in catalog, optional review before launch and CLI workflow.
 
-For distinct agent scopes, see the [distributed team example](../../examples/team.distributed.json) and the [initialization and evidence workflow](../../docs/operator-guide.md#individual-initialization).
+For distinct agent scopes, see the [distributed team example](../../examples/team.distributed.json) and the [initialization and evidence workflow](../../docs/models.md#individual-initialization).
 
 ### 1. Install and verify
 
@@ -128,6 +128,6 @@ For a Git checkout, record the revision with `git rev-parse HEAD` and use `git s
 
 ### Terminal and history
 
-Run the local service once with `node agora.cjs serve`. The web UI is optional. Executable HTML acceptance tests require a local Chromium browser. Set AGORA_BROWSER to its absolute executable path if automatic discovery fails. See [headless operation and waiting states](../../docs/operator-guide.md#headless-operation-and-waiting-states) for setup, project approvals, answering a question and inspecting a compressed snapshot.
+Run the local service once with `node agora.cjs serve`. The web UI is optional. Executable HTML acceptance tests require a local Chromium browser. Set AGORA_BROWSER to its absolute executable path if automatic discovery fails. See [headless operation and waiting states](../../docs/operations.md#headless-operation-and-waiting-states) for setup, project approvals, answering a question and inspecting a compressed snapshot.
 
-See the [operator guide](../../docs/operator-guide.md#communication-plugins) for optional chat connections, work scheduling, browser checks and live scoring.
+See the [operator guide](../../docs/plugins.md) for optional chat connections, work scheduling, browser checks and live scoring.

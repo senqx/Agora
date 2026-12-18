@@ -26,7 +26,7 @@ Choose one path.
 
 - **Built-in catalog.** Open **Models** and start a model, or run `node agora.cjs public` and then `node agora.cjs public start qwen08`. Check model terms and disk space first. A download may take several gigabytes. Wait for the model to report Ready.
 - **Existing server.** Start your OpenAI-compatible service and register its local address. The example below uses port 11434. Replace it with the port of your service.
-- **Other APIs.** Run a trusted [bridge or gateway](operator-guide.md#provider-and-adapter-contract) locally. A gateway can forward prompts and project data to a paid or external service. Confirm its settings before sending work.
+- **Other APIs.** Run a trusted [bridge or gateway](models.md#provider-and-adapter-contract) locally. A gateway can forward prompts and project data to a paid or external service. Confirm its settings before sending work.
 
 ```sh
 node agora.cjs add lab http://127.0.0.1:11434/v1
@@ -37,7 +37,7 @@ The first command registers a provider named `lab`. The second lists the model I
 
 ## 3. Create the team
 
-In **Team Hub**, choose **Create team**, name the team and describe its purpose to the orchestrator. Review the suggested roles or configure each member yourself. Set instructions, communication and model assignments. You can reuse this team across projects.
+In **Team Hub**, choose **Create team**, name the team and describe its purpose to the orchestrator. Choose **Ask the orchestrator** to get roles and counts that fit that purpose from the orchestrator’s model, or configure each member yourself. Nothing changes until you choose **Use suggested team**. Set instructions, communication and model assignments. You can reuse this team across projects.
 
 For a reproducible example, use the supplied [team definition](../examples/team.example.json) in a clean installation instead. It creates Mosaic Lab with 21 voters and one nonvoting orchestrator.
 
@@ -53,7 +53,7 @@ node agora.cjs bind lab MODEL_ID 0
 node agora.cjs agents 0
 ```
 
-One model can serve every seat. To specialize a role or seat, append the exact role or an ID such as `A01` to `bind`. A00 is the orchestrator. Use **Change model** in an idle Workspace for an existing agent’s guided handoff. For a calibration run before launch, start with `team-new examples/team.example.json --draft` and follow the [smoke test guide](operator-guide.md#before-launch).
+One model can serve every seat. To specialize a role or seat, append the exact role or an ID such as `A01` to `bind`. A00 is the orchestrator. Use **Change model** in an idle Workspace for an existing agent’s guided handoff. For a calibration run before launch, start with `team-new examples/team.example.json --draft` and follow the [smoke test guide](models.md#before-launch).
 
 ## 4. Give the team one goal
 
@@ -96,7 +96,7 @@ node agora.cjs status 1
 node agora.cjs disputes 1
 ```
 
-Default consensus needs 80% effective approvals and no proven objection. Each YES needs a brief reason. A proven objection or fewer than 80% explicit YES votes prompts one anonymous review and a second ballot. Unsupported NOs count toward approval. Abstentions do not. If a dispute persists, the orchestrator gets one resolution vote under the same rule. If that fails, reply in the orchestrator chat or use the **actual request ID** in `node agora.cjs answer 1 REQUEST_ID "Your direction"`. The user’s direction is binding. Mandatory checks still apply. Read [states, thresholds and escalation](decisions-and-recovery.md).
+Every agent votes privately. Any NO, or less than 80% YES, starts one anonymous review and a second ballot. A proven failure blocks the work. If the team still cannot agree, the orchestrator proposes a resolution and everyone votes once more. If that fails, reply in the orchestrator chat or use the **actual request ID** in `node agora.cjs answer 1 REQUEST_ID "Your direction"`. Your direction is binding. Mandatory checks still apply. Read [voting](voting.md) and [states, thresholds and escalation](decisions-and-recovery.md).
 
 ## 6. Inspect delivery
 
@@ -128,4 +128,4 @@ For a move, use **Projects → Save activity** or `export`. Use **Open activity*
 | Waiting for your direction | Use the pending request shown by the CLI or orchestrator. Do not start another run. |
 | Browser unavailable | Run `doctor` and set `AGORA_BROWSER` to an absolute browser executable path before restarting the service. |
 
-See the [operator troubleshooting table](operator-guide.md#troubleshooting) and [security guidance](../SECURITY.md).
+See the [operator troubleshooting table](operations.md#troubleshooting) and [security guidance](../SECURITY.md).

@@ -97,10 +97,10 @@ node agora.cjs help run --json
 ### IDs, files and prompts
 
 - `TEAM` starts at zero and may be reused after deletion. `PROJECT`, `SESSION`, `VERSION` and `REQUEST` are positive IDs. Read live IDs before acting. `TOKEN` is the proposal ID from the orchestrator. It is unrelated to provider credentials.
-- Use local UTF-8 JSON files for team definitions, cases and interfaces. The [team example](../examples/team.example.json) shows agent order and groups. Keep referenced `init.md` files under the team definition directory. Use [individual initialization](operator-guide.md#individual-initialization) to write scoped briefs.
-- `NAME` in `add` is a lowercase provider name. `URL` is an HTTP loopback base ending in `/v1`. `MODEL` is a case-sensitive provider ID. See [binding precedence](operator-guide.md#binding-example), [authentication](operator-guide.md#authentication) and [adapters](operator-guide.md#provider-and-adapter-contract).
-- For `assign-skill`, provide the saved filename and JSON such as `{"agents":[1],"groups":[],"roles":[]}`. Check the team’s current IDs before assigning. The [library guide](operator-guide.md#library-and-storage) covers persistence and sharing.
-- `plugins TEAM` lists configured connectors. `off` disables one, `notify` sends outbound updates and `chat` enables supported inbound messages too. Use `answer` to allow binding replies to pending questions on supported private channels. Use `control` to also preview, approve and reject project proposals, including starting development. Configure credentials and sender restrictions first. [Communication plugins](operator-guide.md#communication-plugins)
+- Use local UTF-8 JSON files for team definitions, cases and interfaces. The [team example](../examples/team.example.json) shows agent order and groups. Keep referenced `init.md` files under the team definition directory. Use [individual initialization](models.md#individual-initialization) to write scoped briefs.
+- `NAME` in `add` is a lowercase provider name. `URL` is an HTTP loopback base ending in `/v1`. `MODEL` is a case-sensitive provider ID. See [binding precedence](operator-guide.md#binding-example), [authentication](operator-guide.md#authentication) and [adapters](models.md#provider-and-adapter-contract).
+- For `assign-skill`, provide the saved filename and JSON such as `{"agents":[1],"groups":[],"roles":[]}`. Check the team’s current IDs before assigning. The [library guide](operations.md#library-and-storage) covers persistence and sharing.
+- `plugins TEAM` lists configured connectors. `off` disables one, `notify` sends outbound updates and `chat` enables supported inbound messages too. Use `answer` to allow binding replies to pending questions on supported private channels. Use `control` to also preview, approve and reject project proposals, including starting development. Configure credentials and sender restrictions first. [Communication plugins](plugins.md)
 - `history PROJECT` lists keys. Supply one returned `KEY` to open a past record. `chain` reads the linked activity. Neither command starts work.
 
 ### Smoke test variants
@@ -114,7 +114,7 @@ node agora.cjs smoke 0 run cases.json --distributed
 node agora.cjs smoke 0 stop
 ```
 
-These are alternatives. Use `assign` on a draft. Inspect suggested labels before testing. Distributed smoke tests need a registered executable check for every case. With neither flag, Agora chooses distributed review when all checks exist. See [case format and admission](operator-guide.md#before-launch).
+These are alternatives. Use `assign` on a draft. Inspect suggested labels before testing. Distributed smoke tests need a registered executable check for every case. With neither flag, Agora chooses distributed review when all checks exist. See [case format and admission](models.md#before-launch).
 
 ### Development variants
 

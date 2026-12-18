@@ -32,26 +32,26 @@ This record explains the default software workflow. [Operating instructions](ope
 
 ## Voting
 
-The current default is `consensus-v4`. Each required voter submits a private ballot. The orchestrator does not vote. Agents see relevant evidence and anonymous arguments during review, without interim tallies or other agents' choices.
+The current default is `consensus-v5`. Each required voter submits a private ballot. The orchestrator does not vote. Agents see relevant evidence and anonymous arguments during review, without interim tallies or other agents' choices. [Voting](voting.md) is the operating reference.
 
 | Input | Effect | Reason |
 | --- | --- | --- |
 | Explicit YES | One approval | Cite a card and explain a concrete benefit or fit in one short sentence. A new feature has no executable result yet. |
-| Valid NO without verified support | One effective approval. Preserve the NO and reason. | A speculative objection must not become a veto by withholding consent. |
-| Proven objection | Prevent ordinary approval and follow the evidence or dispute path. | A single reproducible failure can outweigh fourteen mistaken approvals. |
+| NO without proof | Not an approval. Opens one discussion. | One weak voter can notice a defect that every other voter missed. |
+| Proven NO | Blocks approval and follows the dispute path to revision. | A single reproducible failure outweighs fourteen mistaken approvals. |
 | UNCERTAIN | Abstention. Keep the seat in the denominator. | Missing information is different from a claim the reviewer tried and failed to prove. |
 | Missing or invalid response | Incomplete ballot. Retry or recover under the session rules. | An outage provides no vote. |
 | Failed mandatory check or validated challenge | Block the affected submission. | A vote cannot fix a failed test. |
 
-**Threshold.** Require at least `ceil(0.8 × voters)` effective approvals, no proven objection and passing mandatory gates. The 80% threshold limits abstentions. It does not establish 80% confidence. With 15 voters, three abstentions can pass and four require review. A close raw split alone does not trigger a dispute.
+**Threshold.** Require at least `ceil(0.8 × voters)` explicit YES votes, no proven NO and passing mandatory gates. The 80% threshold limits abstentions and unproven objections together. It does not establish 80% confidence. With 15 voters, 12 YES and three NO or UNCERTAIN can pass after discussion. Eleven YES cannot.
 
-**Why the rule changed.** In version 3, eight YES and seven unsupported NO votes gave eight approvals out of fifteen. No verified objection existed, yet the same component returned for revision. In version 4 this initial split requires discussion. If the final split is unchanged, it gives fifteen effective approvals. It applies this rule to resolution ballots too. Existing sessions retain their recorded policy.
+**Why the rule changed.** Version 3 declined eight YES and seven unproven NO votes without asking anyone, so the component returned for revision with no verified objection. Version 4 counted each unproven NO as an approval to avoid that. Then fifteen unproven NO votes passed after one discussion, and an abstention had more effect than an objection. Version 5 counts only explicit YES as approval and sends any shortfall to the orchestrator and then to the user. Existing sessions retain their recorded rule.
 
-**The cost of this choice.** Fifteen valid unsupported NOs force a discussion. If the second ballot is identical and mandatory checks pass, the decision passes. A real defect that nobody can demonstrate may escape. Preserve the reasons and report explicit and effective support separately. Improve coverage and independently inspect outcomes. Never describe fifteen default approvals as unanimous endorsement.
+**The cost of this choice.** A mistaken NO costs a discussion, and a persistent split costs an orchestrator vote and possibly a question to the user. In exchange no decision passes against a majority that disagrees, and no unproven objection can veto alone. A real defect that nobody can demonstrate may still escape when 80% approve. Preserve every reason for the owner, improve coverage and inspect outcomes independently.
 
-**Bound discussion.** For an ordinary decision, require one anonymous review and a second private ballot when fewer than 80% explicitly say YES or even one objection has proof. A validated challenge blocks directly. With 15 voters, 11 YES and four unsupported NOs require review. Twelve YES and three unsupported NOs can pass immediately. Count abstentions in the denominator. Apply the effective threshold to the final ballot. Unsupported objections alone cannot cause a dispute or another review.
+**Bound discussion.** For an ordinary decision, hold one anonymous review and a second private ballot when any voter says NO or fewer than 80% say YES. A validated challenge blocks directly. Count abstentions in the denominator. Apply the same threshold to the final ballot and to the resolution ballot.
 
-**Explain both sides.** A bare YES cannot tell a reviewer what the voter understood. A proposal to add filtering can cite faster triage without proving the unbuilt feature works. A NO needs a brief reason. Suggest a correction if known. Retain unverified concerns as advice for the owner even when the proposal passes. Require independent evidence before it can block work. Distribute distinct reasons from both sides for inspection without names, vote labels or interim totals. Treat peer explanations as opinions. Recheck them against the proposal and tests. A valid sentence cannot guarantee comprehension.
+**Explain both sides.** A bare YES cannot tell a reviewer what the voter understood. A proposal to add filtering can cite faster triage without proving the unbuilt feature works. A NO needs a brief reason. Suggest a correction if known. Deliver every concern to the owner even when the proposal passes. Require independent evidence before a single NO can block work. Distribute distinct reasons from both sides for inspection without names, vote labels or interim totals. Treat peer explanations as opinions. Recheck them against the proposal and tests. A valid sentence cannot guarantee comprehension.
 
 **Limit escalation.** A persistent dispute can go through independent investigation and one orchestrator resolution proposal with a single vote and no recursive discussion. If unresolved, ask the user. Unlimited discussion encourages imitation and consumes tokens without adding evidence.
 
@@ -68,14 +68,14 @@ The current default is `consensus-v4`. Each required voter submits a private bal
 “Validation encountered an issue” leaves the user guessing which artifact failed or who can fix it. Rewriting `outcome(cells)` in everyday words would also make the function harder to find.
 
 - **Ask when the answer changes the work.** Prefer a few meaningful choices, usually three, and an Other field for free text. Avoid artificial alternatives. Bind each answer to the pending request. A stale button must never authorize a later change.
-- **Make chat the control surface.** Keep built-in chat available. Offer opt-in external channels with separate notification, reply and project-control permissions. Support native choices where available. A shared notification channel must not silently gain authority to approve projects. See [plugin setup](operator-guide.md#communication-plugins).
+- **Make chat the control surface.** Keep built-in chat available. Offer opt-in external channels with separate notification, reply and project-control permissions. Support native choices where available. A shared notification channel must not silently gain authority to approve projects. See [plugin setup](plugins.md).
 - **Make activity legible.** Use stable navigation, accessible names, light and dark themes, and text alongside role colors or status icons. Distinguish waiting, queued, working, voting and waiting for a named dependency. Show the actual in-flight calls. A pending vote for fifteen people does not mean fifteen models are computing.
 
 ## Recovery and measurement
 
 - **Save finished steps.** Show numbered, high-level events and distinguish the last complete checkpoint from live work. Keep detailed evidence in the private journal. A summary can describe a decision but cannot reconstruct a missing file. Resume from a verified checkpoint, retain policy versions and allow unfinished calls to repeat. An equivalent replacement team can continue with compatible bindings. Model outputs can differ after a restart.
 - **Keep the runtime independent of the dashboard.** A local Node.js service and CLI let the same workflow run from a terminal or browser without a separate native CLI build for every OS. Model providers are replaceable. Keep credentials outside project history. A closed browser should not terminate a long task.
-- **Measure the right outcome.** Report raw ballot agreement, effective approvals, disputes, user interventions, incomplete decisions, time, utilization, tokens and cost separately. Check correctness against independent expected outcomes. A wrong unanimous decision gives every voter perfect agreement. A faster run with fewer disputes can still deliver a worse product.
+- **Measure the right outcome.** Report raw ballot agreement, explicit approvals, disputes, user interventions, incomplete decisions, time, utilization, tokens and cost separately. Check correctness against independent expected outcomes. A wrong unanimous decision gives every voter perfect agreement. A faster run with fewer disputes can still deliver a worse product.
 - **Compare like with like.** Keep the brief, team profiles, model bindings, settings and evaluation cases fixed. Start from fresh state. Record the revision, policy and resource contention. If several mechanisms changed, do not attribute the result to one change. One successful benchmark cannot establish 99% reliability.
 
 See [states and checkpoint recovery](decisions-and-recovery.md), [correction limits](corrections.md) and [the operator guide](operator-guide.md).
