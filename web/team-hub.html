@@ -4114,6 +4114,14 @@
       }
       $('thread').scrollTop = $('thread').scrollHeight
     }
+    // The orchestrator model proposes roles from the purpose and answers. Nothing changes until Use suggested team.
+    async function askOrchestrator(button) {
+      button.disabled = true
+      button.textContent = 'Asking the orchestrator…'
+      await send('plan', {}, 'choice')
+      button.disabled = false
+      button.textContent = 'Ask the orchestrator'
+    }
     function choose(action) {
       if (!t.roles.length || confirm('Replace this draft roster and its assignments?')) send(action, {}, 'agents')
     }
@@ -4130,7 +4138,8 @@
         esc(t.purpose) +
         (a ? '\nFirst result · ' + esc(a.first) + '\nPriority · ' + esc(a.focus) : '') +
         '</div><p>' +
-        esc(t.interview.why) +
+        esc(t.suggested?.why || t.interview.why) +
+        (t.suggested ? ' <span class=small>Proposed by the orchestrator model.</span>' : '') +
         '</p>' +
         t.proposal
           .map(
@@ -4144,7 +4153,9 @@
               '</b></div>'
           )
           .join('') +
-        '<p class=small>The first role handles corrections. Your orchestrator stays outside the vote.</p><div class="bar end"><button onclick="choose(\'manual\')">Build manually</button><button class=primary onclick="choose(\'suggest\')">Use suggested team →</button></div>' +
+        '<p class=small>The first role handles corrections. Your orchestrator stays outside the vote.</p><div class="bar end"><button onclick="choose(\'manual\')">Build manually</button>' +
+        (t.suggested ? '' : '<button onclick="askOrchestrator(this)">Ask the orchestrator</button>') +
+        '<button class=primary onclick="choose(\'suggest\')">Use suggested team →</button></div>' +
         (t.roles.length ? '<button class=change onclick="go(\'agents\')">Keep my roster</button>' : '') +
         '</section>'
       $('changeKind').onclick = () => {

@@ -600,4 +600,4 @@ async function chat({
     locks.delete(id)
   }
 }
-module.exports = { chat, complete, file, isBusy: id => locks.has(id), parsePlan, plan }
+module.exports = { chat, complete, jsonObject, file, isBusy: id => locks.has(id), parsePlan, plan }

@@ -285,4 +285,4 @@ function assessDraft(t) {
   }
   return { minSize, n, ready, reason, score }
 }
-module.exports = { planFor, conversation, answer, goodText, freeRole, buildRoster, minSize, assessDraft }
+module.exports = { planFor, conversation, answer, goodText, freeRole, buildRoster, minSize, assessDraft, palette }

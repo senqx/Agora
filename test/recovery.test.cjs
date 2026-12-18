@@ -4,7 +4,7 @@ const test = require('node:test')
 const fs = require('node:fs')
 const path = require('node:path')
 const http = require('node:http')
-const { installation, repo } = require('./helpers.cjs')
+const { installation } = require('./helpers.cjs')
 const voting = require('../src/voting/voting.cjs')
 const disputes = require('../src/voting/disputes.cjs')
 const activity = require('../src/storage/activity.cjs')
@@ -345,7 +345,6 @@ const wait = async (hub, condition, id = 1) => {
 }
 function install(t) {
   const { root, load } = installation(t)
-  fs.cpSync(path.join(repo, 'src'), path.join(root, 'src'), { recursive: true })
   const hub = load('hub').createHub({ host: '127.0.0.1', pages: {} })
   t.after(() => {
     for (const controller of hub.liveRuns.values()) controller.abort()
@@ -1237,4 +1236,73 @@ test('Current consensus discusses every NO, needs 80% explicit YES and escalates
   assert.equal(review(seats(14, { originalVote: 'NO' })), 'Objection')
   assert.equal(review(seats(14, { originalVote: 'UNCERTAIN' })), null)
   assert.equal(review(seats(11, { originalVote: 'UNCERTAIN' })), 'Below 80% explicit support')
+})
+
+test('The orchestrator proposes a draft roster from the team purpose and the user applies it', async t => {
+  const { hub, load } = install(t)
+  const engineers = { name: 'Engineer', count: 9, work: 'Build the board, moves and merges.' }
+  const testers = { name: 'Tester', count: 6, work: 'Write and run browser tests for every move.' }
+  const why = 'Most seats build the game. Testers check moves and merges independently.'
+  // The first reply has 9 members, below the modeled minimum. The orchestrator corrects it once.
+  const replies = [
+    { roles: [engineers], why },
+    { roles: [engineers, testers], why }
+  ]
+  const requests = []
+  const fixture = http.createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    requests.push(JSON.parse(body))
+    const content = JSON.stringify(replies[requests.length - 1])
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }))
+  })
+  await new Promise(done => fixture.listen(0, '127.0.0.1', done))
+  t.after(() => fixture.close())
+  let team = hub.teamCommand({ action: 'create', name: 'Puzzle' })
+  team = hub.teamCommand({
+    action: 'brief',
+    id: team.id,
+    version: team.version,
+    channel: 'chat',
+    model: 'Starter',
+    purpose: 'Build a 2048 puzzle game in one HTML file.'
+  })
+  await assert.rejects(
+    hub.setupCommand({ action: 'plan', id: team.id, version: team.version }),
+    /Assign a model to the orchestrator/
+  )
+  load('registry').save({
+    providers: [{ name: 'local', url: 'http://127.0.0.1:' + fixture.address().port + '/v1' }],
+    bindings: [{ team: '*', target: '*', provider: 'local', model: 'fixture' }]
+  })
+  await assert.rejects(hub.setupCommand({ action: 'plan', id: team.id, version: team.version - 1 }), /Setup changed/)
+  assert.throws(() => hub.teamCommand({ action: 'plan', id: team.id, version: team.version }), /Ask the orchestrator/)
+  team = await hub.setupCommand({ action: 'plan', id: team.id, version: team.version })
+  assert.equal(requests.length, 2)
+  assert.match(requests[0].messages[1].content, /2048 puzzle game/)
+  assert.match(requests[1].messages.at(-1).content, /odd total from 15 to 21/)
+  assert.deepEqual(
+    team.proposal.map(role => [role.name, role.count]),
+    [
+      ['Engineer', 9],
+      ['Tester', 6]
+    ]
+  )
+  assert.equal(team.suggested.why, why)
+  assert.equal(team.roles.length, 0, 'A proposal changes nothing until the user applies it')
+  team = hub.teamCommand({ action: 'suggest', id: team.id, version: team.version })
+  assert.deepEqual(
+    team.roles.map(role => role.name),
+    ['Engineer', 'Tester']
+  )
+  assert.equal(team.members.length, 15)
+  team = hub.teamCommand({
+    action: 'brief',
+    id: team.id,
+    version: team.version,
+    channel: 'chat',
+    model: 'Starter',
+    purpose: 'Build a sudoku game.'
+  })
+  assert.equal(team.suggested, undefined, 'A new purpose discards the old proposal')
 })

@@ -7,6 +7,7 @@ const { requireThat, readBody } = require('./web.cjs')
 const { newMesh, routeFor, trimMesh, changeMesh, methods, checkSwarm, valid } = require('../team/simulator.cjs')
 const { planFor, conversation, answer, goodText, freeRole, buildRoster, assessDraft } = require('../team/setup.cjs')
 const { createEngine } = require('../team/engine.cjs')
+const { proposeRoster } = require('../team/roster.cjs')
 const recovery = require('../storage/recovery.cjs')
 const crypto = require('node:crypto')
 const assignments = require('../team/assignments.cjs')
@@ -92,7 +93,12 @@ function createHub({ host, instance, pages }) {
     let e = engines.get(t.id)
     const { library, ...info } = t
     if (e) return { ...info, stats: e.summary() }
-    return { ...info, interview: conversation(t), proposal: t.channel ? planFor(t).proposal : [], gate: assessDraft(t) }
+    return {
+      ...info,
+      interview: conversation(t),
+      proposal: t.channel ? t.suggested?.roles || planFor(t).proposal : [],
+      gate: assessDraft(t)
+    }
   }
   function topology(t) {
     const engine = engines.get(t.id),
@@ -369,7 +375,8 @@ function createHub({ host, instance, pages }) {
     }
   }
 
-  function teamCommand(c) {
+  // `roster` is the orchestrator proposal from setupCommand. The HTTP body never supplies it.
+  function teamCommand(c, roster) {
     if (c.action === 'create') {
       requireThat(goodText(c.name, 60), 'Enter a team name.')
       requireThat(
@@ -422,6 +429,7 @@ function createHub({ host, instance, pages }) {
     t.lastPet = Math.max(t.lastPet || 0, ...t.members.map(a => a.pet))
     if (c.action === 'answer') {
       answer(t, c)
+      delete t.suggested
     } else if (c.action === 'brief') {
       requireThat(
         goodText(c.purpose, 1200) && goodText(c.model, 60) && ['chat', 'inbox'].includes(c.channel),
@@ -432,14 +440,18 @@ function createHub({ host, instance, pages }) {
         requireThat(goodText(c.managerBrief, 2500), 'Invalid orchestrator profile.')
         t.managerBrief = c.managerBrief.trim()
       }
+      if (t.purpose !== c.purpose.trim()) delete t.suggested
       t.purpose = c.purpose.trim()
       t.model = c.model.trim()
       t.channel = c.channel
     } else {
       requireThat(t.channel, 'Initialize the orchestrator first.')
-      if (c.action === 'suggest') {
+      if (c.action === 'plan') {
+        requireThat(roster, 'Ask the orchestrator for a suggestion.')
+        t.suggested = roster
+      } else if (c.action === 'suggest') {
         if (t.mesh) trimMesh(t.mesh, [])
-        t.roles = planFor(t).proposal
+        t.roles = structuredClone(t.suggested?.roles || planFor(t).proposal)
         t.members = []
         t.repairRole = 0
         t.manual = false
@@ -543,6 +555,17 @@ function createHub({ host, instance, pages }) {
     storeTeams()
     if (t.status === 'live' || t.library) storage.publish(shelf(t))
     return describe(t)
+  }
+  // Setup actions from the browser. A roster proposal waits for the orchestrator model, then
+  // applies only if the draft is unchanged.
+  async function setupCommand(c) {
+    if (c?.action !== 'plan') return teamCommand(c)
+    const t = teams.find(x => x.id === c.id)
+    requireThat(
+      t?.status === 'draft' && t.channel && c.version === t.version,
+      'Setup changed. Reload the page to continue.'
+    )
+    return teamCommand(c, await proposeRoster(t))
   }
   const benchDir = tideglass,
     benchFile = pathLib.join(data, 'Agora-benchmark.json')
@@ -1676,6 +1699,7 @@ function createHub({ host, instance, pages }) {
     groupInfo,
     preferences,
     teamCommand,
+    setupCommand,
     projects: () => projects,
     bench: () => bench
   }

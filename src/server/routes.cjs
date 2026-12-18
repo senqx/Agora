@@ -33,7 +33,7 @@ function createRouter(hub) {
     describe,
     groupInfo,
     preferences,
-    teamCommand
+    setupCommand
   } = hub
   return async function hubRoute(req, res) {
     const send = (data, status = 200, html = false) => {
@@ -291,7 +291,7 @@ function createRouter(hub) {
           body += piece
           requireThat(body.length <= 420000)
         }
-        return send(req.url === '/preferences' ? preferences(JSON.parse(body)) : teamCommand(JSON.parse(body)))
+        return send(req.url === '/preferences' ? preferences(JSON.parse(body)) : await setupCommand(JSON.parse(body)))
       }
       send({ error: 'Unknown route' }, 404)
     } catch (e) {

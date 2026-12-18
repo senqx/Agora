@@ -206,8 +206,7 @@ test('A locked team retains live controls and a failed session cannot write late
 })
 
 test('The audit rejects a different test with the same label as a confirmed failure', t => {
-  const { root, load } = installation(t)
-  fs.cpSync(path.join(repo, 'src'), path.join(root, 'src'), { recursive: true })
+  const { load } = installation(t)
   const storage = load('storage'),
     checks = load('checks'),
     { audit } = load('audit')

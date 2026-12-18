@@ -97,6 +97,7 @@ const runtime = [
   'src/team/assignments.cjs',
   'src/team/engine.cjs',
   'src/team/optimizer.cjs',
+  'src/team/roster.cjs',
   'src/team/setup.cjs',
   'src/team/simulator.cjs',
   'src/voting/disputes.cjs',
