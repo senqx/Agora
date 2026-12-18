@@ -103,7 +103,7 @@ node agora.cjs answer PROJECT_ID REQUEST_ID "Keep the current layout. Fix the re
 node agora.cjs watch PROJECT_ID
 ```
 
-Closing the browser leaves the team running. Keep the service alive while decisions are pending. Use `pause` and `resume` for a temporary break. [Operator direction and recovery](docs/operator-guide.md#operator-direction)
+Closing the browser leaves the team running. Use `pause` and `resume` for a short break. **Resume activity** continues an interrupted session. **Projects → Open activity** suggests a matching team for a saved checkpoint. [Disputed votes and recovery](docs/decisions-and-recovery.md)
 
 </details>
 

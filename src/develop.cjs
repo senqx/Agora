@@ -188,11 +188,19 @@ async function develop({
   availableSkills = [],
   workspace = null,
   originalRequest = '',
+  recording,
+  replayReady,
   inspectRelease = null
 }) {
   const scoped = !!(session.distributed && session.implementation && !session.auditGrid)
   const shared = session.distributed ? require('./browser-review.cjs') : null
   const voting = require('./voting.cjs')
+  if (recording) {
+    const browser = runChecks
+    runChecks = (source, html, signal, ...other) =>
+      recording.effect('browser', [source, html, ...other], () => browser(source, html, signal, ...other))
+    workspace = recording.wrap(workspace, ['read', 'list', 'revision', 'context', 'propose'])
+  }
   if (meter) {
     const browser = runChecks
     runChecks = async (...args) => {
@@ -219,7 +227,17 @@ async function develop({
     if (askUser) askUser = guarded(askUser)
   }
   const pools = new Map()
-  async function request(current, path, body, cancel) {
+  function request(current, path, body, cancel) {
+    if (!recording || !body) return dispatch(current, path, body, cancel)
+    return recording.effect('model', [current.actor, current.mode, body], async () => {
+      const result = await dispatch(current, path, body, cancel)
+      const choice = result.choices?.[0]
+      return {
+        choices: choice ? [{ finish_reason: choice.finish_reason, message: { content: choice.message?.content } }] : []
+      }
+    })
+  }
+  async function dispatch(current, path, body, cancel) {
     if (gate) await gate.wait()
     const { endpoint, provider, actor } = current,
       token = auth(provider)
@@ -325,6 +343,7 @@ async function develop({
     if (!seen.get(spec.provider).data?.some(m => m.id === spec.model))
       throw Error('Missing model ' + spec.model + ' on ' + spec.provider)
   }
+  replayReady?.()
   async function verifyBuild(...args) {
     signal.throwIfAborted()
     try {
@@ -785,7 +804,11 @@ async function develop({
         { role: 'user', content: instruction }
       ]
     }
-    if (current.mode === 'implementation' && pool.structured && process.env.AGORA_IMPLEMENTATION_THINKING === '1') {
+    if (
+      current.mode === 'implementation' &&
+      pool.structured &&
+      (session.implementationThinking ?? process.env.AGORA_IMPLEMENTATION_THINKING === '1')
+    ) {
       body.chat_template_kwargs = { enable_thinking: true }
       body.temperature = 0.6
       body.top_p = 0.95
@@ -1116,7 +1139,10 @@ async function develop({
         local,
         event,
         signal,
-        call: privateReview
+        call: privateReview,
+        askOperator: askUser
+          ? (detail, options) => requestDirection('Disputed decision', detail, maker, votingTicket || ticket, options)
+          : null
       })
       if (decision.notes.length) {
         const advice = [
@@ -1125,8 +1151,11 @@ async function develop({
         if (advice.length)
           event('Advisory notes', advice.join('\n'), { actor: 0, to: maker.id, sourceDecision: decision.id })
       }
-      const notes = authorNotes(decision.comments)
-      if (notes) event('Feedback delivered', notes, { actor: 0, to: maker.id, sourceDecision: decision.id })
+      const comments = authorNotes(decision.comments)
+      if (comments) event('Feedback delivered', comments, { actor: 0, to: maker.id, sourceDecision: decision.id })
+      const notes = [decision.resolution?.action === 'revise' && decision.resolution.reason, comments]
+        .filter(Boolean)
+        .join('\n')
       if (!decision.accepted && required) blocked('Unresolved revision · ' + question)
       return { ...decision, notes }
     }
@@ -1253,7 +1282,8 @@ async function develop({
         ? engineers
         : actors.filter(a => a !== author)
   const versioned = !!(workspace && p.id && (session.staged || prior))
-  const repo = versioned ? changes.repository(p.id, session.id) : null
+  let repo = versioned ? changes.repository(p.id, session.id) : null
+  if (recording) repo = recording.wrap(repo, ['commit'])
   function reservation(file, owner) {
     const before = workspace?.list().some(f => f.name === file) ? workspace.read(file) : ''
     return changes.reserve(file, before, [{ owner }])[0]
@@ -1285,7 +1315,7 @@ async function develop({
       'I need your direction on ' +
       stage +
       '. ' +
-      reason.slice(0, 620) +
+      reason.slice(0, stage === 'Disputed decision' ? 3200 : 620) +
       '\nWhat should the team do next? Your instruction goes directly to the team. We will still check the resulting work.'
     const answer = await askUser(0, text, {
       kind: 'direction',
@@ -2782,7 +2812,7 @@ async function develop({
         null,
         changeSet('Revise ' + label + ' to address the reported issues.', findings)
       )
-    if (!decision?.accepted) {
+    if (!decision?.accepted && !decision?.resolution) {
       const reason = decision
         ? 'The team declined the proposed repair.'
         : 'Correction budget exhausted. ' +

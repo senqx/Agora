@@ -7,6 +7,7 @@ const { requireThat, readBody } = require('./web.cjs')
 const { newMesh, routeFor, trimMesh, changeMesh, methods, checkSwarm, valid } = require('./simulator.cjs')
 const { planFor, conversation, answer, goodText, freeRole, buildRoster, assessDraft } = require('./setup.cjs')
 const { createEngine } = require('./engine.cjs')
+const recovery = require('./recovery.cjs')
 function createHub({ host, instance, pages }) {
   const assignments = require('./assignments.cjs'),
     activity = require('./activity.cjs'),
@@ -31,13 +32,15 @@ function createHub({ host, instance, pages }) {
   function teamState(id, status, stats) {
     const dev = developmentFor(id)
     if (status === 'draft') return 'Setup'
-    if (dev?.running && dev.paused) return 'Paused'
-    if (dev?.running && dev.voting) return 'Voting'
-    if (dev?.running) return dev.waiting ? 'Waiting' : 'Working'
+    if (dev?.running) return dev.workflow?.state || 'Working'
     if (smoke.active.has(id)) return 'Working'
     if (stats.paused) return 'Paused'
     if (stats.active) return 'Working'
-    if (dev?.stage === 'Blocked') return 'Blocked'
+    if (
+      dev?.status === 'Active' &&
+      ['Blocked', 'Interrupted', 'Stopped', 'Ready for inspection'].includes(dev.workflow?.state)
+    )
+      return dev.workflow.state
     if (projects.some(p => !p.deleted && p.team === id && p.status === 'Clarifying')) return 'Waiting'
     return engines.has(id) ? 'Idle' : 'Off'
   }
@@ -782,16 +785,101 @@ function createHub({ host, instance, pages }) {
     return p
   }
 
+  const handoff = require('./handoff.cjs')
+  function exportActivity(id) {
+    const p = projects.find(p => p.id === id && !p.deleted)
+    requireThat(p, 'Unknown project')
+    return handoff.bundle(p, journal(id))
+  }
+  function openActivity({ bundle, name }) {
+    const { suggested, state, targets, preview } = handoff.inspect(bundle)
+    if (name === undefined) return preview
+    requireThat(
+      goodText(name, 60) && !teams.some(t => t.name?.toLowerCase() === name.trim().toLowerCase()),
+      'Choose a unique team name.'
+    )
+    const active = new Set(teams.filter(t => t.status !== 'deleted').map(t => t.id))
+    requireThat(active.size < teamLimit, 'Team limit reached. Change the limit in Hub settings.')
+    let id = 0
+    while (active.has(id)) id++
+    const t = { ...suggested, id, name: name.trim(), orchestrator: control(id) }
+    const { project: original, journal: source } = bundle.data
+    const p = {
+      id: projects.length + 1,
+      team: id,
+      status: 'Active',
+      revision: 1,
+      name: original.name,
+      brief: original.brief,
+      criteria: original.criteria,
+      history: [{ time: new Date().toISOString(), text: 'Restored activity from ' + preview.head + ' with ' + t.name }]
+    }
+    const context = source.recovery.context
+    t.library = {
+      revision: 1,
+      docs: context.availableSkills.map(skill => ({
+        kind: 'skill',
+        name: skill.name,
+        versions: [{ author: 'Restored activity', time: source.sessions.at(-1).start, text: skill.text }],
+        targets: { agents: skill.agents.map(a => t.members[a - 1].pet), roles: [], groups: [] }
+      }))
+    }
+    const registry = require('./registry.cjs'),
+      config = registry.load()
+    const bindings = config.bindings.filter(b => b.team !== String(id))
+    const missing = []
+    for (const target of targets) {
+      const key = target.actor === 'Implementation' ? target.actor : 'A' + String(target.actor).padStart(2, '0')
+      const provider = config.providers.find(x => x.name === target.provider)
+      if (!provider) missing.push(key + ' · ' + target.model)
+      else bindings.push({ team: String(id), target: key, provider: provider.name, model: target.model })
+    }
+    const dest = storage.project(p.id),
+      dir = storage.safe('library', 'team-' + id)
+    requireThat(
+      !fs.existsSync(dest) && !fs.existsSync(teamFile(t)) && !fs.existsSync(dir),
+      'Destination is already in use.'
+    )
+    const slot = teams.findIndex(row => row.id === id),
+      old = teams[slot]
+    const previous = teams.slice()
+    try {
+      const r = handoff.restoreProject(bundle.data, p)
+      atomic(teamFile(t), state)
+      if (old) teams[slot] = t
+      else teams.push(t)
+      bootstrap(t)
+      storage.publish(shelf(t))
+      registry.save({ ...config, bindings })
+      storeTeams()
+      atomic(projectFile, [...projects, p])
+      projects.push(p)
+      remember(r)
+      return { team: id, project: p.id, session: r.sessions.at(-1).id, missing }
+    } catch (e) {
+      engines.get(id)?.close()
+      engines.delete(id)
+      teams.splice(0, teams.length, ...previous)
+      storeTeams()
+      registry.save(config)
+      // Keep any partial data out of future project and team slots.
+      for (const item of [dest, teamFile(t), dir])
+        if (fs.existsSync(item)) renameLocal(item, item + '.incomplete-' + require('node:crypto').randomUUID())
+      throw e
+    }
+  }
   const journalFile = storage.journal
   const liveRuns = new Map(),
     lastActivity = new Map()
   function remember(r) {
     const e = r.events.at(-1)
+    const workflow = activity.workflow(r)
     if (e)
       lastActivity.set(r.project, {
+        workflow,
         paused: !!r.paused,
-        voting: r.events.findLast(x => x.type === 'Voting' || x.type === 'Decision')?.type === 'Voting',
-        waiting: !!r.questions?.length && !Object.values(r.states || {}).some(x => x.status === 'Working'),
+        voting: workflow.state === 'Voting',
+        waiting: workflow.state === 'Waiting',
         stage: e.type,
         time: e.time,
         events: r.events.length
@@ -819,7 +907,14 @@ function createHub({ host, instance, pages }) {
     const file = journalFile(p.id)
     // A live session must stay controllable even if its team no longer passes
     // admission. Only a new start depends on the gate.
-    if (!['pause', 'resume', 'input', 'stop'].includes(c.op))
+    if (liveRuns.get(p.id)?.restoring) throw Error('Restoring the saved activity. Wait for verification.')
+    const live = liveRuns.get(p.id)
+    if (live && ['pause', 'resume', 'suspend', 'input', 'stop'].includes(c.op)) {
+      requireThat(!live.signal.aborted, 'The session is closing.')
+      const allowed = lastActivity.get(p.id)?.workflow.actions || []
+      requireThat(allowed.includes(c.op), 'That action is unavailable in the current state.')
+    }
+    if (!['pause', 'resume', 'input', 'stop', 'suspend'].includes(c.op))
       requireThat(team.admitted(), 'Team does not pass the modeled admission test.')
     if (c.op === 'pause' || c.op === 'resume') {
       const run = liveRuns.get(p.id)
@@ -830,10 +925,14 @@ function createHub({ host, instance, pages }) {
       requireThat(liveRuns.has(p.id), 'No live session')
       return liveRuns.get(p.id).answers.answer(c.request, c.text)
     }
-    if (c.op === 'stop') {
+    if (c.op === 'stop' || c.op === 'suspend') {
       requireThat(liveRuns.has(p.id), 'No running job')
+      if (c.op === 'suspend') {
+        requireThat(c.session === journal(p.id)?.sessions.at(-1)?.id, 'The active session changed.')
+        liveRuns.get(p.id).suspend = true
+      }
       liveRuns.get(p.id).abort()
-      return { ok: true }
+      return c.op === 'suspend' ? live.finished.then(() => ({ ok: true })) : { ok: true }
     }
     requireThat(!liveRuns.has(p.id), 'Already running')
     requireThat(
@@ -867,16 +966,27 @@ function createHub({ host, instance, pages }) {
     const r = old.events
       ? old
       : { project: p.id, team: p.team, actors, mesh: team.channels(), events: [], tickets: [], sessions: [] }
+    const restoring = c.op === 'recover'
+    if (restoring) {
+      requireThat(
+        r.status === 'Interrupted' && r.recovery && r.sessions.at(-1)?.id === c.session,
+        'Select the latest interrupted session.'
+      )
+      recovery.validate(p, r)
+      requireThat(r.team === p.team, 'Restore the original roster through Open activity.')
+    } else if (r.recovery && r.status === 'Interrupted') {
+      throw Error('Recover the interrupted activity before starting another session.')
+    }
     requireThat(
       r.team === p.team && JSON.stringify(actors) === JSON.stringify(r.actors),
       'Roster changed. Start a new project for this roster.'
     )
     requireThat(actors.length % 2 === 1 && actors.length >= 3, 'An odd roster of at least three is required.')
     requireThat(c.registry || goodText(c.model, 140), 'Specify the local model ID.')
-    r.mesh = team.channels()
+    if (!restoring) r.mesh = structuredClone(team.channels())
     const view = shelf(teams.find(t => t.id === p.team))
     const handoffs = assignments.forRun(view, actors, old, require('./registry.cjs').load())
-    const session = {
+    let session = {
       id: r.sessions.length + 1,
       start: new Date().toISOString(),
       model: c.model,
@@ -895,6 +1005,8 @@ function createHub({ host, instance, pages }) {
       }
     }
     session.votingProtocol = require('./voting.cjs').protocol
+    session.disputePolicy = 'margin-v1'
+    session.implementationThinking = process.env.AGORA_IMPLEMENTATION_THINKING === '1'
     session.auditGrid = c.auditGrid === true
     session.resume = c.resume === true
     if (session.resume)
@@ -957,13 +1069,30 @@ function createHub({ host, instance, pages }) {
       session.parent = { session: prior.session, version: prior.version, digest: prior.digest }
     }
     session.mesh = structuredClone(r.mesh)
-    r.sessions.push(session)
+    if (restoring) {
+      recovery.verifyTeam(r, actors, team.channels(), session)
+      const saved = r.sessions.at(-1)
+      session = {
+        ...structuredClone(r.recovery.seed),
+        assignments: session.assignments,
+        implementation: session.implementation,
+        endpoint: session.endpoint,
+        inference: saved.inference || [],
+        utilization: saved.utilization
+      }
+      r.sessions[r.sessions.length - 1] = session
+    } else r.sessions.push(session)
     r.running = true
     r.paused = false
     r.status = 'Connecting'
     storage.ledger(p, r)
+    let recording
     const save = () => {
+      if (recording?.replaying) return
       storage.ledger(p, r, false)
+      r.workflow = activity.workflow(r)
+      if (r.running) session.utilization = meter.summary()
+      recovery.seal(r)
       atomic(file, r)
       remember(r)
     }
@@ -972,6 +1101,8 @@ function createHub({ host, instance, pages }) {
     let ended = false
     const emit = (type, text, data = {}) => {
       if (ended) return { ...data, id: 0, session: session.id, type, text, draftOnly: true }
+      const existing = recording?.consume(type, text, data)
+      if (existing) return existing
       // Details may carry parsed model output. They must never rename or renumber the event.
       const e = { session: session.id, time: new Date().toISOString(), text, ...data, id: r.events.length + 1, type }
       if (data.actor != null) e.model = develop.eventModel(session, e)
@@ -979,7 +1110,7 @@ function createHub({ host, instance, pages }) {
       else if (['Ballot', 'Initial ballot', 'Assessment'].includes(type))
         e.via = activity.route(session.mesh, e.actor, 0)
       else if (e.actor != null && e.to != null) e.via = activity.route(session.mesh, e.actor, e.to)
-      if (type === 'Voting' || type === 'Decision') team.setVoting(type === 'Voting')
+      if (type === 'Voting' || type === 'Decision' || type === 'Disputed') team.setVoting(type === 'Voting')
       activity.transition(r, e)
       r.events.push(e)
       r.status = r.questions?.length && type === 'Dependencies' && !e.agents?.length ? 'Waiting for input' : type
@@ -1001,7 +1132,8 @@ function createHub({ host, instance, pages }) {
       }
       return e
     }
-    const meter = activity.utilization([0, ...actors.map(a => a.id)])
+    const meter = activity.utilization([0, ...actors.map(a => a.id)], undefined, session.utilization)
+    controller.restoring = restoring
     const gate = activity.pauseGate(controller.signal)
     controller.setPaused = (paused, id) => {
       requireThat(id === session.id, 'The active session changed. Refresh the project.')
@@ -1026,11 +1158,13 @@ function createHub({ host, instance, pages }) {
       } while (assistant.isBusy(p.team) && !controller.signal.aborted)
       const db = fs.existsSync(localChat) ? JSON.parse(fs.readFileSync(localChat, 'utf8')) : {}
       const rows = (db[p.id] ??= [])
+      if (messages.at(-1)?.receipt && rows.some(row => row.receipt === messages.at(-1).receipt)) return
       rows.push(...messages)
       rows.splice(0, Math.max(0, rows.length - 100))
       atomic(localChat, db)
     }
     async function askUser(actor, text, details) {
+      const request = r.events.length + 1
       const answer = await controller.answers.ask(actor, text, details)
       if (details?.kind === 'direction') {
         await postToProject(
@@ -1038,6 +1172,7 @@ function createHub({ host, instance, pages }) {
           { role: 'user', text: answer },
           {
             role: 'assistant',
+            receipt: session.id + '-direction-' + request,
             text:
               'I’ll send your direction to the team and resume ' +
               details.stage +
@@ -1053,37 +1188,89 @@ function createHub({ host, instance, pages }) {
     )
     const originalRequest =
       originIndex > 0 && transcript[originIndex - 1].role === 'user' ? transcript[originIndex - 1].text : ''
+    if (!restoring) {
+      const meta = teams.find(t => t.id === p.team)
+      const roles = team.roleNames().map((name, i) => ({ name, color: team.roleColors?.()[i] || '#4485ed' }))
+      const profile = {
+        objective: [p.name, p.brief, p.criteria],
+        teamName: meta.name,
+        purpose: meta.purpose,
+        roles,
+        members: actors.map((a, i) => ({
+          role: roles.findIndex(x => x.name === a.role),
+          pet: a.pet ?? a.id,
+          brief: a.brief,
+          effort: meta.members?.[i]?.effort || 0,
+          ready: true
+        })),
+        repairRole: meta.repairRole || 0,
+        model: meta.model || 'Local model'
+      }
+      recovery.checkpoint(
+        r,
+        session,
+        {
+          originalRequest,
+          managerBrief: view.managerBrief,
+          availableSkills: assignments.teamSkills(view),
+          prior,
+          handoffs
+        },
+        profile
+      )
+    }
+    const saved = r.recovery.context
     const output = name => pathLib.join(storage.dir('projects', String(p.id), 'artifacts', String(session.id)), name)
     const write = (name, body) => {
       controller.signal.throwIfAborted()
+      if (restoring && fs.existsSync(output(name))) {
+        if (fs.readFileSync(output(name), 'utf8') !== body) throw recovery.mismatch('Artifact changed: ' + name)
+        return
+      }
+      if (recording?.replaying) throw recovery.mismatch('Missing artifact: ' + name)
       fs.mkdirSync(pathLib.dirname(output(name)), { recursive: true })
       fs.writeFileSync(output(name), body, { flag: 'wx' })
     }
     const workspace = require('./workspace.cjs').open(p.id)
     const develop = require('./develop.cjs')
-    emit('Connecting', 'Checking ' + session.model + ' on ' + session.endpoint)
+    recording = recovery.recorder(r, restoring, controller.signal)
+    emit('Connecting', 'Checking ' + session.model + ' on ' + r.recovery.seed.endpoint)
     liveRuns.set(p.id, controller)
-    develop({
+    const replayReady = () =>
+      recording.start({
+        answer: controller.answers.answer,
+        ready() {
+          controller.restoring = false
+          const pending = activity.workflow(r)
+          team.setVoting(pending.state === 'Voting')
+          emit('Resumed', 'Continuing the interrupted session.', { actor: 0, previousState: pending.state })
+        }
+      })
+    const work = develop({
       meter,
       gate,
-      originalRequest,
-      managerBrief: view.managerBrief,
-      availableSkills: assignments.teamSkills(view),
+      recording,
+      replayReady,
+      originalRequest: saved.originalRequest,
+      managerBrief: saved.managerBrief,
+      availableSkills: saved.availableSkills,
       workspace,
-      p: c.direction
-        ? { ...structuredClone(p), brief: p.brief + '\nAdditional request for this session: ' + c.direction }
+      p: session.direction
+        ? { ...structuredClone(p), brief: p.brief + '\nAdditional request for this session: ' + session.direction }
         : structuredClone(p),
       r,
       actors,
       session,
       emit,
       write,
-      prior,
-      handoffs,
+      prior: saved.prior,
+      handoffs: saved.handoffs,
       askUser,
       signal: controller.signal,
       auth: registry.auth
     })
+    const job = restoring ? Promise.all([work, recording.done]) : work
+    controller.finished = job
       .then(async () => {
         const approved = r.events.findLast(e => e.session === session.id && e.type === 'Approved')
         if (!approved) throw Error('Missing approved build')
@@ -1113,10 +1300,15 @@ function createHub({ host, instance, pages }) {
         )
         const text =
           'Ready for inspection in ' + folder + ' relative to Agora. ' + launch + ' See README.md in the same folder.'
-        await postToProject({ role: 'assistant', text })
+        await postToProject({ role: 'assistant', text, receipt: session.id + '-ready' })
         emit('Ready for inspection', text)
       })
       .catch(e => {
+        if (recording.replaying) {
+          recording.fail(e)
+          return
+        }
+        if (controller.suspend) return
         for (const t of r.tickets) if (t.session === session.id && !t.done) t.status = 'Blocked'
         emit(
           !controller.signal.aborted && e.code === 'REVIEW_BLOCKED' ? 'Blocked' : 'Stopped',
@@ -1129,6 +1321,14 @@ function createHub({ host, instance, pages }) {
         ended = true
         controller.abort()
         team.setVoting(false)
+        if (recording.replaying || controller.suspend) {
+          liveRuns.delete(p.id)
+          const interrupted = readJournal(p.id)
+          remember(interrupted)
+          return
+        }
+        delete r.recovery
+        delete r.recoveryHash
         r.questions = []
         r.running = false
         r.paused = false
@@ -1146,7 +1346,7 @@ function createHub({ host, instance, pages }) {
         }
       })
       .catch(error => console.error('Could not persist session', error.message))
-    return { ok: true }
+    return restoring ? recording.done.then(() => ({ ok: true, session: session.id })) : { ok: true }
   }
   function readJournal(id) {
     const r = journal(id)
@@ -1277,6 +1477,9 @@ function createHub({ host, instance, pages }) {
     channelsService,
     journal,
     readJournal,
+    exportActivity,
+    openActivity,
+    projectFlow: id => lastActivity.get(id)?.workflow,
     shelf,
     catalog,
     changeCatalog,

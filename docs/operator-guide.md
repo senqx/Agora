@@ -70,7 +70,11 @@ Run commands from the directory containing agora.cjs. A terminal from Codex, Cla
 | projects | Lists project IDs, states and assigned teams. |
 | run PROJECT | Starts one real session. The acknowledgement means the request was accepted. Follow status for the actual result. |
 | status PROJECT | Prints current status and the last journal event once. |
-| stop PROJECT | Aborts outstanding work and records the interruption. The inference server may finish a request already received. |
+| stop PROJECT | Cancel the current session. An inference server may still finish an outstanding request. |
+| suspend PROJECT | Interrupt the current session and keep its recovery checkpoint. |
+| recover PROJECT | Verify and continue the interrupted activity. |
+| save-activity PROJECT FILE.agora.json | Save a private copy of an active or interrupted session. |
+| open-activity FILE.agora.json [--team NAME] | Preview a saved team or restore it to a new team and project. |
 | bridge MODULE PORT | Runs a trusted CommonJS adapter on a separate loopback port. Keep this process running while using it. |
 
 The default port is 4317. Set AGORA_PORT in all relevant terminals before starting the service or querying it. Use `$env:AGORA_PORT='4320'` in PowerShell or `export AGORA_PORT=4320` on Linux. Adjust browser URLs accordingly. Run each workspace command from the installation that owns the server. The CLI checks `.agora-runtime.lock` and sends the expected instance ID with each request to guard against using the wrong copy. The ID is a routing check. It provides no account authentication.
@@ -430,7 +434,7 @@ Run `node agora.cjs audit 4` to inspect project 4. Replace 4 with the project ID
 | The model declines a reasonable proposal | Read the actual wording and reasons. Distinguish missing requirements from ambiguity about workflow. Change the question only for a justified correction. Preserve prior votes and label the changed run. Do not count retries as independent confirmations. |
 | The output ends mid-file | Check context and token limits. Shorten the specification, use a server with a longer context or select a stronger model. Do not accept missing source silently. |
 | Model too slow | Measure completion speed and prompt length. One inference slot serializes 21 requests. For a local server with parallel generation, choose a slot count that fits available memory while retaining enough context per slot. Check actual provider timings for overlapping generation. More slots do not guarantee a shorter round. Share a prompt prefix for caching. Do not hide elapsed time with a prerecorded replay. |
-| Work stops after restarting | Open the journal, preserve any submitted files, inspect the failure, then start a new session or request a correction. The software does not reconstruct unanswered votes. |
+| Work stops after restarting | Open the project and choose Resume activity or run `node agora.cjs recover PROJECT`. Older journals without checkpoints require a new session. [Recovery details](decisions-and-recovery.md) |
 | Approved candidate has defects | Preserve the exact hash and describe the defect. Use a correction request. Keep the project active until a human or independent test confirms it. |
 | Votes appear to agree too often | Inspect shared evidence and model identities. Try a different provider for QA and an independently developed test suite. Consensus alone cannot estimate model accuracy. |
 | No project movement on the map | Enter the project through Projects rather than a team-only URL. Check that the project is active and that the selected URL includes its numeric project ID. Use the Team activity chain to inspect events shorter than the poll interval. |
@@ -602,7 +606,9 @@ Waiting with no named dependency appears as **Waiting**. A named dependency appe
 
 ### Recovery
 
-Use `node agora.cjs run PROJECT_ID --distributed --resume` to request reuse of a compatible, previously approved scope. A fresh model call receives a small checkpoint with the last outcome and task IDs. Full history stays in the journal. A model hitting its generation cap still needs smaller assignments.
+To resume an interrupted workflow, use **Resume activity** or `node agora.cjs recover PROJECT_ID`. See [decisions and recovery](decisions-and-recovery.md) for restoring an activity file to another team.
+
+For legacy integration only, use `node agora.cjs run PROJECT_ID --distributed --resume` to request reuse of a compatible, previously approved scope in a new session. A model hitting its generation cap still needs smaller assignments.
 
 The current recovery implementation verifies the preceding eligible session, objective, provider roster, routing, owner assignments, prior ballot majorities and approved drafts. Integration recovery currently requires the six-selector interface contract. It applies to interrupted component-based work. If the checkpoint is incompatible, planning starts again. Reused decisions are referenced by ID and new decisions receive fresh votes.
 

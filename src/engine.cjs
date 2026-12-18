@@ -803,7 +803,15 @@ function createEngine(file, meta, latestRun, hub) {
       if (req.method === 'GET' && req.url === '/')
         return send(
           panel
-            .replace('/*ACTIVITY_HELPERS*/', () => activity.voteScore.toString() + '\n' + activity.chainHead.toString())
+            .replace(
+              '/*ACTIVITY_HELPERS*/',
+              () =>
+                activity.voteScore.toString() +
+                '\n' +
+                activity.chainHead.toString() +
+                '\n' +
+                storage.milestone.toString()
+            )
             .replace('</html>', () => conversationPanel + '</html>'),
           200,
           'text/html'

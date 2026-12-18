@@ -222,6 +222,13 @@ function verify(chain, expected) {
 }
 function milestone(e) {
   const titles = {
+    Disputed: 'Decision disputed',
+    'Dispute investigation': 'Independent check',
+    'Team blocker': 'Blocker sent to orchestrator',
+    'Resolution proposed': 'Resolution proposed',
+    'Resolution unavailable': 'Resolution vote incomplete',
+    'Dispute resolved': 'Dispute resolved',
+    Resumed: 'Session resumed',
     'Direction applied': 'Your direction applied',
     'Test verification': e.proof?.eligible ? 'Tests verified' : 'Tests returned to QA',
     Layout: 'Layout ready',
@@ -330,24 +337,40 @@ const profiles = view => {
 // The journal and its chain must advance together, including on restart.
 function interrupt(p, r, time = new Date().toISOString()) {
   if (!r.running) return false
+  if (r.recovery) require('./recovery.cjs').validate(p, r)
   ledger(p, r)
   const session = r.sessions.at(-1)
   r.running = false
   r.paused = false
-  r.questions = []
+  if (!r.recovery) r.questions = []
+  if (r.recovery && ['Ready for inspection', 'Stopped', 'Blocked'].includes(r.events.at(-1)?.type)) {
+    delete r.recovery
+    delete r.recoveryHash
+    session.end = time
+    r.questions = []
+    r.status = r.events.at(-1).type
+    r.workflow = require('./activity.cjs').workflow(r)
+    return true
+  }
   r.status = 'Interrupted'
   if (session) session.end = time
-  for (const task of r.tickets) if (task.session === session?.id && !task.done) task.status = 'Blocked'
+  if (!r.recovery) for (const task of r.tickets) if (task.session === session?.id && !task.done) task.status = 'Blocked'
   const event = {
     id: r.events.length + 1,
     session: session?.id,
     time,
     type: 'Interrupted',
-    text: 'The service restarted. No vote was inferred.'
+    text: r.recovery
+      ? 'Session saved. Resume activity to continue from this checkpoint.'
+      : 'The service restarted. No vote was inferred.'
   }
   require('./activity.cjs').transition(r, event)
   r.events.push(event)
   ledger(p, r, false)
+  if (r.recovery) {
+    r.workflow = require('./activity.cjs').workflow(r)
+    require('./recovery.cjs').seal(r)
+  }
   return true
 }
 function renameLocal(from, to) {
@@ -380,6 +403,7 @@ function atomic(file, data) {
   }
 }
 module.exports = {
+  safe,
   readJson,
   migrate,
   catalog,

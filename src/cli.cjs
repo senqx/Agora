@@ -99,7 +99,13 @@ async function main(args) {
   }
   if (op === 'teams')
     return console.table(
-      (await service('/teams')).map(({ id, name, status, overview }) => ({ id, name, status, agents: overview.agents }))
+      (await service('/teams')).map(({ id, name, status, state, overview }) => ({
+        id,
+        name,
+        status,
+        state,
+        agents: overview.agents
+      }))
     )
   if (op === 'projects')
     return console.table(
@@ -235,6 +241,18 @@ async function main(args) {
       })
     )
   }
+  if (op === 'save-activity') {
+    if (!b || args.length !== 3) throw Error('Use save-activity PROJECT FILE.agora.json')
+    const bundle = await service('/activity/' + Number(a))
+    fs.writeFileSync(b, JSON.stringify(bundle), { flag: 'wx', mode: 0o600 })
+    return out({ file: b, head: bundle.data.journal.chain.head, private: true })
+  }
+  if (op === 'open-activity') {
+    if (!a || (args.length !== 2 && (args.length !== 4 || b !== '--team' || !c)))
+      throw Error('Use open-activity FILE.agora.json [--team NAME]')
+    const bundle = JSON.parse(fs.readFileSync(a, 'utf8').replace(/^\uFEFF/, ''))
+    return out(await service('/activity', { bundle, name: c }))
+  }
   if (op === 'chain') return out(await service('/chain/' + Number(a)))
   if (op === 'history') return out(await service('/history/' + Number(a) + (b ? '/' + b : '')))
   if (op === 'answer') return out(await service('/local', { op: 'input', project: +a, request: +b, text: c }))
@@ -310,11 +328,12 @@ async function main(args) {
     if (!['off', 'notify', 'chat'].includes(c)) throw Error('Choose off, notify or chat.')
     return out(await service(route, { id: b, enabled: c !== 'off', inbound: c === 'chat' }))
   }
-  if (op === 'pause' || op === 'resume') {
+  if (['pause', 'resume', 'recover', 'suspend'].includes(op)) {
     const project = Number(a)
     if (!Number.isSafeInteger(project) || project < 1) throw Error('Specify a project ID.')
     const r = await service('/journal/' + project)
-    if (!r.running) throw Error('No active session.')
+    if (op === 'recover' ? !r.workflow?.actions.includes('recover') : !r.running)
+      throw Error('This session cannot ' + op + '.')
     return out(await service('/local', { op, project, registry: true, session: r.sessions.at(-1).id }))
   }
   if (op === 'watch') {
@@ -345,6 +364,7 @@ async function main(args) {
       JSON.stringify(
         {
           status: r.paused ? 'Paused' : r.status,
+          workflow: r.workflow,
           utilization: r.sessions?.at(-1)?.utilization,
           discussion: require('./voting.cjs').summary(r.events || []),
           activity: require('./activity.cjs').chainHead(r.events || [], r.running),
@@ -395,6 +415,9 @@ Development
   status PROJECT                 Show a snapshot
   watch PROJECT                  Follow the activity chain
   pause PROJECT | resume PROJECT | stop PROJECT
+  suspend PROJECT | recover PROJECT   Save and restore an interrupted session
+  save-activity PROJECT FILE.agora.json   Private restart data, including ballots
+  open-activity FILE.agora.json [--team NAME]   Preview or restore with a new team
   repair PROJECT "BUG REPORT"
   chain PROJECT | history PROJECT [KEY]
   finish PROJECT | archive PROJECT | continue PROJECT

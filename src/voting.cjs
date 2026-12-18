@@ -1,7 +1,8 @@
 'use strict'
 // One question, two sealed ballots and exactly one parallel exchange of reasons.
 // Raw messages stay in the operator journal. No journal is forwarded to a model.
-const { randomInt } = require('node:crypto')
+const { createHash } = require('node:crypto')
+const disputes = require('./disputes.cjs')
 const protocol = 'deliberation-v2'
 const record = properties => ({
   type: 'object',
@@ -197,12 +198,9 @@ function mix(rows) {
     const key = reason.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
     if (!distinct.has(key)) distinct.set(key, row.evidence + ' ' + reason)
   }
-  const pool = [...distinct.values()]
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1)
-    ;[pool[i], pool[j]] = [pool[j], pool[i]]
-  }
-  return pool
+  // The order must not reveal seat order or change while restoring an interrupted exchange.
+  const hash = text => createHash('sha256').update(text).digest('hex')
+  return [...distinct.values()].sort((a, b) => (hash(a) < hash(b) ? -1 : 1))
 }
 function compare(first, last, check, version = protocol) {
   const n = first.length,
@@ -253,6 +251,9 @@ function compare(first, last, check, version = protocol) {
 function summary(events) {
   const rows = events.filter(e => e.type === 'Decision' && e.comparison).map(e => e.comparison)
   const count = fn => rows.filter(fn).length
+  const opened = events.filter(e => e.type === 'Disputed').length
+  const resolved = events.filter(e => e.type === 'Dispute resolved')
+  const by = source => resolved.filter(e => e.source === source).length
   const replies = events.filter(e => e.type === 'Read-back result' && e.status)
   const handshakes = {
     completed: replies.length,
@@ -263,6 +264,14 @@ function summary(events) {
   }
   return {
     handshakes,
+    disputes: {
+      opened,
+      pending: opened - resolved.length,
+      checks: by('checks'),
+      evidence: by('evidence'),
+      team: by('team'),
+      operator: by('operator')
+    },
     decisions: rows.length,
     changed: count(x => x.changed),
     switched: rows.reduce((n, c) => n + c.switched, 0),
@@ -348,7 +357,10 @@ async function deliberate({
   signal,
   tests = [],
   submission = evidence,
-  direction = ''
+  direction = '',
+  askOperator,
+  resolutionOf,
+  proposalId
 }) {
   const cards = packet(goal, evidence, check, tests, direction),
     ids = Object.keys(cards)
@@ -356,6 +368,7 @@ async function deliberate({
     question,
     expected: actors.length,
     maker: maker.id,
+    ...(resolutionOf ? { resolutionOf, proposalId } : {}),
     proposal,
     protocol,
     cards,
@@ -383,7 +396,10 @@ async function deliberate({
           ? 'Assess the assigned anonymous claim independently. Give a concrete supporting fact, counterexample or uncertainty. No vote. Return JSON with evidence and reason only.'
           : 'Decide only this question. ' +
             meaning +
-            ' Return JSON. Vote YES unless a concrete blocker is proved. For YES use kind approve, clarify (missing information) or suggest (optional improvement), evidence, reason and empty correction. NO requires either kind failure (required = exact failed test ID such as T2, observed = FAIL) or conflict (required = complete exact E1 clause, observed = directly opposite E2 clause about that same fact). Unsupported claims are advisory. For NO include evidence, reason and an actionable correction. Use at most 16 words per reason. Evaluate only this stage and assignment.')
+            (resolutionOf
+              ? ' Return JSON. Vote NO for unresolved objections or YES for explicit agreement. '
+              : ' Return JSON. Vote YES unless a concrete blocker is proved. ') +
+            'For YES use kind approve, clarify (missing information) or suggest (optional improvement), evidence, reason and empty correction. NO requires either kind failure (required = exact failed test ID such as T2, observed = FAIL) or conflict (required = complete exact E1 clause, observed = directly opposite E2 clause about that same fact). For NO include evidence, reason and an actionable correction. Use at most 16 words per reason. Evaluate only this stage and assignment.')
       const claim = discussion ? claims[i % claims.length] : undefined
       const context = first
         ? ''
@@ -408,7 +424,14 @@ async function deliberate({
       let error = ''
       for (let attempt = 1; attempt <= 2; attempt++) {
         signal.throwIfAborted()
-        const request = await call(a, system, prompt + error, schema, round.signal, stage)
+        let request
+        try {
+          request = await call(a, system, prompt + error, schema, round.signal, stage)
+        } catch (err) {
+          signal.throwIfAborted()
+          if (!resolutionOf || err.code === 'RECOVERY_MISMATCH') throw err
+          return null
+        }
         const { raw, model, truncated } = request
         const meta = { ...base, actor: a.id, stage, model, attempt, raw, truncated, claim }
         let result
@@ -418,7 +441,10 @@ async function deliberate({
         } catch (e) {
           error = '\nInvalid format. ' + (e instanceof SyntaxError ? 'Return a complete JSON object.' : e.message)
           event('Invalid review', error.trim(), meta)
-          if (attempt === 2) throw Error('Invalid ' + stage + ' response from A' + a.id + '. No vote inferred.')
+          if (attempt === 2) {
+            if (resolutionOf) return null
+            throw Error('Invalid ' + stage + ' response from A' + a.id + '. No vote inferred.')
+          }
           continue
         }
         round.signal.throwIfAborted()
@@ -444,16 +470,82 @@ async function deliberate({
       throw err
     }
   }
+  function incomplete() {
+    event('Resolution unavailable', 'The resolution vote is incomplete. No vote was inferred.', {
+      ...base,
+      sourceDecision: resolutionOf
+    })
+    return { id: q.id, accepted: false, unavailable: true, comments: [] }
+  }
   const initial = await phase('initial')
+  if (initial.includes(null)) return incomplete()
   const claims = mix(initial)
   if (!claims.length) throw Error('No claims available for discussion')
   event('Discussion', 'Checking anonymous arguments', { ...base, claims })
   const assessments = await phase('discussion', claims)
+  if (assessments.includes(null)) return incomplete()
   const responses = mix(assessments)
   event('Final voting', 'Final private vote', { ...base, responses })
   const ballots = await phase('final', claims, responses)
+  if (ballots.includes(null)) return incomplete()
   const comparison = compare(initial, ballots, check)
-  const { finalYes, accepted, blocked } = comparison
+  const { finalYes, blocked } = comparison
+  let accepted = comparison.accepted,
+    resolution
+  if (resolutionOf) accepted = disputes.agreement(comparison.raw.finalYes, actors.length)
+  else if (disputes.close(comparison.raw.finalYes, actors.length)) {
+    resolution = await disputes.resolve({
+      actors,
+      maker,
+      question,
+      cards,
+      check,
+      event,
+      signal,
+      call,
+      decision: q.id,
+      ballots,
+      clean: anonymous,
+      digest,
+      askOperator,
+      holdVote: async (plan, proposalId) => {
+        const action =
+          plan.action === 'proceed' ? 'proceed with the unchanged submission' : 'return the submission for revision'
+        const result = await deliberate({
+          actors,
+          goal,
+          event,
+          call,
+          signal,
+          direction,
+          question: 'Adopt the orchestrator’s proposal to ' + action + '?',
+          maker: { id: 0 },
+          evidence:
+            'Proposed action: ' +
+            action +
+            '. ' +
+            plan.reason +
+            '\nOriginal question: ' +
+            question +
+            '\nOriginal item: ' +
+            cards.E2,
+          meaning:
+            'Only vote YES for explicit agreement with the proposed action. Evaluate the proposal against the original objective.',
+          submission: plan.reason,
+          resolutionOf: q.id,
+          proposalId
+        })
+        if (result.comments.length)
+          event('Feedback delivered', result.comments.map(c => anonymous(c.text)).join('\n'), {
+            actor: 0,
+            to: 0,
+            sourceDecision: result.id
+          })
+        return result
+      }
+    })
+    accepted = resolution.action === 'proceed' && !blocked
+  }
   const comments = ballots.filter(b => !b.yes).map(b => ({ from: b.actor, to: maker.id, text: message(b) }))
   const notes = ballots
     .filter(b => b.nonblocking || ['clarify', 'suggest'].includes(b.kind))
@@ -472,8 +564,20 @@ async function deliberate({
     ' supported objections · ' +
     comparison.raw.finalUnsupported +
     ' advisory'
-  event('Decision', label, { ...base, yes: accepted, ballots, maker: maker.id, comments, notes, comparison, protocol })
-  return { id: q.id, accepted, comments, notes, comparison }
+  const resultLabel = resolution ? label + ' · resolved by ' + resolution.source : label
+  event('Decision', resultLabel, {
+    ...base,
+    yes: accepted,
+    ballots,
+    maker: maker.id,
+    comments,
+    notes,
+    comparison,
+    protocol,
+    resolution,
+    resolutionOf
+  })
+  return { id: q.id, accepted, comments, notes, comparison, resolution }
 }
 module.exports = {
   protocol,
@@ -483,6 +587,7 @@ module.exports = {
   compare,
   summary,
   message,
+  anonymous,
   mix,
   testCards,
   examples,

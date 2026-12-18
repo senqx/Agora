@@ -1699,18 +1699,23 @@
       width: 8px;
       height: 8px;
     }
+    .team-card [data-state='Ready for inspection'],
     .team-card [data-state='Working'] {
       --dot: #16b97c;
     }
     .team-card [data-state='Voting'] {
       --dot: #a174ef;
     }
+    .team-card [data-state='Disputed'],
+    .team-card [data-state='Resolving'],
+    .team-card [data-state='Interrupted'],
     .team-card [data-state='Waiting'] {
       --dot: #eda431;
     }
     .team-card [data-state='Setup'] {
       --dot: #4d90ea;
     }
+    .team-card [data-state='Stopped'],
     .team-card [data-state='Blocked'] {
       --dot: #e35b52;
     }
@@ -2099,6 +2104,7 @@
     </form>
   </dialog>
   <dialog id="fileDialog"></dialog>
+  <dialog id="restoreActivity" aria-label="Restore team from activity"></dialog>
   <dialog id="deleteDialog" aria-labelledby="deleteHeading">
     <form id="deleteForm">
       <h2 id="deleteHeading">Delete team?</h2>
@@ -3837,6 +3843,51 @@
         '</small></div></div>'
       )
     }
+    async function previewActivity(file) {
+      if (!file) return
+      if (file.size > 64 * 1024 * 1024) throw Error('Choose an activity file under 64 MB.')
+      const bundle = JSON.parse(await file.text())
+      const preview = await api('/activity', { bundle })
+      const dialog = $('restoreActivity')
+      const suggested = (preview.team || 'Team').slice(0, 48) + ' restored'
+      dialog.innerHTML =
+        '<form id=restoreTeam><h2>Continue ' +
+        esc(preview.name) +
+        '</h2><p>Suggested team · ' +
+        preview.voters +
+        ' voters' +
+        (preview.groups.length
+          ? ' · ' + preview.groups.length + ' group' + (preview.groups.length === 1 ? '' : 's')
+          : ' · Independent seats') +
+        '</p><p>' +
+        preview.roles.map(r => esc(r.name) + ' × ' + r.count).join(' · ') +
+        '</p><p>' +
+        preview.models.map(esc).join(' · ') +
+        '</p><label>New team name<input name=name required maxlength=60 value="' +
+        esc(suggested) +
+        '"></label><p class=guide>Open only activity you trust. This creates a separate project and team. You can check model assignments before resuming.</p>' +
+        '<p role=alert id=restoreError></p><div class=bar><button type=button id=cancelRestore>Cancel</button><button class=primary>Restore team</button></div></form>'
+      $('cancelRestore').onclick = () => dialog.close()
+      $('restoreTeam').onsubmit = async e => {
+        e.preventDefault()
+        const button = e.target.querySelector('.primary')
+        button.disabled = true
+        try {
+          const restored = await api('/activity', { bundle, name: new FormData(e.target).get('name') })
+          if (restored.missing.length) {
+            $('restoreError').textContent = 'Connect the missing models before resuming. ' + restored.missing.join(', ')
+            button.hidden = true
+            $('cancelRestore').textContent = 'Open workspace'
+            $('cancelRestore').onclick = () =>
+              location.assign('/team/' + restored.team + '/?project=' + restored.project + '#workspace')
+          } else location.assign('/team/' + restored.team + '/?project=' + restored.project + '#workspace')
+        } catch (err) {
+          $('restoreError').textContent = err.message
+          button.disabled = false
+        }
+      }
+      dialog.showModal()
+    }
     async function projectPage() {
       const [ps, ts] = await Promise.all([api('/projects'), api('/teams')])
       if (location.hash !== '#projects') return
@@ -3904,6 +3955,13 @@
           (p.run != null && p.run === p.team
             ? '<a class=hub-link href="/team/' + p.run + '/?demo=">Review history</a>'
             : '') +
+          (p.workflow?.actions.some(a => ['save-activity', 'suspend'].includes(a))
+            ? '<a class=hub-link download="project-' +
+              p.id +
+              '.agora.json" title="Includes private ballots and project files" href="/activity/' +
+              p.id +
+              '">Save activity</a>'
+            : '') +
           '<button type=button data-action="delete" aria-label="Delete project ' +
           esc(p.name) +
           '">' +
@@ -3918,7 +3976,7 @@
       const current = ps.filter(p => p.status !== 'Archived'),
         old = ps.filter(p => p.status === 'Archived')
       html(
-        '<div class=narrow><div class=row><h1>Projects</h1><button id=newProjectToggle class=primary aria-controls=newProjectForm aria-expanded="' +
+        '<div class=narrow><div class=row style="flex-wrap:wrap"><h1>Projects</h1><input type=file id=activityFile hidden accept=".json"><button id=openActivity>Open activity</button><button id=newProjectToggle class=primary aria-controls=newProjectForm aria-expanded="' +
           (ps.length ? 'false' : 'true') +
           '">' +
           (ps.length ? '＋ New project' : 'Close form') +
@@ -3946,6 +4004,11 @@
           if (err) err.textContent = e.message
           else fail(e)
         }
+      }
+      $('openActivity').onclick = () => $('activityFile').click()
+      $('activityFile').onchange = e => {
+        previewActivity(e.target.files[0]).catch(fail)
+        e.target.value = ''
       }
       $('newProjectToggle').onclick = () => {
         const form = $('newProjectForm'),

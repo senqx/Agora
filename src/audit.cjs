@@ -3,6 +3,7 @@ const fs = require('node:fs'),
   crypto = require('node:crypto'),
   assert = require('node:assert/strict')
 const voting = require('./voting.cjs')
+const disputes = require('./disputes.cjs')
 // Replay one project journal and verify its ballots, decisions, test approvals and file hashes.
 // Throws on the first inconsistency. Returns a summary of sessions, decisions and files.
 function audit(id) {
@@ -129,7 +130,109 @@ function audit(id) {
       assert.equal(proof.proof.digest, e.authority.digest)
       assert.equal(proof.proof.suiteHash, e.suiteHash)
     }
+    if (e.type === 'Resolution unavailable') {
+      const q = rounds.get(e.decision)
+      assert(
+        q?.resolutionOf === e.sourceDecision &&
+          q?.resolutionOf &&
+          q.session === e.session &&
+          !q.unavailable &&
+          !q.end &&
+          q.voters.size < roster.size,
+        'Invalid incomplete resolution'
+      )
+      q.unavailable = true
+    }
+    if (
+      ['Disputed', 'Dispute investigation', 'Team blocker', 'Resolution proposed', 'Dispute resolved'].includes(e.type)
+    ) {
+      const q = rounds.get(e.sourceDecision)
+      assert(
+        q && !q.end && !q.resolutionOf && q.session === e.session && q.voters.size === roster.size,
+        'Invalid disputed decision'
+      )
+      const ballots = [...q.voters.values()]
+      const raw = ballots.filter(b => b.originalVote === 'YES').length
+      assert(disputes.close(raw, roster.size), 'Dispute outside the margin')
+      if (e.type === 'Disputed') {
+        assert(!q.dispute && e.actor === 0 && roster.has(e.to) && e.to !== q.maker, 'Invalid independent reviewer')
+        const sides = disputes.argumentsFor(ballots, voting.anonymous)
+        assert.deepEqual(e.supporting, sides.supporting)
+        assert.deepEqual(e.opposing, sides.opposing)
+        q.dispute = e
+      } else {
+        assert(q.dispute && !q.resolved, 'Invalid dispute sequence')
+        if (e.type === 'Dispute investigation') {
+          assert(!q.finding && e.actor === q.dispute.to && e.to === 0, 'Invalid investigation')
+          q.finding = e
+        } else if (e.type === 'Team blocker') {
+          assert(
+            q.finding && !q.blocker && e.actor === q.dispute.to && e.to === 0,
+            'Blocker must reach orchestrator once'
+          )
+          q.blocker = e
+        } else if (e.type === 'Resolution proposed') {
+          assert(
+            q.blocker && !q.plan && e.actor === 0 && ['revise', 'proceed'].includes(e.action),
+            'Unexpected resolution'
+          )
+          q.plan = e
+        } else {
+          assert(e.actor === 0 && e.to === q.maker && ['proceed', 'revise'].includes(e.action))
+          if (e.action === 'proceed')
+            assert(
+              q.check?.passed !== false && !ballots.some(b => !b.yes && b.proof),
+              'Cannot waive a verified blocker'
+            )
+          if (e.source === 'checks') assert(q.check?.passed === false && e.action === 'revise' && !q.blocker)
+          else if (e.source === 'evidence')
+            assert(
+              q.check?.passed === true && q.finding?.action === 'confirmed' && !q.blocker && e.action === 'proceed'
+            )
+          else {
+            assert(q.blocker && q.resolutionVote === e.resolutionVote, 'Invalid resolution vote link')
+            const second = rounds.get(q.resolutionVote)
+            if (e.source === 'team') assert(second?.accepted && e.action === q.plan.action && e.reason === q.plan.text)
+            else {
+              const direction = r.events.findLast(
+                x =>
+                  x.id < e.id &&
+                  x.id > q.blocker.id &&
+                  x.type === 'Direction applied' &&
+                  x.stage === 'Disputed decision'
+              )
+              assert(
+                e.source === 'operator' &&
+                  direction &&
+                  direction.text === e.reason &&
+                  (!q.plan || second?.accepted === false || second?.unavailable),
+                'Missing operator direction'
+              )
+              assert.equal(
+                e.action,
+                direction.text === disputes.proceed && !ballots.some(b => !b.yes && b.proof) ? 'proceed' : 'revise'
+              )
+            }
+          }
+          q.resolved = e
+        }
+      }
+    }
     if (e.type === 'Voting') {
+      if (e.resolutionOf) {
+        const parent = rounds.get(e.resolutionOf)
+        assert(
+          parent?.plan &&
+            parent.session === e.session &&
+            parent.plan.id === e.proposalId &&
+            !parent.resolutionVote &&
+            !parent.resolved &&
+            e.maker === 0,
+          'Repeated or unlinked resolution vote'
+        )
+        assert(e.cards.E2.includes(parent.plan.text), 'Resolution text differs from proposal')
+        parent.resolutionVote = e.id
+      }
       if (e.check?.kind === 'suite') {
         const verified = proofs.get(e.check.verification)
         assert(
@@ -154,6 +257,7 @@ function audit(id) {
       assert.equal(e.protocol, r.sessions.find(s => s.id === e.session)?.votingProtocol, 'Protocol mismatch')
       rounds.set(e.id, {
         id: e.id,
+        resolutionOf: e.resolutionOf,
         session: e.session,
         question: e.question,
         voters: new Map(),
@@ -173,6 +277,7 @@ function audit(id) {
       assert(
         [voting.protocol, 'deliberation-v1'].includes(q?.protocol) &&
           !q.end &&
+          !q.unavailable &&
           q.session === e.session &&
           q.question === e.question,
         'Wrong deliberation'
@@ -199,7 +304,7 @@ function audit(id) {
       }
     } else if (e.type === 'Ballot' || e.type === 'Decision') {
       const q = rounds.get(e.decision)
-      assert(q && !q.end, 'Answer missing open question')
+      assert(q && !q.end && !q.unavailable, 'Answer missing open question')
       assert.equal(q.session, e.session)
       assert.equal(q.question, e.question)
       if (e.type === 'Ballot') {
@@ -237,7 +342,20 @@ function audit(id) {
           }
           q.comparison = voting.compare([...q.initial.values()], e.ballots, q.check, q.protocol)
           assert.deepEqual(e.comparison, q.comparison)
-          assert.equal(q.comparison.accepted, e.yes, 'Effective decision mismatch')
+          let expected = q.comparison.accepted
+          assert.equal(e.resolutionOf, q.resolutionOf)
+          if (q.resolutionOf) expected = disputes.agreement(q.comparison.raw.finalYes, roster.size)
+          else if (
+            q.dispute ||
+            (r.sessions.find(s => s.id === e.session)?.disputePolicy &&
+              disputes.close(q.comparison.raw.finalYes, roster.size))
+          ) {
+            assert(q.resolved && e.resolution?.event === q.resolved.id, 'Dispute not resolved')
+            for (const key of ['source', 'action', 'reason', 'resolutionVote', 'sourceDecision'])
+              assert.equal(e.resolution[key], q.resolved[key])
+            expected = q.resolved.action === 'proceed'
+          } else assert(!e.resolution)
+          assert.equal(expected, e.yes, 'Effective decision mismatch')
         } else assert.equal(e.yes, q.yes > roster.size / 2, 'Majority mismatch')
         if (q.maker != null) {
           assert((q.maker === 0 || roster.has(q.maker)) && q.maker === e.maker, 'Mismatched author')
@@ -311,9 +429,18 @@ function audit(id) {
         const first = round.find(e => e.type === 'Ballot')
         const defaultApprovals = round.filter(e => e.type === 'Ballot' && e.yes && e.defaulted).length
         const complete = new Set(dispatched.map(e => e.actor)).size === roster.size
-        if (session.end && q.comments) assert(q.delivered, 'Feedback delivery missing')
+        if (session.end && q.comments && events.at(-1)?.type !== 'Interrupted')
+          assert(q.delivered, 'Feedback delivery missing')
         return {
+          id: q.id,
           question: q.question,
+          accepted: q.accepted,
+          resolutionOf: q.resolutionOf,
+          resolution: q.resolved && {
+            source: q.resolved.source,
+            action: q.resolved.action,
+            vote: q.resolved.resolutionVote
+          },
           comparison: q.comparison,
           author: q.maker,
           comments: q.comments,

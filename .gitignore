@@ -10,6 +10,7 @@
 *.gguf
 *.safetensors
 *.key
+*.agora.json
 *.pem
 
 # Benchmarks, tests and packaged output

@@ -112,15 +112,21 @@ function createRouter(hub) {
         requireThat(req.method === 'POST' && req.headers.origin === 'http://' + host, 'Local panel only')
         return send(changeCatalog(await readBody(req)))
       }
+      const activity = req.url.match(/^\/activity\/(\d+)$/)
+      if (activity && req.method === 'GET') return send(hub.exportActivity(+activity[1]))
+      if (req.url === '/activity' && req.method === 'POST') {
+        requireThat(req.headers.origin === 'http://' + host, 'Local panel only')
+        return send(hub.openActivity(await readBody(req, 64 * 1024 * 1024)))
+      }
       if (req.url === '/local' && req.method === 'POST') {
         requireThat(req.headers.origin === 'http://' + host, 'Local panel only')
         const c = await readBody(req, 65536)
         requireThat(
           (['stop', 'input'].includes(c.op) || c.registry === true) &&
-            ['start', 'repair', 'pause', 'resume', 'stop', 'input'].includes(c.op),
+            ['start', 'repair', 'pause', 'resume', 'stop', 'input', 'recover', 'suspend'].includes(c.op),
           'Invalid command'
         )
-        return send(projectRuntime(c))
+        return send(await projectRuntime(c))
       }
       const blocks = req.url.match(/^\/chain\/(\d+)$/)
       if (blocks) {
@@ -147,7 +153,11 @@ function createRouter(hub) {
         return send(files[3] ? { content: tree.read(files[3]) } : tree.index())
       }
       const history = req.url.match(/^\/journal\/(\d+)$/)
-      if (history && req.method === 'GET') return send(readJournal(+history[1]))
+      if (history && req.method === 'GET') {
+        const r = readJournal(+history[1])
+        // Recovery data is private and can be large. Only export it on explicit request.
+        return send({ ...r, recovery: undefined, recoveryHash: undefined })
+      }
       const art = req.url.match(/^\/artifact\/(\d+)\/(\d+)\/(\d+)$/)
       if (art && req.method === 'GET') {
         const source = fs.readFileSync(storage.artifact(art[1], art[2], art[3]))
@@ -167,7 +177,13 @@ function createRouter(hub) {
         return res.end(source)
       }
       if (req.url === '/projects') {
-        if (req.method === 'GET') return send(hub.projects().filter(p => !p.deleted))
+        if (req.method === 'GET')
+          return send(
+            hub
+              .projects()
+              .filter(p => !p.deleted)
+              .map(p => ({ ...p, workflow: hub.projectFlow(p.id) }))
+          )
         requireThat(req.method === 'POST' && req.headers.origin === 'http://' + host, 'Local panel only')
         return send(projectCommand(await readBody(req)))
       }

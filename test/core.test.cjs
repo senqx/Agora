@@ -857,7 +857,8 @@ test('Versioned workflow promotes only accepted source, keeps candidate diffs an
     'workspace',
     'storage',
     'browser-review',
-    'voting'
+    'voting',
+    'disputes'
   ])
   const develop = load('develop'),
     workspace = load('workspace').open(1)

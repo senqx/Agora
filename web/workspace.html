@@ -7932,7 +7932,11 @@
       const p = activeProject(),
         r = journalData
       if (!p) return ''
-      return (historical() ? 'History' : r?.paused ? 'Paused' : r?.running ? 'Live' : p.status) + ' · ' + p.name
+      return (
+        (historical() ? 'History' : r?.workflow?.state || (r?.paused ? 'Paused' : r?.running ? 'Live' : p.status)) +
+        ' · ' +
+        p.name
+      )
     }
     function statusLine(e) {
       const a = e.actor ? 'A' + String(e.actor).padStart(2, '0') + ' · ' : ''
@@ -8053,7 +8057,7 @@
         : ''
       modal(
         q.kind === 'direction' ? 'Orchestrator · Your direction needed' : 'Orchestrator · ' + namedAgent(q.actor),
-        '<p>' +
+        '<p style="white-space:pre-wrap;overflow-wrap:anywhere">' +
           esc(q.text) +
           '</p><form id=inputAnswer>' +
           choices +
@@ -8144,8 +8148,13 @@
             (journalData.paused ? 'resume' : 'pause') +
             '\')">' +
             runControl(journalData.paused) +
-            '</button>'
-          : '<button onclick="modelSetup()">Local model</button>'
+            '</button>' +
+            (journalData.paused
+              ? '<button title="Save the checkpoint and release this team" onclick="runLocal(\'suspend\')">Suspend</button>'
+              : '')
+          : journalData?.workflow?.actions.includes('recover')
+            ? '<button onclick="runLocal(\'recover\')">Resume activity</button>'
+            : '<button onclick="modelSetup()">Local model</button>'
       checkpointChain(projectSlice(), pendingInput() + transport)
       text('queueHint', projectStatus())
       if (journalData?.running)
@@ -8342,13 +8351,29 @@
       const r = journalData
       el.innerHTML =
         (pendingInput() || '') +
-        (!historical() && !r?.running && r?.events?.some(x => x.type === 'Submitted')
+        (!historical() &&
+        !r?.running &&
+        !r?.workflow?.actions.includes('recover') &&
+        r?.events?.some(x => x.type === 'Submitted')
           ? '<button onclick="requestRevision()">Request correction</button>'
           : '')
-      $('proposeBtn').innerHTML = r?.running ? runControl(r.paused) : historical() ? 'History' : 'Start development'
+      const recover = !historical() && r?.workflow?.actions.includes('recover')
+      $('proposeBtn').innerHTML = r?.running
+        ? runControl(r.paused)
+        : historical()
+          ? 'History'
+          : recover
+            ? 'Resume activity'
+            : 'Start development'
       $('proposeBtn').disabled = false
       $('proposeBtn').onclick = () =>
-        r?.running ? runLocal(r.paused ? 'resume' : 'pause') : historical() ? projectLog() : modelSetup()
+        r?.running
+          ? runLocal(r.paused ? 'resume' : 'pause')
+          : historical()
+            ? projectLog()
+            : recover
+              ? runLocal('recover')
+              : modelSetup()
     }
     // General team pages follow their own live run. Explicit project URLs stay pinned.
     function followedProject() {
@@ -8419,63 +8444,6 @@
     }
     function latestProjectDock() {
       checkpointChain(journalData.events, '')
-    }
-    function milestone(e) {
-      const titles = {
-        'Test verification': e.proof?.eligible ? 'Tests verified' : 'Tests returned to QA',
-        'Read-back result': e.status === 'unconfirmed' ? 'Check understanding' : null,
-        'Action plan': 'Action plan',
-        Consultation: 'Team feedback',
-        'Plan ready': 'Plan ready',
-        'Skill proposal': 'Project skill',
-        'Plan rationale': 'Plan revised',
-        'Pilot failed': 'Pilot failed',
-        Voting: 'Proposed',
-        Decision: e.yes ? 'Accepted' : 'Rejected',
-        Assigned: 'Assigned',
-        'Task completed': 'Task completed',
-        'Tests approved': 'Tests approved',
-        'Test results': 'Test results',
-        Submitted: 'Implementation submitted',
-        Approved: 'Approved',
-        Blocked: 'Blocked',
-        Stopped: 'Stopped',
-        Interrupted: 'Interrupted',
-        'Ready for inspection': 'Ready for inspection',
-        'Waiting for input': 'Input requested',
-        'Input received': 'Input received',
-        'Operator finding': 'Issue reported'
-      }
-      const type = titles[e.type]
-      if (!type) return null
-      const text =
-        e.type === 'Submitted'
-          ? 'Version ' + e.version + ' submitted for review'
-          : e.type === 'Test results' && Array.isArray(e.results)
-            ? (e.passedCount ?? e.results.filter(x => x.passed).length) + ' of ' + e.results.length + ' checks passed'
-            : e.type === 'Tests approved'
-              ? e.text.split(' · ')[0]
-              : e.question || e.text || type
-      const detail = {
-        type,
-        event: e.id,
-        time: e.time,
-        session: e.session,
-        agent: e.maker ?? e.actor ?? 0,
-        ticket: e.ticket,
-        assignedTo: e.to,
-        version: e.version,
-        summary: text.slice(0, 400)
-      }
-      if (e.type === 'Voting' && e.proposal?.summary) {
-        const summary = e.proposal.summary.trim()
-        if (!/[{}<>]|^\x60\x60\x60/.test(summary)) detail.purpose = summary.split('\n')[0].slice(0, 220)
-      }
-      if (e.type === 'Decision') {
-        detail.proposalEvent = e.decision
-        detail.outcome = e.text
-      }
-      return detail
     }
     function utilizationLabel(session) {
       const u = session?.utilization
@@ -8558,7 +8526,10 @@
             sub: 'Orchestrator',
             detail: []
           })
-        const m = milestone(e)
+        const m =
+          e.type === 'Read-back result' && e.status === 'unconfirmed'
+            ? { type: 'Check understanding', agent: e.actor, summary: e.text }
+            : milestone(e)
         const pending = rounds.get(e.decision)
         if (pending && ['Discussion', 'Final voting'].includes(e.type)) {
           pending.phase = e.type
@@ -8574,7 +8545,10 @@
         if (!m) continue
         const who = m.agent ? agent(m.agent) : 'Orchestrator'
         const item = {
-          e: { ...e, text: m.summary },
+          e: {
+            ...e,
+            text: ['Team blocker', 'Resolution proposed', 'Dispute resolved'].includes(e.type) ? e.text : m.summary
+          },
           title: m.type,
           sub: m.type === 'Task completed' ? m.summary : e.type === 'Decision' ? e.text : who,
           detail: [],
@@ -8585,6 +8559,14 @@
             e.id,
             Object.assign(item, { received: 0, phase: e.protocol ? 'Initial voting' : 'Voting', initial: new Map() })
           )
+        if (e.type === 'Resolution unavailable') {
+          const proposal = rounds.get(e.decision)
+          if (proposal) proposal.phase = 'Incomplete vote'
+        }
+        if (e.type === 'Disputed') {
+          const proposal = rounds.get(e.sourceDecision)
+          if (proposal) proposal.phase = 'Disputed'
+        }
         if (e.type === 'Decision') {
           const vote = rounds.get(e.decision)
           if (vote) {
@@ -8660,7 +8642,9 @@
           : ''
       el.dataset.mode = 'checkpoints'
       el.innerHTML =
-        '<div class=chainHeading><b>Team activity</b>' +
+        '<div class=chainHeading><b>Team activity' +
+        (!historical() && journalData.workflow ? ' · ' + esc(journalData.workflow.state) : '') +
+        '</b>' +
         utilizationLabel(journalData.sessions?.find(s => s.id === events.at(-1)?.session)) +
         '<span title="' +
         esc(line) +
@@ -8766,18 +8750,35 @@
           '<small>' +
             esc(activeProject()?.name || 'Project') +
             ' · Block ' +
-            button.dataset.check +
+            (Number(button.dataset.check) + 1) +
             ' · ' +
             esc(new Date(e.time).toLocaleString()) +
             ' · <a download=activity.json href="/chain/' +
             followedProject() +
-            '">Activity JSON</a>' +
+            '">Activity summary</a>' +
+            (journalData.workflow?.actions.some(a => ['recover', 'suspend'].includes(a))
+              ? ' · <a download="project-' +
+                followedProject() +
+                '.agora.json" href="/activity/' +
+                followedProject() +
+                '" title="Includes private ballots and project files">Save private activity</a>'
+              : '') +
             '</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">' +
             esc(e.question || e.text) +
             '</p><b>' +
             esc(sub) +
             '</b>' +
             comparison +
+            (e.supporting
+              ? '<h4>Arguments for</h4><p>' +
+                e.supporting.map(esc).join('<br>') +
+                '</p><h4>Arguments against</h4><p>' +
+                e.opposing.map(esc).join('<br>') +
+                '</p>'
+              : '') +
+            (result?.resolution
+              ? '<p>Resolved by ' + esc(result.resolution.source) + ' · ' + esc(result.resolution.reason) + '</p>'
+              : '') +
             (e.cards?.E4
               ? '<details><summary>Executable checks</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">' +
                 esc(e.cards.E4) +

@@ -1,0 +1,448 @@
+'use strict'
+const assert = require('node:assert/strict')
+const test = require('node:test')
+const fs = require('node:fs')
+const path = require('node:path')
+const http = require('node:http')
+const { installation, repo } = require('./helpers.cjs')
+const voting = require('../src/voting.cjs')
+const disputes = require('../src/disputes.cjs')
+const activity = require('../src/activity.cjs')
+const yes = { vote: 'YES', kind: 'approve', reason: 'The widget is visible.', evidence: 'E2', correction: '' }
+const no = {
+  vote: 'NO',
+  kind: 'conflict',
+  reason: 'A01 voted no. The widget is hidden.',
+  evidence: 'E2',
+  required: 'Visible.',
+  observed: 'Hidden.',
+  correction: 'Restore visibility.'
+}
+const assessment = { reason: 'Check the visible state.', evidence: 'E2' }
+const proposal = { action: 'proceed', reason: 'Keep the single visible widget as submitted.' }
+test('Workflow projects durable states and counts a partial vote through restart', () => {
+  const r = { running: true, questions: [], events: [], states: {} }
+  const update = (type, extra = {}) => {
+    r.events.push({ id: r.events.length + 1, type, ...extra })
+    return activity.workflow(r).state
+  }
+  assert.equal(update('Connecting'), 'Connecting')
+  assert.equal(update('Objective'), 'Working')
+  assert.equal(update('Voting', { expected: 15, protocol: 'deliberation-v2' }), 'Voting')
+  update('Final voting', { decision: 3 })
+  for (let seat = 1; seat <= 14; seat++) update('Ballot', { decision: 3, actor: seat })
+  r.paused = true
+  assert.deepEqual(activity.workflow(r).actions, ['resume', 'suspend', 'stop'])
+  r.paused = false
+  r.running = false
+  r.recovery = {}
+  assert.equal(update('Interrupted'), 'Interrupted')
+  r.running = true
+  assert.equal(update('Resumed'), 'Voting')
+  assert.match(activity.chainHead(r.events, true).working, /14\/15/)
+  assert.equal(update('Disputed', { sourceDecision: 3 }), 'Disputed')
+  assert.equal(update('Team blocker', { sourceDecision: 3 }), 'Resolving')
+  r.questions = [{ id: 30, kind: 'direction' }]
+  assert.equal(update('Waiting for input'), 'Waiting')
+  assert(activity.workflow(r).actions.includes('input'))
+  r.questions = []
+  assert.equal(update('Decision', { yes: true }), 'Working')
+  r.running = false
+  assert.equal(update('Ready for inspection'), 'Ready for inspection')
+})
+test('Recovery replays parallel browser responses in completion order and refuses changed inputs', async () => {
+  const replay = require('../src/recovery.cjs')
+  const r = { actors: [], tickets: [], events: [] }
+  replay.checkpoint(r, { id: 1 }, {}, {})
+  const signal = new AbortController().signal
+  const live = replay.recorder(r, false, signal)
+  const echo = async (recording, name, run) => {
+    const value = await recording.effect('browser', [name], run)
+    const old = recording.consume('Testing', value, { actor: 0 })
+    if (!old) r.events.push({ type: 'Testing', actor: 0, text: value, id: r.events.length + 1 })
+  }
+  const first = Promise.withResolvers()
+  const late = echo(live, 'a', () => first.promise)
+  await echo(live, 'b', async () => 'second')
+  first.resolve('first')
+  await late
+  const original = structuredClone(r)
+  const repeat = replay.recorder(r, true, signal)
+  const avoid = () => assert.fail('repeated an external operation')
+  const jobs = [echo(repeat, 'a', avoid), echo(repeat, 'b', avoid)]
+  repeat.start({ ready() {} })
+  await Promise.all([...jobs, repeat.done])
+  assert.deepEqual(
+    r.events.map(e => e.text),
+    ['second', 'first']
+  )
+  const bad = replay.recorder(original, true, signal)
+  const wrong = bad.effect('browser', ['changed'], avoid)
+  bad.start({ ready: avoid })
+  await Promise.all([assert.rejects(wrong, /Cannot recover/), assert.rejects(bad.done, /Cannot recover/)])
+})
+
+test('A previously refused workspace request keeps its place even if the file now exists', async () => {
+  const replay = require('../src/recovery.cjs')
+  const r = { tickets: [], events: [] }
+  replay.checkpoint(r, { id: 1 }, {}, {})
+  const signal = new AbortController().signal
+  const live = replay.recorder(r, false, signal)
+  const files = {
+    read() {
+      throw Object.assign(Error('Not found'), { code: 'ENOENT' })
+    }
+  }
+  assert.throws(() => live.wrap(files, ['read']).read('draft.md'), { code: 'ENOENT' })
+  files.read = () => 'draft'
+  assert.equal(live.wrap(files, ['read']).read('draft.md'), 'draft')
+  const repeat = replay.recorder(r, true, signal)
+  const copy = repeat.wrap({ read: () => 'edited' }, ['read'])
+  repeat.start({ ready() {} })
+  assert.throws(() => copy.read('draft.md'), { code: 'ENOENT' })
+  assert.equal(copy.read('draft.md'), 'draft')
+  await repeat.done
+  assert.equal(copy.read('draft.md'), 'edited')
+})
+
+test('Close votes use inclusive integer bounds on raw support', () => {
+  for (const [n, low, high] of [
+    [5, 2, 3],
+    [15, 6, 9],
+    [21, 9, 12],
+    [101, 41, 60]
+  ]) {
+    assert(
+      !disputes.close(low - 1, n) && disputes.close(low, n) && disputes.close(high, n) && !disputes.close(high + 1, n)
+    )
+    assert(!disputes.agreement(high, n) && disputes.agreement(high + 1, n))
+  }
+})
+async function split({
+  check,
+  action = 'proceed',
+  second = 5,
+  operator,
+  invalid = false,
+  confirmed = false,
+  first = 3
+} = {}) {
+  const log = []
+  const actors = [1, 2, 3, 4, 5].map(id => ({ id, role: id === 5 ? 'Tester' : 'Engineer' }))
+  const result = await voting.deliberate({
+    actors,
+    question: 'Does the widget meet the specification?',
+    maker: actors[0],
+    goal: 'Display the widget',
+    evidence: 'The widget is rendered.',
+    meaning: 'Review the item.',
+    check,
+    signal: new AbortController().signal,
+    call: async (a, system, prompt, schema, signal, stage) => {
+      assert.doesNotMatch(prompt, /A01|voted no|3–2/)
+      const isSecond = prompt.includes('Adopt the orchestrator')
+      if (isSecond && second === null && a.id === 1) return { raw: 'invalid' }
+      const value =
+        stage === 'discussion'
+          ? assessment
+          : stage === 'investigation'
+            ? { action: confirmed ? 'confirmed' : 'unresolved', reason: 'The visibility test ran against the widget.' }
+            : stage === 'resolution'
+              ? invalid
+                ? {}
+                : { ...proposal, action }
+              : a.id <= (isSecond ? second : first)
+                ? yes
+                : no
+      return { raw: JSON.stringify(value), model: a.id === 5 ? 'different' : 'base' }
+    },
+    event: (type, text, data) => {
+      const e = { type, text, ...data, id: log.length + 1 }
+      log.push(e)
+      return e
+    },
+    askOperator: operator
+  })
+  return { result, log }
+}
+test('A close split produces one independent check, blocker and private resolution vote', async () => {
+  const { result, log } = await split()
+  assert.equal(result.comparison.finalYes, 5)
+  assert.equal(result.comparison.raw.finalYes, 3)
+  assert.equal(result.resolution.source, 'team')
+  assert.equal(voting.summary(log).disputes.team, 1)
+  assert.equal(
+    voting.summary(
+      log.slice(
+        0,
+        log.findIndex(e => e.type === 'Team blocker')
+      )
+    ).disputes.pending,
+    1
+  )
+  assert.equal(result.accepted, true)
+  const blocker = log.find(e => e.type === 'Team blocker')
+  assert.equal(blocker.actor, 5)
+  assert.equal(blocker.to, 0)
+  assert.match(blocker.text, /Arguments for[\s\S]+Arguments against/)
+  assert.equal(log.filter(e => e.type === 'Voting').length, 2)
+  assert.equal(log.filter(e => e.type === 'Disputed').length, 1)
+  assert.equal(log.filter(e => e.type === 'Resolution proposed').length, 1)
+  assert.equal(log.at(-1).decision, 1)
+  assert.equal((await split({ action: 'revise' })).result.accepted, false)
+  assert.equal((await split({ first: 4 })).result.resolution, undefined)
+})
+test('No vote can bypass checks and no disputed resolution can recursively vote', async () => {
+  let calls = 0
+  const operator = async () => {
+    calls++
+    return 'Use a single visible control.'
+  }
+  const blocked = await split({ check: { passed: false, text: 'Missing status' } })
+  assert(!blocked.result.accepted && !blocked.log.some(e => e.type === 'Resolution proposed'))
+  const passing = await split({ check: { passed: true, text: 'Visible' }, confirmed: true })
+  assert(passing.result.accepted && passing.result.resolution.source === 'evidence')
+  for (const options of [{ second: 3 }, { second: 1 }, { invalid: true }, { second: null }]) {
+    const { log, result } = await split({ ...options, operator })
+    assert.equal(result.accepted, false)
+    assert.equal(result.resolution.source, 'operator')
+    assert.equal(log.filter(e => e.type === 'Voting').length, options.invalid ? 1 : 2)
+    assert(!log.some(e => e.question?.includes('single visible control')))
+  }
+  assert.equal(calls, 4)
+})
+const wait = async (hub, condition, id = 1) => {
+  for (let i = 0; i < 2400; i++) {
+    const r = hub.journal(id)
+    if (condition(r)) return r
+    if (!hub.liveRuns.has(id)) throw Error('Session ended at ' + JSON.stringify(r.events.at(-1)))
+    await new Promise(done => setTimeout(done, 15))
+  }
+  throw Error('Timed out at ' + JSON.stringify(hub.journal(id).events.at(-1)))
+}
+function install(t) {
+  const { root, load } = installation(t)
+  fs.cpSync(path.join(repo, 'src'), path.join(root, 'src'), { recursive: true })
+  const hub = load('hub').createHub({ host: '127.0.0.1', pages: {} })
+  t.after(() => {
+    for (const controller of hub.liveRuns.values()) controller.abort()
+    for (const engine of hub.engines.values()) engine.close()
+  })
+  return { hub, root, load }
+}
+function setup(hub) {
+  let team = hub.teamCommand({ action: 'create', name: 'Alpha' })
+  function apply(action, data) {
+    team = hub.teamCommand({ action, id: team.id, version: team.version, ...data })
+  }
+  apply('brief', {
+    channel: 'chat',
+    model: 'Starter',
+    purpose: 'Build accessible web applications',
+    managerBrief: 'Keep work moving.'
+  })
+  apply('manual')
+  for (const name of ['Engineer', 'Planner', 'Tester']) apply('role', { index: -1, name, color: '#123456' })
+  apply('add', { count: 15, role: 0 })
+  for (let index = 0; index < 15; index++)
+    apply('agent', {
+      index,
+      role: index === 1 ? 1 : index === 2 ? 2 : 0,
+      brief: 'Review carefully seat ' + (index + 1),
+      effort: 0
+    })
+  apply('launch')
+  const engine = hub.engines.get(0)
+  engine.channels({
+    op: 'roster',
+    name: 'Core',
+    group: 0,
+    ids: [1, 2, 3],
+    version: 0,
+    revision: engine.policyRevision()
+  })
+  hub.projectCommand({
+    action: 'create',
+    team: 0,
+    name: 'Example',
+    brief: 'Build an accessible widget',
+    criteria: 'Show the word Fixture'
+  })
+}
+test(
+  'A restarted team continues a partial vote and restores the exact pending user question',
+  { timeout: 140000 },
+  async t => {
+    const { hub, load } = install(t)
+    setup(hub)
+    let final = 0,
+      plans = 0,
+      attempts = 0,
+      first = 0,
+      investigations = 0,
+      handoff = 0
+    const fixture = http.createServer(async (req, res) => {
+      if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'fixture' }] }))
+      let request = ''
+      for await (const b of req) request += b
+      const [system, user] = JSON.parse(request).messages.map(m => m.content)
+      let content = 'The widget is ready.'
+      if (system.includes('Independently check the contested')) {
+        investigations++
+        content = { action: 'unresolved', reason: 'The specification has no visual reference.' }
+      } else if (system.includes('Weigh both sides')) {
+        attempts++
+        content = proposal
+      } else if (system.includes('Confirm the assignment'))
+        content = {
+          plan: 'Complete the assigned task.',
+          answer: user.includes('Proposal') ? 'task plan' : 'integrated build'
+        }
+      else if (system.includes('Assess the assigned')) content = assessment
+      else if (system.includes('All supplied documents')) {
+        if (user.includes('Anonymous arguments and independent checks')) {
+          final++
+          if (final === 15) return
+          if (user.includes('meet the acceptance criteria for handoff?') && ++handoff === 15) return
+          const n = final > 15 ? final - 1 : final
+          content = n <= 30 && (n - 1) % 15 < 7 ? no : yes
+        } else {
+          first++
+          content = yes
+        }
+      } else if (user.startsWith('Suggest project skills'))
+        content = { skills: [{ name: 'Validation', guide: 'Inspect results', agents: [1] }] }
+      else if (user.includes('As Planner')) {
+        plans++
+        content = { plan: 'Deliver widget', tasks: [{ title: 'Widget', owner: 1, work: 'Make a widget', after: [] }] }
+      } else if (user.includes('Write executable browser tests'))
+        content = [{ name: 'Load', steps: [['text', 'body', 'Fixture']] }]
+      else if (user.includes('Return only a complete standalone'))
+        content = '<!doctype html><html><body>Fixture</body></html>'
+      res.end(
+        JSON.stringify({
+          choices: [
+            {
+              message: { content: typeof content === 'string' ? content : JSON.stringify(content) },
+              finish_reason: 'stop'
+            }
+          ]
+        })
+      )
+    })
+    await new Promise(done => fixture.listen(0, '127.0.0.1', done))
+    t.after(() => {
+      fixture.closeAllConnections()
+      fixture.close()
+    })
+    const config = {
+      providers: [{ name: 'local', url: 'http://127.0.0.1:' + fixture.address().port + '/v1' }],
+      bindings: [{ team: '*', target: '*', provider: 'local', model: 'fixture' }]
+    }
+    load('registry').save(config)
+    const command = (op, extra = {}) => hub.projectRuntime({ op, registry: true, project: 1, session: 1, ...extra })
+    const suspend = async () => {
+      command('suspend')
+      const stopped = await wait(hub, r => !hub.liveRuns.size && !r.running)
+      assert.equal(stopped.status, 'Interrupted')
+      assert.equal(activity.workflow(stopped).state, 'Interrupted')
+      return stopped
+    }
+    command('start')
+    const before = await wait(hub, r => r.events.filter(e => e.type === 'Ballot').length === 14)
+    assert.equal(activity.workflow(before).state, 'Voting')
+    const saved = await suspend()
+    const altered = structuredClone(saved)
+    altered.events.find(e => e.type === 'Ballot').yes = false
+    assert.throws(() => load('recovery').validate(hub.projects()[0], altered), /checkpoint differs/)
+    await command('recover')
+    const waiting = await wait(hub, r => r.questions?.length)
+    assert.equal(plans, 1)
+    assert.equal(first, 30)
+    assert.equal(final, 31)
+    assert.equal(investigations, 1)
+    assert.equal(attempts, 1)
+    assert.deepEqual(waiting.events.slice(0, saved.events.length), saved.events)
+    assert.equal(waiting.workflow.state, 'Waiting')
+    const q = waiting.questions[0]
+    assert.equal(q.kind, 'direction')
+    assert.match(q.text, /Arguments against/)
+    const copy = install(t)
+    copy.load('registry').save(config)
+    const bundle = JSON.parse(JSON.stringify(hub.exportActivity(1)))
+    const suggestion = copy.hub.openActivity({ bundle })
+    assert.equal(suggestion.voters, 15)
+    assert.equal(suggestion.roles[1].name, 'Planner')
+    assert.equal(copy.hub.teams.length, 0)
+    const broken = structuredClone(bundle)
+    broken.data.journal.events[1].text = 'Changed'
+    assert.throws(() => copy.hub.openActivity({ bundle: broken, name: 'Broken' }), /damaged/)
+    assert.equal(copy.hub.teams.length, 0)
+    const transfer = copy.hub.openActivity({ bundle, name: 'Beta' })
+    assert.equal(copy.hub.list()[0].state, 'Interrupted')
+    assert.equal(copy.hub.teams[0].name, 'Beta')
+    assert.deepEqual(copy.hub.engines.get(transfer.team).channels(), waiting.mesh)
+    const next = (op, details = {}) =>
+      copy.hub.projectRuntime({ op, project: transfer.project, session: 1, registry: true, ...details })
+    await next('recover')
+    assert.deepEqual(copy.hub.journal(1).questions, [q])
+    assert.equal(attempts, 1)
+    assert.equal(investigations, 1)
+    assert.equal(final, 31)
+    next('input', { request: q.id, text: disputes.proceed })
+    await wait(copy.hub, r => r.events.some(e => e.type === 'Assigned'))
+    next('suspend')
+    await wait(copy.hub, r => !copy.hub.liveRuns.size && !r.running)
+    assert.equal(hub.journal(1).questions[0].id, q.id)
+    await suspend()
+    await command('recover')
+    const restored = await wait(hub, r => r.running && r.questions?.length)
+    assert.deepEqual(restored.questions, [q])
+    assert.equal(attempts, 1)
+    command('input', { request: q.id, text: disputes.proceed })
+    const resumed = await wait(hub, r => r.events.some(e => e.type === 'Assigned'))
+    assert.equal(resumed.events.filter(e => e.type === 'Direction applied').length, 1)
+    assert.equal(resumed.events.filter(e => e.type === 'Resolution proposed').length, 1)
+    assert.equal(resumed.sessions.length, 1)
+    assert.equal(resumed.events.filter(e => e.type === 'Team blocker').length, 1)
+    // Recover a post-build checkpoint in a different team/project slot. The
+    // model that never replied is the only completed-phase call still due.
+    await wait(
+      hub,
+      r =>
+        handoff === 15 &&
+        r.events.filter(e => e.type === 'Ballot' && e.decision === r.events.findLast(q => q.type === 'Voting').id)
+          .length === 14
+    )
+    const late = await suspend()
+    const submission = late.events.find(e => e.type === 'Submitted')
+    assert(submission?.digest)
+    const current = hub.exportActivity(1)
+    assert(current.data.files.some(f => f.name === 'v1.html'))
+    const fork = copy.hub.openActivity({ bundle: JSON.parse(JSON.stringify(current)), name: 'Gamma' })
+    assert.equal(fork.team, 1)
+    assert.equal(fork.project, 2)
+    const calls = final
+    await copy.hub.projectRuntime({ op: 'recover', project: 2, session: 1, registry: true })
+    await wait(copy.hub, r => !copy.hub.liveRuns.size && !r.running, 2)
+    assert.equal(final, calls + 1)
+    assert.equal(copy.hub.journal(2).status, 'Ready for inspection')
+    assert.equal(copy.load('audit').audit(2).incomplete.length, 0)
+    assert.equal(
+      copy.load('workspace').open(2).read('index.html'),
+      fs.readFileSync(load('storage').artifact(1, 1, 1), 'utf8')
+    )
+    await command('recover')
+    await wait(hub, r => !hub.liveRuns.size && !r.running)
+    assert.equal(final, calls + 2)
+    const end = hub.journal(1)
+    assert.equal(end.status, 'Ready for inspection', end.events.at(-1).text)
+    const audit = load('audit').audit(1)
+    assert.equal(audit.incomplete.length, 0)
+    assert.equal(audit.sessions[0].discussion.disputes.operator, 1)
+    const decisions = audit.sessions[0].decisions
+    const disputed = decisions.find(d => d.resolution?.source === 'operator')
+    assert.equal(disputed.accepted, true)
+    assert.equal(decisions.find(d => d.id === disputed.resolution.vote).resolutionOf, disputed.id)
+  }
+)

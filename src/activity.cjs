@@ -98,6 +98,14 @@ function transition(r, e) {
     case 'Input received':
       if (states[e.actor]?.status !== 'Voting') set(e.actor, 'Working', 'Resuming with answer')
       break
+    case 'Disputed':
+      wait([e.to], 'Independent check')
+      set(e.to, 'Working', 'Investigating the dispute')
+      break
+    case 'Team blocker':
+    case 'Resolution proposed':
+      wait([0], 'Resolving a disputed decision')
+      break
     case 'Voting':
       all('Voting', e.question)
       break
@@ -209,6 +217,13 @@ function voteScore(events, id) {
 // Also embedded in the workspace. Keep this independent of Node and the DOM.
 function chainHead(events, running) {
   const labels = {
+    Disputed: 'Decision disputed',
+    'Dispute investigation': 'Independent check',
+    'Team blocker': 'Blocker sent to orchestrator',
+    'Resolution proposed': 'Resolution proposed',
+    'Resolution unavailable': 'Resolution vote incomplete',
+    'Dispute resolved': 'Dispute resolved',
+    Resumed: 'Session resumed',
     'Direction applied': 'Your direction applied',
     'Test verification': 'Test verification',
     Layout: 'Layout ready',
@@ -286,8 +301,14 @@ function chainHead(events, running) {
       add(e, e.yes ? 'Accepted' : 'Rejected')
       continue
     }
+    if (e.type === 'Resumed' || e.type === 'Interrupted') {
+      checkpoints.push({ id: e.id, title: labels[e.type] })
+      continue
+    }
     if (labels[e.type]) {
       add(e, e.type === 'Task completed' ? e.text : labels[e.type])
+      if (e.type === 'Disputed') work = 'Checking disputed evidence'
+      if (e.type === 'Team blocker') work = 'Orchestrator preparing a resolution'
       if (e.type === 'Submitted') work = 'Checking version ' + e.version
       else if (e.type === 'Test results') work = 'Reviewing results'
       continue
@@ -385,17 +406,17 @@ function pauseGate(signal) {
 
 // Use a monotonic clock. Integrate the union of active intervals and the
 // number of distinct active agents separately so concurrency never inflates time.
-function utilization(ids, now = () => performance.now()) {
+function utilization(ids, now = () => performance.now(), previous) {
   const start = now(),
     active = new Map(),
-    busy = new Map(ids.map(id => [id, 0]))
+    busy = new Map(ids.map(id => [id, previous?.agents.find(a => a.actor === id)?.modelMs || 0]))
   let last = start,
     paused = false,
-    pauseMs = 0,
-    activeMs = 0,
+    pauseMs = previous?.pausedMs || 0,
+    activeMs = previous?.activeMs || 0,
     tests = 0,
     queue = 0,
-    queueMs = 0
+    queueMs = previous?.queueAgentMs || 0
   function tick() {
     const end = now(),
       dt = end - last
@@ -437,7 +458,7 @@ function utilization(ids, now = () => performance.now()) {
     },
     summary() {
       tick()
-      const elapsedMs = last - start,
+      const elapsedMs = last - start + (previous?.elapsedMs || 0),
         modelMs = [...busy.values()].reduce((a, b) => a + b, 0)
       const pct = (t, d) => (d ? Math.round((t * 1000) / d) / 10 : 0)
       return {
@@ -453,4 +474,48 @@ function utilization(ids, now = () => performance.now()) {
     }
   }
 }
-module.exports = { transition, inputQueue, voteScore, chainHead, route, pauseGate, utilization }
+// Project lifecycle is distinct from the team’s current action. This projection
+// is shared by the hub, terminal and workspace. Only durable events drive it.
+function workflow(r) {
+  const events = r.events || []
+  const last = events.at(-1)
+  const state = (name, actions = [], extra = {}) => ({ state: name, actions, head: last?.id || 0, ...extra })
+  if (!r.running) {
+    if (last?.type === 'Interrupted' && r.recovery) return state('Interrupted', ['recover', 'save-activity'])
+    if (['Stopped', 'Blocked', 'Interrupted', 'Ready for inspection'].includes(last?.type))
+      return state(last.type, ['start'])
+    return state('Idle', ['start'])
+  }
+  if (r.paused) return state('Paused', ['resume', 'suspend', 'stop', ...(r.questions?.length ? ['input'] : [])])
+  const actions = ['pause', 'suspend', 'stop']
+  if (r.questions?.length) actions.push('input')
+  if (r.questions?.some(q => q.kind === 'direction')) return state('Waiting', actions)
+  const phase = events.findLast(e =>
+    [
+      'Connecting',
+      'Objective',
+      'Voting',
+      'Discussion',
+      'Final voting',
+      'Decision',
+      'Disputed',
+      'Team blocker',
+      'Resolution proposed',
+      'Resolution unavailable',
+      'Dispute resolved',
+      'Ready for inspection',
+      'Stopped',
+      'Blocked'
+    ].includes(e.type)
+  )
+  if (['Voting', 'Discussion', 'Final voting'].includes(phase?.type))
+    return state('Voting', actions, { phase: phase.type, decision: phase.decision ?? phase.id })
+  if (phase?.type === 'Disputed') return state('Disputed', actions, { decision: phase.sourceDecision })
+  if (['Team blocker', 'Resolution proposed', 'Resolution unavailable'].includes(phase?.type))
+    return state('Resolving', actions, { decision: phase.sourceDecision })
+  if (r.questions?.length && !Object.values(r.states || {}).some(a => a.status === 'Working'))
+    return state('Waiting', actions)
+  if (phase?.type === 'Connecting') return state('Connecting', actions)
+  return state('Working', actions)
+}
+module.exports = { workflow, transition, inputQueue, voteScore, chainHead, route, pauseGate, utilization }
