@@ -94,7 +94,7 @@ function agrees(answer, test) {
   )
 }
 
-// At most one panel per build. The owner, reporter and duplicate reporters cannot validate their own work.
+// At most one panel per handoff vote. The owner, reporter and duplicate reporters cannot validate their own work.
 async function examine({
   ballots,
   decision,

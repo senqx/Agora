@@ -8823,6 +8823,10 @@
             }[cmp.verdict]
           : 'Majority unchanged'
         const raw = cmp?.raw
+        const confirmed = result?.challenge
+          ? events.find(x => x.id === result.challenge && x.type === 'Challenge validated')
+          : null
+        const advisory = Math.max(0, (raw?.finalUnsupported || 0) - (result?.challenge ? 1 : 0))
         const abstained = detail.filter(b => ballotValue(b) === null).length
         const tally = raw
           ? raw.initialYes +
@@ -8831,7 +8835,7 @@
             ' explicit yes · ' +
             raw.switched +
             ' changed vote<br>' +
-            raw.finalUnsupported +
+            advisory +
             ' unverified objections · ' +
             detail.filter(b => !b.yes && !b.nonblocking && ballotValue(b) === false).length +
             ' supported objections · ' +
@@ -8855,7 +8859,8 @@
             ' · ' +
             abstained +
             ' abstained' +
-            (raw?.finalUnsupported ? ' · ' + raw.finalUnsupported + ' advisory' : '') +
+            (advisory ? ' · ' + advisory + ' advisory' : '') +
+            (result?.challenge ? ' · Regression confirmed' : '') +
             '</p>'
           : cmp
             ? '<p>' +
@@ -8867,15 +8872,17 @@
               '</p>'
             : ''
         const voteLabel = b =>
-          b.nonblocking
-            ? 'Unverified objection'
-            : b.kind === 'suggest'
-              ? 'Suggestion'
-              : b.kind === 'clarify'
-                ? 'Abstained'
-                : b.yes
-                  ? 'Yes'
-                  : 'No'
+          confirmed && b.actor === confirmed.actor
+            ? 'No · Regression confirmed'
+            : b.nonblocking
+              ? 'Unverified objection'
+              : b.kind === 'suggest'
+                ? 'Suggestion'
+                : b.kind === 'clarify'
+                  ? 'Abstained'
+                  : b.yes
+                    ? 'Yes'
+                    : 'No'
         const ballots = detail
           .map(
             v =>
@@ -8884,7 +8891,7 @@
               ' · ' +
               (v.first ? voteLabel(v.first) + ' → ' : '') +
               voteLabel(v) +
-              (v.disposition ? ' · ' + esc(v.disposition) : '') +
+              (v.disposition && v.actor !== confirmed?.actor ? ' · ' + esc(v.disposition) : '') +
               '<p>' +
               esc(v.reason) +
               '</p>' +

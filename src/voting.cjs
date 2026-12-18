@@ -352,8 +352,13 @@ function compare(first, last, check, version = protocol, disputePolicy) {
     accepted: final && target !== false
   }
 }
+// Keep the private ballots intact. One validated reproduction upgrades its reporter's objection.
+function advisoryCount({ comparison, challenge }) {
+  return Math.max(0, (comparison?.raw?.finalUnsupported || 0) - (challenge ? 1 : 0))
+}
 function summary(events) {
-  const rows = events.filter(e => e.type === 'Decision' && e.comparison).map(e => e.comparison)
+  const decisions = events.filter(e => e.type === 'Decision' && e.comparison)
+  const rows = decisions.map(e => e.comparison)
   const count = fn => rows.filter(fn).length
   const opened = events.filter(e => e.type === 'Disputed').length
   const resolved = events.filter(e => e.type === 'Dispute resolved')
@@ -380,7 +385,7 @@ function summary(events) {
     singleRound: events.filter(e => e.type === 'Decision' && e.singleRound).length,
     changed: count(x => x.changed),
     switched: rows.reduce((n, c) => n + c.switched, 0),
-    unsupported: rows.reduce((n, c) => n + (c.raw?.finalUnsupported || 0), 0),
+    unsupported: decisions.reduce((n, e) => n + advisoryCount(e), 0),
     rawChanges: count(x => x.raw?.changed),
     rawSwitched: rows.reduce((n, c) => n + (c.raw?.switched || 0), 0),
     scored: count(x => x.target !== null),
@@ -506,12 +511,12 @@ function reviewReason(policy, initial, { check, tests = [], resolutionOf, disput
   return null
 }
 
-function decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review }) {
+function decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review, challenge }) {
   const { finalYes, blocked } = comparison
   if (disputePolicy === 'consensus-v2' || disputePolicy === 'consensus-v3') {
     const { yes, no, abstained } = tally(ballots)
     const outcome = accepted ? 'Approved' : blocked ? 'Blocked by checks' : 'Declined'
-    const advisory = disputePolicy === 'consensus-v3' ? comparison.raw.finalUnsupported : 0
+    const advisory = disputePolicy === 'consensus-v3' ? advisoryCount({ comparison, challenge }) : 0
     const label =
       outcome +
       ' · ' +
@@ -521,7 +526,8 @@ function decisionLabel({ disputePolicy, accepted, comparison, ballots, resolutio
       ' no · ' +
       abstained +
       ' abstained' +
-      (advisory ? ' · ' + advisory + ' advisory' : '')
+      (advisory ? ' · ' + advisory + ' advisory' : '') +
+      (challenge ? ' · regression confirmed' : '')
     return resolution ? label + ' · resolved by ' + resolution.source : label
   }
   const split = n => n + '–' + (ballots.length - n)
@@ -812,7 +818,7 @@ async function deliberate({
   const notes = ballots
     .filter(b => b.nonblocking || ['clarify', 'suggest'].includes(b.kind))
     .map(b => ({ kind: b.nonblocking ? 'unverified' : b.kind, to: maker.id, text: anonymous(b.reason) }))
-  const resultLabel = decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review })
+  const resultLabel = decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review, challenge })
   event('Decision', resultLabel, {
     ...base,
     ...(challenge ? { challenge: challenge.id } : {}),
@@ -831,6 +837,7 @@ async function deliberate({
 }
 module.exports = {
   verifiesClaims,
+  advisoryCount,
   tally,
   ballotRule,
   isRejection,

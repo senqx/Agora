@@ -544,6 +544,7 @@ function audit(id) {
         const counts = ['consensus-v2', 'consensus-v3'].includes(q.disputePolicy)
           ? voting.tally([...q.voters.values()])
           : null
+        const unverified = voting.advisoryCount(q)
         const defaultApprovals = round.filter(e => e.type === 'Ballot' && e.yes && e.defaulted).length
         const complete = new Set(dispatched.map(e => e.actor)).size === roster.size
         // An interruption can fall between a decision and its feedback. That also
@@ -569,12 +570,9 @@ function audit(id) {
           feedbackDelivered: q.delivered,
           yes: counts?.yes ?? q.yes,
           explicitApprovals: counts?.yes ?? q.yes - defaultApprovals - (q.comparison?.raw?.finalUnsupported || 0),
-          unverified: q.comparison?.raw?.finalUnsupported || 0,
+          unverified,
           defaultApprovals,
-          no:
-            q.disputePolicy === 'consensus-v3'
-              ? counts.no - q.comparison.raw.finalUnsupported
-              : (counts?.no ?? roster.size - q.yes),
+          no: q.disputePolicy === 'consensus-v3' ? counts.no - unverified : (counts?.no ?? roster.size - q.yes),
           abstained: counts?.abstained ?? 0,
           seconds: Math.round((Date.parse(q.end) - Date.parse(q.start)) / 1000),
           dispatchMilliseconds: complete ? Date.parse(dispatched.at(-1).time) - Date.parse(dispatched[0].time) : null,
