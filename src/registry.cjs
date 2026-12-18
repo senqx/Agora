@@ -84,7 +84,7 @@ const runtime = [
     'hub',
     'investigation',
     'lock',
-    'optimizer',
+    'team/optimizer',
     'pages',
     'paths',
     'plan',
@@ -94,10 +94,11 @@ const runtime = [
     'registry',
     'routes',
     'server',
-    'setup',
-    'simulator',
+    'team/setup',
+    'team/simulator',
     'smoke',
     'storage',
+    'usage',
     'voting',
     'web',
     'workspace'
@@ -120,6 +121,7 @@ const runtime = [
     'win.json',
     'worker.cjs'
   ].map(name => 'benchmarks/tideglass/' + name),
+  'examples/cli-adapter.cjs',
   'examples/ollama-adapter.cjs'
 ]
 function dashboardPort() {

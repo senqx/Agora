@@ -953,6 +953,7 @@ test('Versioned workflow promotes only accepted source, keeps candidate diffs an
   const { root, load } = installation(t, [
     'changes',
     'develop',
+    'usage',
     'checks',
     'plan',
     'workspace',

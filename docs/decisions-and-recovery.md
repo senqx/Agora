@@ -25,9 +25,17 @@ A team can have only one live project session. Use **Workspace**, `node agora.cj
 
 An operator pause takes priority over an open vote. A binding request for direction takes priority over ordinary agent work. During a vote the workflow also identifies the decision and phase. Finishing and archiving are project actions. They leave the team reusable.
 
+If a development request fails or a ballot is still malformed after its retry, check for **Interrupted**. Fix the provider issue, then choose **Resume activity** or run `node agora.cjs recover PROJECT_ID`. Agora replays completed votes and retries outstanding requests in the same session. A missing ballot never counts as approval.
+
 ## Review policy
 
-Set `AGORA_VOTING_POLICY=adaptive` in the server environment before starting a new session. The default `full` keeps the original two ballots with an anonymous exchange. Recovery uses the recorded policy. Older sessions use full review.
+New sessions default to `consensus`. Every agent reviews the same proposal privately. A single objection or request for clarification triggers an anonymous exchange and a second private ballot. An independent agent checks any remaining dispute. The Orchestrator then proposes a resolution and asks every voter for a third ballot. Only unanimous agreement closes the dispute automatically. If the proposal is unavailable, incomplete or disputed, the Orchestrator asks the user. Mandatory checks remain binding.
+
+The session report in **Team activity** and `audit PROJECT` shows development calls, reported input, output and total tokens by model and activity. Calls without reported totals are counted under missing usage. Cached input and reasoning already included in provider totals are counted once.
+
+### Legacy policies
+
+Set `AGORA_VOTING_POLICY=adaptive` in the server environment before starting a new session. The legacy `full` policy keeps the original two ballots with an anonymous exchange. Recovery uses the recorded policy. Older sessions use full review.
 
 1. Every voter must submit a valid private ballot. Under adaptive review, a routine approval can finish with at least 80% explicit YES votes (12 of 15). Unsupported objections remain advisory and never count toward this threshold.
 2. Even one verified conflict or demonstrated failure forces discussion and a sealed revote. So do failed checks, test approval, pilot and release gates, resolution proposals and support below the threshold. The orchestrator also requests review on any clarification flag. This rule is deterministic and requires no extra model call.
@@ -35,7 +43,7 @@ Set `AGORA_VOTING_POLICY=adaptive` in the server environment before starting a n
 
 The journal records `singleRound` or the reason for extra review on adaptive decisions. The audit reports `discussion.singleRound`. In Workspace, **Saved** marks the latest visible step with a stored checkpoint. The dashed live card is provisional. Calls in progress may repeat after recovery.
 
-## Close decisions
+### Close decisions under legacy policies
 
 For a complete final ballot of `n` voters and `y` explicit approvals, the decision is disputed when `2n ≤ 5y ≤ 3n`. This includes 6–9 approvals out of 15 and 9–12 out of 21. The margin is a policy choice. It does not estimate the probability of a correct answer.
 

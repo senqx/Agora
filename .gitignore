@@ -1,6 +1,7 @@
 # Local projects, team state, model files and credentials
 /projects/
 /library/
+/.codex/
 /.agora-models/
 /.agora-runtime.lock
 /*.json

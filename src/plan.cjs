@@ -559,7 +559,18 @@ async function skills({ actors, manager, ask, event, goal, available = [] }) {
     )
   return result
 }
-async function consult({ actors, manager, ask, event, goal, shared, auditGrid, helpers, resolveDispute }) {
+async function consult({
+  actors,
+  manager,
+  ask,
+  event,
+  goal,
+  shared,
+  auditGrid,
+  helpers,
+  resolveDispute,
+  maxRounds = 3
+}) {
   const eligible = actors.filter(a => /engineer|develop|programmer/i.test(a.role))
   const owners = helpers || (eligible.length ? eligible : actors)
   const reviewFormat = format(
@@ -575,7 +586,7 @@ async function consult({ actors, manager, ask, event, goal, shared, auditGrid, h
     workflow +
     '\nReturn JSON with plan and tasks. Each task has owner (numeric), title, work and after (array of earlier task numbers starting at 1). Use distinct qualified engineers for independent responsibilities, even for a single output file. Define shared interfaces and leave after empty when no prerequisite is necessary. Assign implementation only to these owners:\n' +
     roster(owners) +
-    '\nDo not duplicate automatic stages or change requirements.'
+    '\nThe tasks array is ONLY for implementation components. Agora automatically assigns design, integration, QA, testing and release outside this graph. Never add tasks for those stages. Use the fewest necessary components. Include only direct prerequisites in after.'
   let rationale = ''
   async function draft(previous, feedback) {
     const count = feedback.length
@@ -675,7 +686,7 @@ async function consult({ actors, manager, ask, event, goal, shared, auditGrid, h
           t.work
       )
     ].join('\n\n')
-  for (let round = 1; round <= 3; round++) {
+  for (let round = 1; round <= maxRounds; round++) {
     const body = markdown() + (rationale ? '\n\n# Response to prior suggestions\n\n' + rationale : '')
     event('Action plan', body, { actor: 0, round })
     event('Dependencies', 'Team reviewing action plan ' + round, { agents: actors.map(a => a.id) })
@@ -829,6 +840,7 @@ function mergeRepairs(source, actors, tasks) {
 // One output contract per independent contribution. Only the integrator owns the document.
 function componentPlan(schema, actors) {
   const tasks = schema.json_schema.schema.properties.tasks
+  tasks.items.properties.after.maxItems = 0
   tasks.minItems = Math.min(2, actors.length)
   tasks.maxItems = Math.min(4, actors.length)
   const id = { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]{0,39}$' }
@@ -1056,7 +1068,13 @@ async function evaluateAlternatives({ source, raw, author, criteria, verify }) {
   }
   return { reports, best }
 }
+// Task numbers are one-based and topologically ordered by parse().
+function graph(tasks) {
+  return tasks.map(({ title, owner, after }, index) => ({ id: index + 1, title, owner, after }))
+}
+
 module.exports = {
+  graph,
   parse,
   inspectPlan,
   instruction,

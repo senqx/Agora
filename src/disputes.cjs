@@ -5,12 +5,12 @@ const close = (yes, n) => n > 0 && 5 * yes >= 2 * n && 5 * yes <= 3 * n
 const agreement = (yes, n) => 5 * yes > 3 * n
 const proceed = 'Proceed with the exact submission after mandatory checks.'
 const revise = 'Return the submission to its owner for revision.'
-function argumentsFor(ballots, clean) {
+function argumentsFor(ballots, clean, consensus = false) {
   const side = yes =>
     [
       ...new Set(
         ballots
-          .filter(b => (b.originalVote === 'YES') === yes)
+          .filter(b => (b.originalVote === 'YES' && !(consensus && b.kind === 'clarify')) === yes)
           .map(b =>
             clean(
               [b.evidence, b.nonblocking ? 'Unverified' : b.proof, b.reason, b.correction].filter(Boolean).join(' ')
@@ -51,6 +51,7 @@ const schema = (name, values) => ({
 })
 
 async function resolve({
+  consensus,
   actors,
   maker,
   question,
@@ -66,7 +67,7 @@ async function resolve({
   askOperator,
   holdVote
 }) {
-  const sides = argumentsFor(ballots, clean)
+  const sides = argumentsFor(ballots, clean, consensus)
   const base = { sourceDecision: decision }
   const assignee = investigator(actors, maker, ballots)
   event('Disputed', question, { ...base, ...sides, actor: 0, to: assignee.id })
@@ -130,7 +131,7 @@ async function resolve({
     action: finding?.action || 'unresolved'
   })
   const provenConflict = ballots.some(b => !b.yes && b.proof)
-  if (check?.passed === true && !provenConflict && finding?.action === 'confirmed')
+  if (!consensus && check?.passed === true && !provenConflict && finding?.action === 'confirmed')
     return finish('evidence', 'proceed', reason)
   const message = 'We cannot resolve this decision. ' + question + '\n' + summary + '\nIndependent check\n' + reason
   event('Team blocker', message, { ...base, actor: assignee.id, to: 0 })

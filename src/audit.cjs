@@ -66,7 +66,14 @@ function audit(id) {
     assert(!e.truncated && !e.defaulted && e.raw && q.cards[e.evidence], 'Invalid private response')
     const parsed =
       q.protocol === voting.protocol
-        ? voting.classify(e.raw, q.cards, q.tests, discussion, q.submission)
+        ? voting.classify(
+            e.raw,
+            q.cards,
+            q.tests,
+            discussion,
+            q.submission,
+            r.sessions.find(s => s.id === q.session)?.votingPolicy === 'consensus'
+          )
         : voting.parse(e.raw, Object.keys(q.cards), discussion)
     if (q.protocol === voting.protocol) assert.equal(parsed.nonblocking, e.nonblocking)
     for (const [k, v] of Object.entries(parsed))
@@ -153,10 +160,11 @@ function audit(id) {
       )
       const ballots = [...q.voters.values()]
       const raw = ballots.filter(b => b.originalVote === 'YES').length
-      assert(disputes.close(raw, roster.size), 'Dispute outside the margin')
+      const consensus = r.sessions.find(s => s.id === q.session)?.votingPolicy === 'consensus'
+      assert(consensus ? !voting.unanimous(ballots) : disputes.close(raw, roster.size), 'Dispute outside the margin')
       if (e.type === 'Disputed') {
         assert(!q.dispute && e.actor === 0 && roster.has(e.to) && e.to !== q.maker, 'Invalid independent reviewer')
-        const sides = disputes.argumentsFor(ballots, voting.anonymous)
+        const sides = disputes.argumentsFor(ballots, voting.anonymous, consensus)
         assert.deepEqual(e.supporting, sides.supporting)
         assert.deepEqual(e.opposing, sides.opposing)
         q.dispute = e
@@ -187,7 +195,11 @@ function audit(id) {
           if (e.source === 'checks') assert(q.check?.passed === false && e.action === 'revise' && !q.blocker)
           else if (e.source === 'evidence')
             assert(
-              q.check?.passed === true && q.finding?.action === 'confirmed' && !q.blocker && e.action === 'proceed'
+              !consensus &&
+                q.check?.passed === true &&
+                q.finding?.action === 'confirmed' &&
+                !q.blocker &&
+                e.action === 'proceed'
             )
           else {
             assert(q.blocker && q.resolutionVote === e.resolutionVote, 'Invalid resolution vote link')
@@ -310,7 +322,7 @@ function audit(id) {
       if (e.type === 'Ballot') {
         assert(roster.has(e.actor) && !q.voters.has(e.actor), 'Duplicate or unknown voter')
         assert.equal(typeof e.yes, 'boolean')
-        assert(e.reason?.trim())
+        if (!q.protocol) assert(e.reason?.trim())
         if (q.protocol) {
           assert(q.phase === 'final' && e.stage === 'final')
           verifyMessage(e, q)
@@ -357,11 +369,17 @@ function audit(id) {
           assert.deepEqual(e.comparison, q.comparison)
           let expected = q.comparison.accepted
           assert.equal(e.resolutionOf, q.resolutionOf)
-          if (q.resolutionOf) expected = disputes.agreement(q.comparison.raw.finalYes, roster.size)
+          const consensus = r.sessions.find(s => s.id === q.session)?.votingPolicy === 'consensus'
+          if (q.resolutionOf)
+            expected = consensus
+              ? voting.unanimous([...q.voters.values()])
+              : disputes.agreement(q.comparison.raw.finalYes, roster.size)
           else if (
             q.dispute ||
             (r.sessions.find(s => s.id === e.session)?.disputePolicy &&
-              disputes.close(q.comparison.raw.finalYes, roster.size))
+              (consensus
+                ? !voting.unanimous([...q.voters.values()])
+                : disputes.close(q.comparison.raw.finalYes, roster.size)))
           ) {
             assert(q.resolved && e.resolution?.event === q.resolved.id, 'Dispute not resolved')
             for (const key of ['source', 'action', 'reason', 'resolutionVote', 'sourceDecision'])
@@ -478,6 +496,7 @@ function audit(id) {
       discussion: voting.summary(events),
       phaseMilliseconds: phases,
       utilization: session.utilization,
+      usage: session.usage,
       outputLimitWarnings: events.filter(
         e => e.type === 'Output limit' || (e.type === 'Draft retry' && /budget|incomplete draft/i.test(e.text))
       ).length

@@ -325,13 +325,28 @@ async function develop({
       } else pool.active++
     }
     const done = body && meter?.begin('model', actor)
+    let measurement
     const dispatched = Date.now()
     const ms = body ? Math.max(300000, body.max_tokens * 500, JSON.stringify(body.messages).length * 30) : 12000
     const deadline = activeDeadline(ms)
     const combined = AbortSignal.any([signal, ...(cancel ? [cancel] : []), deadline.signal])
     try {
       combined.throwIfAborted()
-      if (live) live.state = 'In flight'
+      if (live) {
+        live.state = 'In flight'
+        session.inference ??= []
+        measurement = {
+          actor,
+          model: current.model,
+          mode: current.mode,
+          activity: current.activity,
+          slots: pool.slots,
+          queueMs: dispatched - start,
+          structured: !!body.response_format,
+          thinking: body.chat_template_kwargs?.enable_thinking === true
+        }
+        session.inference.push(measurement)
+      }
       const streaming = !!live && pool.streaming
       const { data, server } = await exchange(
         endpoint + path,
@@ -364,24 +379,18 @@ async function develop({
             }
           }
         }
-        pools.set(endpoint, { slots, structured: llama, streaming: llama, active: 0, waiters: [] })
-      }
-      if (body) {
-        session.inference ??= []
-        session.inference.push({
-          actor,
-          model: current.model,
-          mode: current.mode,
-          slots: pool.slots,
-          queueMs: dispatched - start,
-          requestMs: Date.now() - dispatched,
-          structured: !!body.response_format,
-          thinking: body.chat_template_kwargs?.enable_thinking === true,
-          outputTokens: data.usage?.completion_tokens
+        pools.set(endpoint, {
+          slots,
+          structured: llama || data.acceptsSchema === true,
+          streaming: llama,
+          active: 0,
+          waiters: []
         })
       }
+      if (live) Object.assign(measurement, require('./usage.cjs').tokens(data.usage))
       return data
     } catch (err) {
+      if (measurement) measurement.failed = true
       if (deadline.signal.aborted)
         throw Error(
           'A' +
@@ -397,6 +406,7 @@ async function develop({
       if (err.code && !combined.aborted) throw Error('Local endpoint ' + endpoint + ' failed: ' + err.code)
       throw err
     } finally {
+      if (measurement) measurement.requestMs = Date.now() - dispatched
       if (live) requests.delete(live)
       if (body) done?.()
       deadline.close()
@@ -467,7 +477,10 @@ async function develop({
     reads = 0
   ) {
     signal.throwIfAborted()
-    const current = selectRuntime(session, a?.id || 0, ballot, job?.type)
+    const current = {
+      ...selectRuntime(session, a?.id || 0, ballot, job?.type),
+      activity: job?.type || (ballot ? 'Voting' : 'Planning')
+    }
     const model = current.model
     const role = a ? 'A' + a.id + ' ' + a.role + ' ' + a.brief : 'Orchestrator'
     const history = !ballot && handoffs[a?.id]
@@ -889,6 +902,8 @@ async function develop({
       body.top_p = 0.95
       if (!job?.unit?.examples) body.max_tokens += 800
     }
+    if (job?.direction)
+      body.messages.findLast(m => m.role === 'user').content += '\nUser direction for this draft: ' + job.direction
     if (directions.length) body.messages.findLast(m => m.role === 'user').content += directionContext()
     let reply
     try {
@@ -1138,7 +1153,14 @@ async function develop({
     )
   }
   async function privateReview(a, system, prompt, schema, cancel, stage, type) {
-    const current = selectRuntime(session, a.id, stage !== 'handshake', type),
+    const current = {
+        ...selectRuntime(session, a.id, stage !== 'handshake', type),
+        activity: ['discussion', 'investigation', 'resolution'].includes(stage)
+          ? 'Discussion'
+          : stage === 'handshake'
+            ? 'Coordination'
+            : 'Voting'
+      },
       pool = pools.get(current.endpoint)
     const body = {
       model: current.model,
@@ -1177,7 +1199,7 @@ async function develop({
     tests = []
   ) {
     const material = evidence
-    if (proposal) {
+    if (proposal && !(proposal.collective && session.votingPolicy === 'consensus')) {
       const status = proposal.files
         .map(f => f.status + ' ' + f.path + (f.base ? ' from ' + f.base : '') + ' +' + f.added + ' -' + f.removed)
         .join(', ')
@@ -1202,6 +1224,7 @@ async function develop({
       const decision = await voting.deliberate({
         actors,
         policy: session.votingPolicy,
+        retryReview: id => r.recovery?.retryReviews?.includes(id),
         question,
         maker,
         proposal,
@@ -1349,7 +1372,7 @@ async function develop({
   event('Objective', session.objective, { actor: 0 })
   const dedicated = actors.find(a => /\bplanner\b/i.test(a.role))
   const manager = { id: 0, role: 'Orchestrator', brief: managerBrief }
-  const planner = dedicated || manager
+  const planner = session.orchestrated ? manager : dedicated || manager
   const engineers = actors.filter(a => /engineer|develop|programmer/i.test(a.role))
   const helpers =
     engineers.length > 1
@@ -1406,7 +1429,7 @@ async function develop({
     if (item) item.status = before
     // A reply to one disputed decision settles that item only. It reaches the owner
     // through the resolution and must not bind later, unrelated votes.
-    if (stage !== 'Disputed decision') directions.push(stage + ' — ' + answer.trim())
+    if (stage !== 'Disputed decision' && stage !== 'Proposal') directions.push(stage + ' — ' + answer.trim())
     const request = r.events.findLast(
       e =>
         e.type === 'Input received' &&
@@ -1449,14 +1472,17 @@ async function develop({
   const scopeCache = new Map()
   let scopeHolds = []
   async function approvePlan(tasks, overview, maker) {
-    const { holds, text } = await planning.inspectPlan({
-      tasks,
-      actors,
-      ask,
-      event,
-      objective: goal + directionContext(),
-      cache: scopeCache
-    })
+    const { holds, text } =
+      session.votingPolicy === 'consensus'
+        ? { holds: tasks.map(() => []), text: JSON.stringify(tasks) }
+        : await planning.inspectPlan({
+            tasks,
+            actors,
+            ask,
+            event,
+            objective: goal + directionContext(),
+            cache: scopeCache
+          })
     const evidence =
       overview +
       '\n' +
@@ -1545,13 +1571,14 @@ async function develop({
         const explanation = title + ' remains unresolved after independent review.'
         if (!askUser)
           blocked(explanation + ' The goal is still active. Review the draft and provide clarification or retry.')
-        await requestDirection(
+        const answer = await requestDirection(
           title,
           explanation + ' ' + (failed.notes || failed.question),
           failed.agent,
           failed.item,
           reviewOptions
         )
+        if (failed.type === 'Proposal') failed.direction = answer
         // Reopen only this work item. Other approvals and dependencies stay intact.
         failed.attempt = 0
         failed.seen.clear()
@@ -1574,7 +1601,8 @@ async function develop({
           job.confirmation?.handshake?.status !== 'unconfirmed' &&
           job.attempt === 3 &&
           ['Proposal', 'Stage plan'].includes(job.type) &&
-          dedicated
+          dedicated &&
+          !session.orchestrated
         )
           job.agent =
             actors.find(a => a !== job.agent && /analyst|lead|review|test/i.test(a.role)) ||
@@ -1665,7 +1693,11 @@ async function develop({
           instruction =
             'As Planner, return a concise JSON plan with independent engineering assignments covering UI and behavior for the requested game or application. The team handles tests, design and final integration separately. Use numeric owners from ' +
             eligible.map(a => a.id).join(', ') +
-            '. Write a specific plan and one observable outcome. Each task must contain owner, title, work and after (empty array). Describe observable outcomes. Only if the schema requests interface fields, choose short names for them, no CSS punctuation. container is the parent ID, itemClass names repeated elements, value is the primary numeric output ID, reset, theme and status are control and feedback IDs. Specify exactly when state changes occur. Do not invent timers. Use a different qualified owner for each independent responsibility. Use up to six distinct engineers where the scope warrants it. Specify shared interfaces before parallel work. Owners and responsibilities: ' +
+            '. Write a specific plan and one observable outcome. Each task must contain owner, title, work and after ' +
+            (session.auditGrid
+              ? '(empty array)'
+              : '(earlier prerequisite numbers starting at 1, [] for independent work)') +
+            '. Describe observable outcomes. Only if the schema requests interface fields, choose short names for them, no CSS punctuation. container is the parent ID, itemClass names repeated elements, value is the primary numeric output ID, reset, theme and status are control and feedback IDs. Specify exactly when state changes occur. Do not invent timers. Use a different qualified owner for each independent responsibility. Use up to six distinct engineers where the scope warrants it. Specify shared interfaces before parallel work. Owners and responsibilities: ' +
             eligible.map(a => a.id + ' ' + a.brief.slice(0, 160)).join(', ') +
             '.'
           if (!session.auditGrid)
@@ -2026,7 +2058,7 @@ async function develop({
           }
         }
         if (item?.grant) checkGrant(item.grant)
-        if (session.implementation && type === 'Contribution' && !codeSubmission(draft)) {
+        if (type === 'Contribution' && ((session.implementation && !codeSubmission(draft)) || isPlan(draft))) {
           job.duplicate = true
           job.notes = 'Missing source. Submit usable code with a comment describing the proposed change and why.'
           job.draft = draft
@@ -2365,6 +2397,7 @@ async function develop({
           : null,
         shared: shared || require('./browser-review.cjs'),
         auditGrid: session.auditGrid,
+        maxRounds: session.orchestrated ? 0 : 3,
         helpers: staged ? helpers : null
       })
     const [proposal] = await reviewed([
@@ -2468,6 +2501,21 @@ async function develop({
   const task = await chooseTask()
   const parsed = prior?.suite ? task : planning.parse(task.draft, actors)
   const tasks = parsed.tasks
+  const scopeApproved =
+    saved || (session.orchestrated && !interfaces && !consultation && !prior && !session.auditGrid && !staged)
+  if (session.orchestrated && tasks.length) {
+    const graph = planning.graph(tasks)
+    event(
+      'Dependency graph',
+      graph
+        .map(
+          t =>
+            t.id + '. ' + t.title + ' · A' + t.owner + (t.after.length ? ' · after ' + t.after.join(', ') : ' · ready')
+        )
+        .join('\n'),
+      { actor: 0, graph }
+    )
+  }
   selectors = parsed.selectors || []
   if (collective && (consultation || (!dedicated && interfaces))) {
     const decision = await approvePlan(
@@ -2510,7 +2558,7 @@ async function develop({
         ? 'Is the scope of ' + part.title + ' appropriate for this component? Other components are separate.'
         : 'Create task ' + (i + 1) + ' for A' + agent.id + ' · ' + part.title + '?'
       const result =
-        saved || collective
+        scopeApproved || collective
           ? { accepted: true }
           : await vote(
               question,
@@ -2527,6 +2575,7 @@ async function develop({
               undefined,
               voting.examples(part)
             )
+
       if (!result.accepted) {
         const [revised] = await reviewed([
           actors.find(a => a.id === task.creator) || agent,
@@ -3732,6 +3781,19 @@ function changeSet(summary, context, files = []) {
           lines.join('\n')
       }
     })
+  }
+}
+function isPlan(text) {
+  try {
+    const value = JSON.parse(
+      text
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '')
+    )
+    return typeof value?.plan === 'string' && Array.isArray(value.tasks)
+  } catch {
+    return false
   }
 }
 function codeSubmission(text) {

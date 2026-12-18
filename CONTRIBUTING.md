@@ -43,8 +43,8 @@ Code in [src/browser](src/browser) is sent to the page as text. Keep each functi
 | --- | --- |
 | Terminal commands and model registry | [src/cli.cjs](src/cli.cjs) and [src/registry.cjs](src/registry.cjs) |
 | Local HTTP service | [src/server.cjs](src/server.cjs), [src/routes.cjs](src/routes.cjs) and [src/web.cjs](src/web.cjs) |
-| Teams, projects and sessions | [src/hub.cjs](src/hub.cjs), [src/engine.cjs](src/engine.cjs) and [src/setup.cjs](src/setup.cjs) |
-| Voting model and team search | [src/simulator.cjs](src/simulator.cjs) and [src/optimizer.cjs](src/optimizer.cjs) |
+| Teams, projects and sessions | [src/hub.cjs](src/hub.cjs), [src/engine.cjs](src/engine.cjs) and [src/team/setup.cjs](src/team/setup.cjs) |
+| Voting model and team search | [src/team/simulator.cjs](src/team/simulator.cjs) and [src/team/optimizer.cjs](src/team/optimizer.cjs) |
 | Team setup and monitoring pages | [web/team-hub.html](web/team-hub.html) and [web/workspace.html](web/workspace.html) |
 | Delegation and review | [src/develop.cjs](src/develop.cjs), [src/plan.cjs](src/plan.cjs), [src/investigation.cjs](src/investigation.cjs) and [src/voting.cjs](src/voting.cjs) |
 | Browser evidence and corrections | [src/checks.cjs](src/checks.cjs), [src/evidence.cjs](src/evidence.cjs) and the [correction rules](docs/corrections.md) |

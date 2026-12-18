@@ -189,7 +189,10 @@ function recorder(r, restoring, signal) {
       c.effects.push({ key, after: r.events.length, value: structuredClone(value) })
       return value
     } catch (e) {
-      if (!signal.aborted) c.effects.push({ key, after: r.events.length, failure: failure(e) })
+      if (!signal.aborted) {
+        c.effects.push({ key, after: r.events.length, failure: failure(e) })
+        if (name === 'model') e.failedModelEffect = key
+      }
       throw e
     }
   }

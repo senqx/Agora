@@ -227,6 +227,25 @@ node agora.cjs launch 1
 Use `smoke 1 assign PROVIDER MODEL` for a draft default, `smoke 1 stop` to cancel and `launch 1 --reviewed` only after reviewing a warning. Poll until complete. The latest result replaces the previous local Agora-smoke-ID.json. Save the CLI output separately for comparisons. A change to team context or assignments can mark it stale. Replacing weights behind an unchanged model ID requires a manual retest. Examples go to the providers you assigned and stay in local results. Keep sensitive content out of prompts and Git.
 
 
+## Low-effort Codex and Claude bridge
+
+Use the installed, authenticated CLIs. Set the model IDs supported by your account. Omit either variable to serve just one provider. For example, start a Codex bridge in one terminal with
+
+```sh
+AGORA_CODEX_MODEL=gpt-6.3-astra,gpt-6.2-sol,gpt-6.1-terra,onprem/Qwen3.8-Flash-Next,claude-sonnet-5,claude-opus-4-8 node agora.cjs bridge examples/cli-adapter.cjs 11888
+```
+
+Each variable accepts comma-separated model IDs. The example uses a managed Codex provider with access to all six IDs. For a separate Claude CLI, move its model IDs to `AGORA_CLAUDE_MODEL`. In another terminal, register the bridge once and start Agora with consensus voting.
+
+```sh
+node agora.cjs add cli http://127.0.0.1:11888/v1
+node agora.cjs bind cli gpt-6.2-sol
+node agora.cjs models
+AGORA_MODEL_SLOTS=2 node agora.cjs serve
+```
+
+Use Models to override individual roles. Each request launches a fresh CLI process and sends the transcript to that provider. The model list reflects configuration. Test actual access before starting a team. Output budgets and schemas are prompt instructions. A full project can make hundreds of calls even at low reasoning effort.
+
 ## Provider and adapter contract
 
 Direct registration supports two standard JSON operations. For endpoints identified as llama.cpp, the project runner requests streaming chat completions and accepts a standard JSON response as well. A streamed implementation should send text deltas, a finish reason and the final `[DONE]` event. Use a generic adapter for a provider that cannot support llama.cpp requests.
@@ -254,7 +273,7 @@ node agora.cjs bridge examples/ollama-adapter.cjs 11888
 
 In another terminal, run `node agora.cjs add native http://127.0.0.1:11888/v1`, then `node agora.cjs models`. Bind the desired model. The example connects to the native Ollama service already running on 127.0.0.1:11434. It does not install Ollama.
 
-A trusted CommonJS adapter exports two async functions. models() returns a list of strings. chat(request, signal) converts the request to its provider's format and returns a string or an object with content and finish_reason. Pass the abort signal through when possible. Translate provider timeouts, context length and truncation explicitly. The bridge rejects browser-origin requests and unknown models, limits request size and returns an error on adapter failure. It executes code with the operator's account permissions. Only start code you have reviewed. Do not take a module path from a prompt or URL.
+A trusted CommonJS adapter exports two async functions. models() returns a list of strings. chat(request, signal) converts the request to its provider's format and returns a string or an object with content, finish_reason and optional usage. For token reporting, pass through prompt_tokens, completion_tokens and total_tokens when available. Pass the abort signal through when possible. Translate provider timeouts, context length and truncation explicitly. The bridge rejects browser-origin requests and unknown models, limits request size and returns an error on adapter failure. It executes code with the operator's account permissions. Only start code you have reviewed. Do not take a module path from a prompt or URL.
 
 This design also permits a gateway to reach a hosted service. In that case the gateway's token, vendor terms, data transfer, billing, retention and retry behavior are the operator's responsibility. A loopback URL does not prove that a gateway keeps data local. No hosted inference account is built in. Do not assume support for a vendor merely because a desktop app is installed.
 
@@ -274,8 +293,8 @@ Choose an active, launched team. An odd roster of at least three and a passing s
 |---|---|---|
 | Connection | Service | Resolve every binding, including the orchestrator. Check each provider's model list. Stop if any assigned ID is missing. |
 | Objective | A00 | Record the approved goal and delegate planning without a ballot. |
-| Planning | Planner or A00 | A dedicated Planner proposes a plan for review. In the general workflow without a Planner, A00 gathers feedback over two or three consultations. An unresolved split after the last consultation goes to the user. |
-| Creation vote | Voting agents | Approve the plan once, including dependencies and explicit holds. The user's goal and directions never go on the ballot. |
+| Planning | A00 | Build a dependency graph from the brief, roster and available skills. |
+| Creation vote | Voting agents | Review the proposed scope before work starts. The user’s goal and directions never go on the ballot. |
 | Assignment | Service | Select the first engineering or developer role as author, the first distinct tester or QA role as reviewer, and a third design role. Use distinct roster entries as fallbacks. |
 | Interface guidance | Designer | Produce layout, theme and interaction guidance for the author. |
 | Implementation | Engineers and integrator | Prepare independently owned contributions and integrate a runnable document. |
@@ -293,11 +312,13 @@ Each stage allows three candidate submissions before the orchestrator needs dire
 
 ### Parallel work and private voting
 
-A dedicated Planner owns planning where available. Otherwise the orchestrator coordinates the initial plan with team feedback. The journal records assignments, reviewed proposals and owners. The optional Orbit interface preset supplies a fixed division of work.
+The orchestrator assigns owners and prerequisites. Inspect Dependency graph in the journal. The optional Orbit preset supplies fixed interfaces.
 
 Ready independent assignments can run in parallel. Each owner works on one task per batch. Testing waits for a runnable submission. In-flight model requests settle before review. Work resumes after the pending decisions. Already accepted contributions survive retries. The runner supports one live project per team.
 
-Under the default full policy, a development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
+The default [consensus policy](decisions-and-recovery.md#review-policy) collects one private ballot from every voter. A single objection or clarification triggers an exchange and revote. On the third attempt the Orchestrator proposes a resolution to all voters. Any unresolved disagreement goes to the user.
+
+Under the legacy full policy, a development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
 
 For [adaptive review](decisions-and-recovery.md#review-policy), start the server with `AGORA_VOTING_POLICY=adaptive`. Set it on the server process even when another terminal sends the run command. In PowerShell, use `$env:AGORA_VOTING_POLICY='adaptive'` before `node agora.cjs serve`. In a POSIX shell, run `AGORA_VOTING_POLICY=adaptive node agora.cjs serve`. Use `full` to restore the baseline for new sessions. Audit output reports single-round decisions under `sessions[].discussion.singleRound`.
 
@@ -313,7 +334,7 @@ Each project session runs one queue per endpoint. The runner detects llama.cpp f
 
 The deadline starts when Agora dispatches the HTTP request. It covers the response headers and body and is the largest of 300 seconds, half a second per allowed output token and 30 milliseconds per character of serialized input messages. This gives a 6,500-token implementation up to 3,250 seconds. A one-second heartbeat charges at most two seconds per tick, so host suspension or long event loop stalls do not exhaust a request on resume. Queue and request metrics still measure wall time. Stop cancels outstanding calls. The session.inference list records actor, slot limit, local queue time (queueMs), request duration (requestMs) and whether schema enforcement was requested for each successful completion. Request duration includes any delay inside the provider. These measurements are kept out of model prompts.
 
-New plans use one collective release vote. Each submitted component then has its own delivery vote. Only held scopes require a separate clarification vote. An interrupted session keeps its original planning policy, and legacy grid runs retain individual scope votes.
+Each new component adds a creation and delivery vote. A correction adds a repair authorization and another handoff. The work determines the decision count.
 
 ### Monitoring a project
 
@@ -343,7 +364,7 @@ For a future reliability study, keep independent held-out projects. Randomize ta
 When a choice remains unresolved, A00 asks you for direction in the active project's built-in chat. The alert stays visible until you open it. If a notification plugin is enabled it gets a short notice. Give binding instructions in the local UI or CLI. Inbound messages from plugins remain ordinary conversation.
 
 - After four unsuccessful proposal drafts, the orchestrator reopens only that assignment. Previously accepted work and dependencies stay in place.
-- Without a Planner, the general planning consultation escalates when the third review still lacks a majority. A00 uses your direction in the concluding plan.
+- Sessions saved with the earlier consultation protocol retain its three-round limit.
 - A declined repair or an exhausted three-submission budget pauses the build. Your instruction opens a new window of up to three submissions on the same stage. A failed targeted edit also needs fresh direction after three invalid patches.
 - A missing model, an unreadable artifact or an incomplete vote remains an error. Fix the underlying problem before retrying.
 
@@ -367,7 +388,7 @@ All application data is stored in the installation folder, beside agora.cjs. Tre
 |---|---|
 | agora.cjs | Terminal launcher. Commands are implemented in src/cli.cjs and src/registry.cjs. |
 | src/server.cjs, src/hub.cjs, src/routes.cjs, src/engine.cjs | Local service, team and project state, HTTP API and per-team engine |
-| src/simulator.cjs, src/optimizer.cjs, src/setup.cjs | Voting model, team search and draft-team setup |
+| src/team/simulator.cjs, src/team/optimizer.cjs, src/team/setup.cjs | Voting model, team search and draft-team setup |
 | src/develop.cjs | Live HTML development and decision protocol |
 | web/ | Dashboard pages and brand images |
 | src/bridge.cjs, examples/ollama-adapter.cjs | Optional local model protocol bridge and native example |
@@ -416,7 +437,7 @@ node agora.cjs repair 4 "After two merges on the same move the score increases b
 This text is an example report. Replace it with an actual finding. In a shared shell, command-line reports can remain in shell history. Avoid confidential content. Give steps, expected result, observed behavior, device or browser and an isolated example. The report limit is 1,800 characters. Finish or archive prevents new work until the project is continued.
 
 1. The service identifies the latest submitted version, reads its source from the project-specific artifact folder and verifies SHA-256 against the journal. It does not accept arbitrary filesystem paths.
-2. The new session records its parent session, version and digest. A Planner drafts the repair task from the issue. The voters assess the draft against the report. A new ticket requires a majority after all answers arrive.
+2. The new session records its parent session, version and digest. The orchestrator drafts the repair task from the issue. The voters assess the draft against the report. A new ticket requires a majority after all answers arrive.
 3. The QA role identifies a possible cause and proposes a regression scenario from the source. The author gets the previous artifact, report and diagnosis. Corrections can start a new version series in a new session. Version 1 in that series is distinct from version 1 of the earlier session.
 4. Unchanged revisions fail a static check. QA and the full handoff vote repeat. Prior versions remain readable. A successful handoff still requires an independent functional check.
 5. If an earlier session ended during planning without a candidate, there is nothing to repair. Correct the planning issue and use Start development. A fresh attempt starts without importing past ballots.
@@ -484,7 +505,7 @@ Delete is available on assigned, unassigned, finished and archived cards. The co
 
 ### Optional external conversations
 
-Keep chat in Agora available without provider registration. Connect each external identity explicitly per team and, where relevant, per project. Prefer a dedicated private bot conversation with verified sender and thread IDs. A label is useful for routing after identity verification. Use message IDs for deduplication and suppress echoes. Start with notifications. Enable remote answers only for a private chat with one trusted operator. Only project control mode allows remote confirmation of project proposals.
+Keep chat in Agora available without provider registration. Connect each external identity explicitly per team and, where relevant, per project. Prefer a dedicated private bot conversation with verified sender and thread IDs. A label is useful for routing after identity verification. Use message IDs for deduplication and suppress echoes. Keep external channels read-only initially and open the corresponding Workspace for approvals.
 
 The older /bridge/message endpoint handles authenticated legacy commands. It is separate from this model conversation and can change simulation state. It does not provision external accounts, synchronize threads or deliver notifications. Do not expose it directly to the internet.
 
@@ -624,8 +645,8 @@ To add another adapter, set AGORA_CHANNEL_MODULES to absolute CommonJS filenames
 
 ## Parallel work and verified delivery
 
-1. Describe the goal in built-in chat. Inspect the project summary and apply it. The orchestrator delegates planning to a Planner or coordinates the initial consultation. The operator’s goal stays active even when a proposed solution is rejected.
-2. The proposed plan contains an ordered tasks array. Each entry has a numeric owner, title, work and an after array referencing earlier tasks by one-based position. Only eligible team members can own tasks. Unknown owners, duplicates in after and cycles require another draft. The plan vote includes the integration, design and testing responsibilities. A reviewer other than the owner checks each component. Concrete concerns tied to the proposed scope can hold that component for clarification. A hold authorizes no implementation.
+1. Describe the goal in built-in chat. Inspect the project summary and apply it. The orchestrator plans the work and records the dependencies.
+2. The proposed plan contains an ordered tasks array. Each entry has a numeric owner, title, work and an after array referencing earlier tasks by one-based position. Only eligible team members can own tasks. Unknown owners, duplicates in after and cycles require another draft. The plan vote includes the integration, design and testing responsibilities. Each additional component requires a creation vote.
 3. Agora dispatches ready work to distinct owners in parallel. A physical server slot limit can queue requests. If an agent needs input it yields, and independent workers can continue. Pending model responses finish before the team enters private voting. Work resumes after the batch of decisions. Dependencies unlock only after approval. An agent can have multiple assigned tasks but works on one at a time.
 4. A group is fully connected internally. Direct links and the full mesh allow direct exchanges. Linked groups relay through leads. Coordination between unlinked groups goes through their leads and the orchestrator. Independent agents contact the orchestrator directly. The journal records the route in via. Relays pass envelopes and do not receive another voter’s answer in their model context.
 5. QA proposes structured cases on a runnable version. Agora verifies the cases before voting. Approved cases become the regression suite. See [test authority and correction rules](corrections.md). The browser runner uses isolated frames with a restrictive content policy for synchronous standalone HTML. Review untrusted source separately.

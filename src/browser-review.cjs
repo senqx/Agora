@@ -43,6 +43,7 @@ function generalPlan(actors) {
   const shape = format.json_schema.schema
   delete shape.properties.interface
   shape.required = shape.required.filter(x => x !== 'interface')
+  shape.properties.tasks.items.properties.after.maxItems = Math.min(5, actors.length - 1)
   shape.properties.tasks.minItems = 1
   shape.properties.tasks.maxItems = Math.min(6, actors.length)
   return format

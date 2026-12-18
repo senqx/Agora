@@ -466,6 +466,12 @@ test(
   'A restarted team continues a partial vote and restores the exact pending user question',
   { timeout: 140000 },
   async t => {
+    const previousPolicy = process.env.AGORA_VOTING_POLICY
+    process.env.AGORA_VOTING_POLICY = 'full'
+    t.after(() => {
+      if (previousPolicy === undefined) delete process.env.AGORA_VOTING_POLICY
+      else process.env.AGORA_VOTING_POLICY = previousPolicy
+    })
     const { hub, load } = install(t)
     setup(hub)
     let final = 0,
@@ -722,3 +728,109 @@ test(
     assert.equal(hub.journal(1).status, 'Ready for inspection')
   }
 )
+
+test('Consensus polls everyone once and escalates a persistent lone objection after mediation', async () => {
+  const policy = 'consensus'
+  const clean = await split({ policy, first: 5 })
+  assert.equal(clean.log.filter(e => e.type === 'Initial ballot').length, 5)
+  assert.equal(clean.log.filter(e => e.type === 'Assessment').length, 0)
+  let requests = 0
+  const disputed = await split({
+    policy,
+    first: 4,
+    second: 4,
+    confirmed: true,
+    check: { passed: true, text: 'Visible' },
+    operator: async detail => {
+      requests++
+      assert.match(detail, /proposal/)
+      return disputes.revise
+    }
+  })
+  assert.equal(requests, 1)
+  assert.equal(disputed.result.accepted, false)
+  assert.equal(disputed.log.filter(e => e.type === 'Initial ballot').length, 10)
+  assert.equal(disputed.log.filter(e => e.type === 'Ballot').length, 5)
+  assert.equal(disputed.log.filter(e => e.type === 'Resolution proposed').length, 1)
+})
+
+test('Token report counts retries and distinguishes unavailable usage from zero', () => {
+  const { tokens, report } = require('../src/usage.cjs')
+  const request = { model: 'local', activity: 'Voting' }
+  const summary = report([
+    { ...request, ...tokens({ prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 }) },
+    { ...request, ...tokens({ input_tokens: 8, output_tokens: 2, cached_input_tokens: 5 }) },
+    { ...request, failed: true }
+  ])
+  assert.equal(summary.calls, 3)
+  assert.equal(summary.missing, 1)
+  assert.equal(summary.total, 24)
+  assert.equal(summary.models.local.input, 18)
+  assert.equal(summary.activities.Voting.output, 6)
+})
+
+test('Compact ballots require a real citation and preserve objections, uncertainty and longer quotes', () => {
+  const cards = { E1: 'Goal', E2: 'Proposal' }
+  const read = value => voting.classify(JSON.stringify(value), cards, [], false, cards.E2, true)
+  const approval = { vote: 'YES', evidence: 'E2' }
+  assert(voting.unanimous([read(approval)]))
+  assert.throws(() => read({ ...approval, evidence: 'E9' }))
+  assert.throws(() => read({ ...approval, reason: 'Missing board.' }))
+  assert.throws(() => read({ vote: 'NO', evidence: 'E2' }))
+  assert(!voting.unanimous([read({ vote: 'UNCERTAIN', evidence: 'E1', reason: 'Which board size?' })]))
+  assert(!read({ vote: 'NO', evidence: 'E2', reason: 'Missing board.', correction: 'Add the board.' }).yes)
+  const objection = read({ ...no, required: 'x'.repeat(139) })
+  assert.equal(objection.required.length, 139)
+  assert(!voting.unanimous([objection]))
+})
+
+test('A failed ballot can resume in the same session without repeating completed votes', async t => {
+  const { hub, load } = install(t)
+  setup(hub)
+  let votes = 0
+  const fixture = http.createServer(async (req, res) => {
+    if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'fixture' }] }))
+    let body = ''
+    for await (const part of req) body += part
+    const [system, user] = JSON.parse(body).messages.map(m => m.content)
+    let content
+    if (system.includes('All supplied documents')) {
+      votes++
+      if (votes === 15) {
+        await wait(hub, r => r.events.filter(e => e.type === 'Initial ballot').length === 14)
+        res.writeHead(503)
+        return res.end('{}')
+      }
+      content = votes === 16 || votes === 17 ? {} : { vote: 'YES', evidence: 'E2' }
+    } else if (system.includes('Confirm the assignment'))
+      content = { plan: 'Complete the assigned task.', answer: 'task plan' }
+    else if (user.startsWith('Suggest project skills'))
+      content = { skills: [{ name: 'Validation', guide: 'Inspect results', agents: [1] }] }
+    else if (user.includes('As Planner'))
+      content = { plan: 'Deliver widget', tasks: [{ title: 'Widget', owner: 1, work: 'Make a widget', after: [] }] }
+    else return
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) }, finish_reason: 'stop' }] }))
+  })
+  await new Promise(done => fixture.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    fixture.closeAllConnections()
+    fixture.close()
+  })
+  load('registry').save({
+    providers: [{ name: 'local', url: 'http://127.0.0.1:' + fixture.address().port + '/v1' }],
+    bindings: [{ team: '*', target: '*', provider: 'local', model: 'fixture' }]
+  })
+  const command = op => hub.projectRuntime({ op, project: 1, registry: true, session: 1 })
+  command('start')
+  const interrupted = await wait(hub, r => r.status === 'Interrupted')
+  assert.equal(interrupted.events.filter(e => e.type === 'Initial ballot').length, 14)
+  await command('recover')
+  const malformed = await wait(hub, r => r.status === 'Interrupted' && r.events.length > interrupted.events.length)
+  assert.equal(malformed.events.filter(e => e.type === 'Invalid review').length, 2)
+  await command('recover')
+  const resumed = await wait(hub, r => r.events.some(e => e.type === 'Decision'))
+  assert.equal(resumed.sessions.length, 1)
+  assert.equal(votes, 18)
+  assert.equal(resumed.events.filter(e => e.type === 'Initial ballot').length, 15)
+  await command('suspend')
+})

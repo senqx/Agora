@@ -8555,6 +8555,47 @@
     function latestProjectDock() {
       checkpointChain(journalData.events, '')
     }
+    function tokenReport(session) {
+      const u = session?.usage
+      if (!u?.calls) return ''
+      const rows = group =>
+        Object.entries(group)
+          .map(
+            ([name, r]) =>
+              '<tr><td>' +
+              esc(name) +
+              '</td><td>' +
+              r.calls +
+              '</td><td>' +
+              r.input +
+              '</td><td>' +
+              r.output +
+              '</td><td>' +
+              r.total +
+              '</td><td>' +
+              r.missing +
+              '</td></tr>'
+          )
+          .join('')
+      const table = (name, group) =>
+        '<table><thead><tr><th>' +
+        name +
+        '</th><th>Calls</th><th>Input</th><th>Output</th><th>Total</th><th>Unavailable</th></tr></thead><tbody>' +
+        rows(group) +
+        '</tbody></table>'
+      return (
+        '<details><summary>' +
+        u.total.toLocaleString() +
+        ' reported tokens · ' +
+        u.calls +
+        ' calls' +
+        (u.missing ? ' · usage unavailable for ' + u.missing : '') +
+        '</summary>' +
+        table('Model', u.models) +
+        table('Activity', u.activities) +
+        '</details>'
+      )
+    }
     function utilizationLabel(session) {
       const u = session?.utilization
       if (!u) return ''
@@ -8722,6 +8763,7 @@
         (!historical() && journalData.workflow ? ' · ' + esc(journalData.workflow.state) : '') +
         '</b>' +
         modelCounts() +
+        tokenReport(journalData.sessions?.find(s => s.id === events.at(-1)?.session)) +
         utilizationLabel(journalData.sessions?.find(s => s.id === events.at(-1)?.session)) +
         '</div><div class="chainTrack checkpoints" tabindex="0" aria-label="Project checkpoints">' +
         html +
