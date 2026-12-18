@@ -646,7 +646,7 @@ async function contract(mode, project, operator) {
       Object.assign(session, {
         evidencePolicy: 'executable-v1',
         orchestrated: true,
-        disputePolicy: 'consensus-v3',
+        disputePolicy: deliberation.consensusPolicy,
         blockerPolicy: 'owner-v1'
       })
   }
@@ -1175,6 +1175,7 @@ test('Executable challenge blocks a passing handoff and remains in the repaired 
   assert.equal(decision.yes, false)
   assert.ok(decision.comparison.blocked)
   assert.equal(decision.comparison.raw.finalUnsupported, 1)
+  assert.equal(decision.comparison.effectiveApprovals, decision.ballots.length - 1)
   assert.match(decision.text, /1 no .*regression confirmed/)
   assert.doesNotMatch(decision.text, /advisory/)
   assert.equal(load('voting').summary([decision]).unsupported, 0)

@@ -1505,7 +1505,7 @@ async function develop({
   let scopeHolds = []
   async function approvePlan(tasks, overview, maker) {
     const { holds, text } =
-      session.votingPolicy === 'consensus' && session.disputePolicy !== 'consensus-v3'
+      session.votingPolicy === 'consensus' && !voting.verifiedConsensus(session.disputePolicy)
         ? { holds: tasks.map(() => []), text: JSON.stringify(tasks) }
         : await planning.inspectPlan({
             tasks,

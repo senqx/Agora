@@ -816,6 +816,67 @@ test('Executable-only evidence keeps logical objections private and costs no add
   )
   assert.ok(existing.proof)
 })
+test('Effective consent preserves original NOs for audit, statistics and old session replay', async t => {
+  const { load } = install(t)
+  const file = load('storage').journal(1)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const policy = 'consensus',
+    disputePolicy = voting.consensusPolicy
+  const options = { policy, disputePolicy, executable: true }
+  for (const first of [0, 3, 5]) {
+    const { result, log } = await split({ ...options, first })
+    assert.ok(result.accepted)
+    assert.equal(result.comparison.effectiveApprovals, 5)
+    assert.equal(result.comparison.raw.finalYes, first)
+    assert.equal(result.comparison.raw.finalUnsupported, 5 - first)
+    assert.ok(!log.some(e => ['Disputed', 'Discussion', 'Assessment'].includes(e.type)))
+    const d = log.find(e => e.type === 'Decision')
+    assert.equal(d.ballots.filter(b => b.originalVote === 'NO').length, 5 - first)
+    assert.equal(require('../src/activity.cjs').voteScore(log, 5).matches, first === 5 ? 1 : 0)
+    const time = new Date().toISOString()
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        project: 1,
+        actors: [1, 2, 3, 4, 5].map(id => ({ id })),
+        sessions: [
+          {
+            id: 1,
+            start: time,
+            votingProtocol: voting.protocol,
+            votingPolicy: policy,
+            disputePolicy,
+            evidencePolicy: 'executable-v1'
+          }
+        ],
+        events: log.map(e => ({ ...e, time, session: 1 }))
+      })
+    )
+    const [report] = load('audit').audit(1).sessions[0].decisions
+    assert.equal(report.originalRejections, 5 - first)
+    assert.equal(report.effectiveApprovals, 5)
+    assert.equal(report.explicitApprovals, first)
+    assert.equal(report.no, 0)
+  }
+  const ballots = [
+    ...Array(8).fill({ originalVote: 'YES' }),
+    ...Array(7).fill({ originalVote: 'NO', nonblocking: true })
+  ]
+  const rule = () => voting.ballotRule(policy, ballots, disputePolicy)
+  assert.equal(voting.ballotRule(policy, ballots, 'consensus-v3').ratified, false)
+  assert.equal(rule().effectiveApprovals, 15)
+  ballots.fill({ originalVote: 'UNCERTAIN' }, 0, 3)
+  assert.ok(rule().ratified)
+  ballots[3] = { originalVote: 'UNCERTAIN' }
+  assert.ok(!rule().ratified && rule().disputed)
+  ballots.fill({ originalVote: 'YES' }, 0, 4)
+  ballots[0] = { originalVote: 'NO', proof: 'T1 failed' }
+  assert.ok(!rule().ratified && rule().disputed)
+  assert.equal(
+    (await split({ ...options, first: 0, check: { passed: false, text: 'Failed gate' } })).result.accepted,
+    false
+  )
+})
 test('Verified consensus separates unsupported NO, abstention and proven objections', async t => {
   const policy = 'consensus',
     disputePolicy = 'consensus-v3'

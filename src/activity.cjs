@@ -197,17 +197,18 @@ function voteScore(events, id) {
     const vote = e.ballots.find(b => b.actor === id)
     if (
       typeof vote?.yes !== 'boolean' ||
-      vote.nonblocking ||
+      (vote.nonblocking && e.comparison?.effectiveApprovals == null) ||
       vote.kind === 'clarify' ||
       vote.originalVote === 'UNCERTAIN'
     )
       continue
+    const originalYes = vote.originalVote ? vote.originalVote === 'YES' : vote.yes
     if (e.yes) {
       accepted++
-      if (vote.yes) yes++
+      if (originalYes) yes++
     } else {
       rejected++
-      if (!vote.yes) no++
+      if (!originalYes) no++
     }
   }
   const total = accepted + rejected,

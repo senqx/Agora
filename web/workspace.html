@@ -8851,6 +8851,16 @@
               cmp.switched +
               ' switched'
             : ''
+        const approvalSummary =
+          cmp?.effectiveApprovals != null
+            ? '<p>' +
+              cmp.effectiveApprovals +
+              ' effective approvals out of ' +
+              detail.length +
+              ' · ' +
+              advisory +
+              ' unsupported objections counted as approvals</p>'
+            : ''
         const comparison = result?.singleRound
           ? '<p>Single round · ' +
             detail.filter(b => ballotValue(b) === true).length +
@@ -8875,7 +8885,9 @@
           confirmed && b.actor === confirmed.actor
             ? 'No · Regression confirmed'
             : b.nonblocking
-              ? 'Unverified objection'
+              ? cmp?.effectiveApprovals != null
+                ? 'No · Unsupported, counted as approval'
+                : 'Unverified objection'
               : b.kind === 'suggest'
                 ? 'Suggestion'
                 : b.kind === 'clarify'
@@ -8943,6 +8955,7 @@
             esc(sub) +
             '</b>' +
             comparison +
+            approvalSummary +
             (e.supporting
               ? '<h4>Arguments for</h4><p>' +
                 e.supporting.map(esc).join('<br>') +

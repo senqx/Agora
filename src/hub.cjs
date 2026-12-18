@@ -1040,7 +1040,8 @@ function createHub({ host, instance, pages }) {
     session.blockerPolicy = 'owner-v1'
     session.orchestrated = true
     session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'consensus'
-    session.disputePolicy = session.votingPolicy === 'consensus' ? 'consensus-v3' : require('./disputes.cjs').policy
+    session.disputePolicy =
+      session.votingPolicy === 'consensus' ? require('./voting.cjs').consensusPolicy : require('./disputes.cjs').policy
     if (session.votingPolicy === 'consensus') session.evidencePolicy = 'executable-v1'
     requireThat(
       ['consensus', 'adaptive', 'full'].includes(session.votingPolicy),

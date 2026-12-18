@@ -114,7 +114,7 @@ Closing the browser leaves the team running. Use `pause` and `resume` for a shor
 
 ## Benchmarks
 
-The default **consensus** policy asks every voter for an independent private ballot. Approval requires at least 80% explicit YES votes (12 of 15) and zero proven objections. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. Unsupported NO votes are advisory. They never count as consent or open a dispute. An executed failure or over 20% abstentions triggers an anonymous exchange and a second ballot. If only advisory objections keep support below 80%, the submission returns for revision without a peer discussion. A confirmed browser challenge blocks handoff and adds a regression test. If disagreement persists, the Orchestrator proposes a resolution for a third vote by everyone. If that fails, the Orchestrator asks the user. Required checks still apply. The older `full` and `adaptive` policies remain available for comparisons through `AGORA_VOTING_POLICY`. See [executable challenges](docs/workflow.md#executable-challenges).
+The default **consensus** policy asks every voter for an independent private ballot. Approval requires at least 80% effective approvals (12 of 15) and zero proven objections. Each valid unsupported NO counts as one approval and stays a NO in the private record. UNCERTAIN is an abstention. Missing or invalid responses leave the round incomplete. An executed failure or over 20% abstentions triggers an anonymous exchange and a second ballot. A confirmed browser challenge blocks handoff and adds a regression test. If disagreement persists, the Orchestrator proposes a resolution for a third vote by everyone. If that fails, the Orchestrator asks the user. Required checks still apply. The older `full` and `adaptive` policies remain available for comparisons through `AGORA_VOTING_POLICY`. See [executable challenges](docs/workflow.md#executable-challenges).
 
 Open **Team activity** after a run or use `node agora.cjs audit PROJECT_ID` to see reported tokens by model and activity. Each development session counts dispatched requests including retries. Missing provider usage is shown separately. Totals exclude setup and chat outside the development session.
 
@@ -132,6 +132,7 @@ For comparisons, record the commit, policy, model assignments, concurrency limit
 
 - [User guide](docs/user-guide.md) · [Every CLI command](docs/cli.md) · [Quick guide for AI assistants](docs/ai-guide.md)
 - [Operator guide](docs/operator-guide.md) · [Troubleshooting](docs/operator-guide.md#troubleshooting)
+- [Core decisions and trade-offs](docs/core-decisions.md) · Why Agora uses this workflow and where it can fail
 - Run `node agora.cjs --help`, `node agora.cjs help run` or `node agora.cjs --help --json` in the installed version.
 - [Contributing and running tests](CONTRIBUTING.md) · [Implementation review](docs/implementation-review.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)
 - [Security and private reports](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)

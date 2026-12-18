@@ -79,7 +79,7 @@ function audit(id) {
           )
         : voting.parse(e.raw, Object.keys(q.cards), discussion)
     if (q.protocol === voting.protocol) assert.equal(parsed.nonblocking, e.nonblocking)
-    if (q.disputePolicy === 'consensus-v3') assert.equal(e.proof, parsed.proof, 'Unverified proof')
+    if (voting.verifiedConsensus(q.disputePolicy)) assert.equal(e.proof, parsed.proof, 'Unverified proof')
     if (q.executable) assert.deepEqual(e.challenge, parsed.challenge, 'Challenge differs from ballot')
     for (const [k, v] of Object.entries(parsed))
       assert.deepEqual(e[k], v, 'Response differs from raw message at event ' + e.id)
@@ -454,7 +454,8 @@ function audit(id) {
             e.ballots,
             q.challenge ? { passed: false } : q.check,
             q.protocol,
-            q.disputePolicy
+            q.disputePolicy,
+            q.challenge
           )
           assert.deepEqual(e.comparison, q.comparison)
           let expected = q.comparison.accepted
@@ -541,9 +542,10 @@ function audit(id) {
         const round = events.filter(e => e.decision === q.id)
         const dispatched = round.filter(e => e.type === 'Considering')
         const first = round.find(e => e.type === (q.phase === 'single' ? 'Initial ballot' : 'Ballot'))
-        const counts = ['consensus-v2', 'consensus-v3'].includes(q.disputePolicy)
-          ? voting.tally([...q.voters.values()])
-          : null
+        const counts =
+          q.disputePolicy === 'consensus-v2' || voting.verifiedConsensus(q.disputePolicy)
+            ? voting.tally([...q.voters.values()])
+            : null
         const unverified = voting.advisoryCount(q)
         const defaultApprovals = round.filter(e => e.type === 'Ballot' && e.yes && e.defaulted).length
         const complete = new Set(dispatched.map(e => e.actor)).size === roster.size
@@ -569,10 +571,13 @@ function audit(id) {
           comments: q.comments,
           feedbackDelivered: q.delivered,
           yes: counts?.yes ?? q.yes,
+          ...(q.disputePolicy === voting.consensusPolicy
+            ? { effectiveApprovals: q.comparison.effectiveApprovals, originalRejections: counts.no }
+            : {}),
           explicitApprovals: counts?.yes ?? q.yes - defaultApprovals - (q.comparison?.raw?.finalUnsupported || 0),
           unverified,
           defaultApprovals,
-          no: q.disputePolicy === 'consensus-v3' ? counts.no - unverified : (counts?.no ?? roster.size - q.yes),
+          no: voting.verifiedConsensus(q.disputePolicy) ? counts.no - unverified : (counts?.no ?? roster.size - q.yes),
           abstained: counts?.abstained ?? 0,
           seconds: Math.round((Date.parse(q.end) - Date.parse(q.start)) / 1000),
           dispatchMilliseconds: complete ? Date.parse(dispatched.at(-1).time) - Date.parse(dispatched[0].time) : null,

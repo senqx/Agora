@@ -193,7 +193,7 @@ function classify(
       }
     if (x.vote === 'NO' && !x.kind && !('required' in x) && !('observed' in x)) {
       const claim = { ...parse(x, Object.keys(cards)), kind: 'concern', originalVote: 'NO' }
-      return disputePolicy === 'consensus-v3'
+      return verifiedConsensus(disputePolicy)
         ? { ...claim, nonblocking: true, disposition: 'No verifiable evidence supplied' }
         : claim
     }
@@ -304,7 +304,7 @@ function mix(rows) {
   const hash = text => createHash('sha256').update(text).digest('hex')
   return [...distinct.values()].sort((a, b) => (hash(a) < hash(b) ? -1 : 1))
 }
-function compare(first, last, check, version = protocol, disputePolicy) {
+function compare(first, last, check, version = protocol, disputePolicy, challenge) {
   const n = first.length,
     byId = new Map(first.map(b => [b.actor, b.yes]))
   if (
@@ -319,10 +319,10 @@ function compare(first, last, check, version = protocol, disputePolicy) {
   const yes = rows => rows.filter(x => x.yes).length
   const initialYes = yes(first),
     finalYes = yes(last)
-  const approved = rows =>
-    disputePolicy === 'consensus-v3' ? ballotRule('consensus', rows, disputePolicy).ratified : yes(rows) > n / 2
-  const initial = approved(first),
-    final = approved(last)
+  const rule = rows => ballotRule('consensus', rows, disputePolicy)
+  const initial = verifiedConsensus(disputePolicy) ? rule(first).ratified : initialYes > n / 2
+  const finalRule = verifiedConsensus(disputePolicy) ? rule(last) : null
+  const final = finalRule ? finalRule.ratified : finalYes > n / 2
   const changed = initial !== final
   const target = typeof check?.passed === 'boolean' ? check.passed : null
   const rawYes = rows => rows.filter(b => b.originalVote === 'YES').length
@@ -340,6 +340,9 @@ function compare(first, last, check, version = protocol, disputePolicy) {
       : null
   return {
     ...(raw ? { raw } : {}),
+    ...(disputePolicy === consensusPolicy
+      ? { effectiveApprovals: finalRule.effectiveApprovals - (challenge ? 1 : 0) }
+      : {}),
     initialYes,
     finalYes,
     initial,
@@ -449,11 +452,15 @@ function packet(goal, evidence, check, tests, direction = '') {
       .join('\n')
   return cards
 }
+const consensusPolicy = 'consensus-v4'
+function verifiedConsensus(version) {
+  return version === 'consensus-v3' || version === consensusPolicy
+}
 function verifiesClaims(version) {
-  return version === 'verified-v2' || version === 'consensus-v3'
+  return version === 'verified-v2' || verifiedConsensus(version)
 }
 function isRejection(b, disputePolicy) {
-  if (disputePolicy === 'consensus-v3') return b.originalVote === 'NO' && !!b.proof
+  if (verifiedConsensus(disputePolicy)) return b.originalVote === 'NO' && !!b.proof
   return disputePolicy === 'consensus-v2' ? b.originalVote === 'NO' : !b.yes
 }
 function message(b) {
@@ -484,10 +491,18 @@ function ballotRule(policy, ballots, disputePolicy) {
     }
   }
   const { yes, no, abstained } = tally(ballots)
-  if (disputePolicy === 'consensus-v3') {
-    // Unsupported NOs confer neither a veto nor explicit consent.
+  if (verifiedConsensus(disputePolicy)) {
     const proven = ballots.some(b => isRejection(b, disputePolicy))
-    return { disputed: proven || 5 * abstained > n, ratified: !proven && 5 * yes >= 4 * n }
+    // Preserve private votes. Only a classified, unsupported NO earns default approval.
+    const effectiveApprovals =
+      disputePolicy === consensusPolicy
+        ? yes + ballots.filter(b => b.originalVote === 'NO' && b.nonblocking && !b.proof).length
+        : yes
+    return {
+      disputed: proven || 5 * abstained > n,
+      ratified: !proven && 5 * effectiveApprovals >= 4 * n,
+      effectiveApprovals
+    }
   }
   const approved = no === 0 && (disputePolicy === 'consensus-v1' ? abstained === 0 : 5 * yes >= 4 * n)
   return { disputed: !approved, ratified: approved }
@@ -513,20 +528,21 @@ function reviewReason(policy, initial, { check, tests = [], resolutionOf, disput
 
 function decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review, challenge }) {
   const { finalYes, blocked } = comparison
-  if (disputePolicy === 'consensus-v2' || disputePolicy === 'consensus-v3') {
+  if (disputePolicy === 'consensus-v2' || verifiedConsensus(disputePolicy)) {
     const { yes, no, abstained } = tally(ballots)
     const outcome = accepted ? 'Approved' : blocked ? 'Blocked by checks' : 'Declined'
-    const advisory = disputePolicy === 'consensus-v3' ? advisoryCount({ comparison, challenge }) : 0
+    const advisory = verifiedConsensus(disputePolicy) ? advisoryCount({ comparison, challenge }) : 0
     const label =
       outcome +
       ' · ' +
       yes +
-      ' yes · ' +
+      (disputePolicy === consensusPolicy ? ' explicit yes · ' : ' yes · ') +
       (no - advisory) +
       ' no · ' +
       abstained +
       ' abstained' +
       (advisory ? ' · ' + advisory + ' advisory' : '') +
+      (disputePolicy === consensusPolicy ? ' · ' + comparison.effectiveApprovals + ' effective approvals' : '') +
       (challenge ? ' · regression confirmed' : '')
     return resolution ? label + ' · resolved by ' + resolution.source : label
   }
@@ -553,7 +569,7 @@ function decisionLabel({ disputePolicy, accepted, comparison, ballots, resolutio
 async function deliberate({
   actors,
   policy = 'full',
-  disputePolicy = policy === 'consensus' ? 'consensus-v3' : 'verified-v2',
+  disputePolicy = policy === 'consensus' ? consensusPolicy : 'verified-v2',
   question,
   maker,
   proposal,
@@ -747,7 +763,14 @@ async function deliberate({
     ballots = await phase('final', claims, responses)
     if (ballots.includes(null)) return incomplete()
   }
-  const comparison = compare(initial, ballots, challenge ? { passed: false } : check, protocol, disputePolicy)
+  const comparison = compare(
+    initial,
+    ballots,
+    challenge ? { passed: false } : check,
+    protocol,
+    disputePolicy,
+    challenge
+  )
   const { blocked } = comparison
   let accepted = comparison.accepted,
     resolution
@@ -838,6 +861,8 @@ async function deliberate({
 module.exports = {
   verifiesClaims,
   advisoryCount,
+  consensusPolicy,
+  verifiedConsensus,
   tally,
   ballotRule,
   isRejection,
