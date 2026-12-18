@@ -335,7 +335,15 @@ async function main(argv) {
   if (op === 'plugins') {
     const route = '/teams/' + Number(a) + '/plugins'
     if (!b) return out(await service(route))
-    return out(await service(route, { id: b, enabled: c !== 'off', inbound: c === 'chat' }))
+    return out(
+      await service(route, {
+        id: b,
+        enabled: c !== 'off',
+        inbound: ['chat', 'answer', 'control'].includes(c),
+        directions: c === 'answer' || c === 'control',
+        control: c === 'control'
+      })
+    )
   }
   if (['pause', 'resume', 'recover', 'suspend'].includes(op)) {
     const project = Number(a)

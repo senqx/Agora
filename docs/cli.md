@@ -90,7 +90,7 @@ node agora.cjs help run --json
 | `library TEAM` | List library items and assignments. |
 | `publish TEAM FILE [skill\|note]` | Publish a document or skill. |
 | `assign-skill TEAM NAME TARGETS_JSON` | Assign a skill to agents, groups or roles. |
-| `plugins TEAM [ID off\|notify\|chat]` | Inspect or configure a communication plugin. |
+| `plugins TEAM [ID off\|notify\|chat\|answer\|control]` | Inspect or configure a communication plugin. |
 
 ## Choosing the right arguments
 
@@ -100,7 +100,7 @@ node agora.cjs help run --json
 - Use local UTF-8 JSON files for team definitions, cases and interfaces. The [team example](../examples/team.example.json) shows agent order and groups. Keep referenced `init.md` files under the team definition directory. Use [individual initialization](operator-guide.md#individual-initialization) to write scoped briefs.
 - `NAME` in `add` is a lowercase provider name. `URL` is an HTTP loopback base ending in `/v1`. `MODEL` is a case-sensitive provider ID. See [binding precedence](operator-guide.md#binding-example), [authentication](operator-guide.md#authentication) and [adapters](operator-guide.md#provider-and-adapter-contract).
 - For `assign-skill`, provide the saved filename and JSON such as `{"agents":[1],"groups":[],"roles":[]}`. Check the team’s current IDs before assigning. The [library guide](operator-guide.md#library-and-storage) covers persistence and sharing.
-- `plugins TEAM` lists configured connectors. `off` disables one, `notify` sends outbound updates and `chat` enables supported inbound messages too. Configure credentials and sender restrictions first. [Communication plugins](operator-guide.md#communication-plugins)
+- `plugins TEAM` lists configured connectors. `off` disables one, `notify` sends outbound updates and `chat` enables supported inbound messages too. Use `answer` to allow binding replies to pending questions on supported private channels. Use `control` to also preview, approve and reject project proposals, including starting development. Configure credentials and sender restrictions first. [Communication plugins](operator-guide.md#communication-plugins)
 - `history PROJECT` lists keys. Supply one returned `KEY` to open a past record. `chain` reads the linked activity. Neither command starts work.
 
 ### Smoke test variants

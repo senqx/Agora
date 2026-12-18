@@ -275,12 +275,12 @@ test('Orchestrator chat sends a pending direction to its project and request wit
    const data=JSON.parse(options.body)
    document.getElementById('posted').textContent=[url,data.op,data.project,data.request,data.text].join(' / ')
   }
-  return {ok:true,json:async()=>({model:'fixture',rows:[]})}
+  return {ok:true,json:async()=>({model:'fixture',rows:[{role:'assistant',text:${JSON.stringify('**Ready**. Use `answer`.\n\n- First\n- Second\n```js\nconst x = "<img src=x>";\n```')}}]})}
  }
  </script>` +
     panel +
     `<script>
- window.agoraUpdate({running:true,questions:[{id:37,kind:'direction',actor:0,text:'How should we continue?'}]},8,'Timer')
+ window.agoraUpdate({running:true,questions:[{id:37,kind:'direction',actor:0,text:'How should we continue?',options:['Proceed','Revise']}]},8,'Timer')
  document.getElementById('oAlert').click()
  // The test iframe disallows native form navigation. Dispatch the submit event locally.
  document.getElementById('oSend').onclick=e=>{
@@ -293,7 +293,15 @@ test('Orchestrator chat sends a pending direction to its project and request wit
       {
         name: 'Direct reply',
         steps: [
+          ['text', '#oFeed strong', 'Ready'],
+          ['text', '#oFeed p code', 'answer'],
+          ['count', '#oFeed li', 2],
+          ['text', '#oFeed pre code', 'const x = "<img src=x>";'],
+          ['count', '#oFeed img', 0],
           ['attr', '#oText', 'placeholder', 'Give the team your direction…'],
+          ['count', '#oUpdate .answers button', 3],
+          ['click', '#oUpdate .answers button:last-child'],
+          ['attr', '#oText', 'placeholder', 'Write your own answer…'],
           ['input', '#oText', 'Preserve the clock.'],
           ['click', '#oSend'],
           ['text', '#posted', '/local / input / 8 / 37 / Preserve the clock.']

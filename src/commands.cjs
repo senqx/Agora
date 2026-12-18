@@ -88,7 +88,7 @@ const groups = {
     library: ['TEAM', 'List library items and assignments.'],
     publish: ['TEAM FILE [skill|note]', 'Publish a document or skill.'],
     'assign-skill': ['TEAM NAME TARGETS_JSON', 'Assign a skill to agents, groups or roles.'],
-    plugins: ['TEAM [ID off|notify|chat]', 'Inspect or configure a communication plugin.']
+    plugins: ['TEAM [ID off|notify|chat|answer|control]', 'Inspect or configure a communication plugin.']
   }
 }
 const commands = Object.assign(Object.create(null), ...Object.values(groups))
@@ -170,7 +170,7 @@ function validate(op, values) {
   if (op === 'launch' && b && b !== '--reviewed') fail()
   if (op === 'team-new' && b && b !== '--draft') fail()
   if (op === 'publish' && c && !['note', 'skill'].includes(c)) fail()
-  if (op === 'plugins' && b && !['off', 'notify', 'chat'].includes(c)) fail()
+  if (op === 'plugins' && b && !['off', 'notify', 'chat', 'answer', 'control'].includes(c)) fail()
   if (op === 'import' && b && (b !== '--team' || !c)) fail()
   if (op === 'export' && c && c !== 'latest' && (!/^[1-9]\d*$/.test(c) || !Number.isSafeInteger(+c))) fail()
   if (

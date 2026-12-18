@@ -555,6 +555,28 @@ async function contract(mode, project, operator) {
       if (input[0].content.includes('independent reviewer'))
         content = '{"vote":"YES","reason":"Matches spec.","excerpt":""}'
     }
+    if (cmd.startsWith('Review one proposed scope'))
+      content = JSON.stringify({
+        concern: true,
+        quote: 'Add one',
+        reason: 'Clarify whether the original value changes.'
+      })
+    if (cmd.includes('Resolve the cited scope concerns'))
+      content = JSON.stringify({ output: 'Return a new number. For 2 return 3 without mutating inputs.' })
+    if (input[0].content.startsWith('Confirm the assignment'))
+      content = JSON.stringify({ plan: 'Follow the assigned contract.', answer: 'assigned component' })
+    if (input[0].content.startsWith('All supplied documents'))
+      content = JSON.stringify(
+        input[0].content.includes('Assess the assigned')
+          ? { evidence: 'E2', reason: 'Reviewed the exact scope.' }
+          : {
+              vote: 'YES',
+              kind: 'approve',
+              reason: 'The component meets its contract.',
+              correction: '',
+              evidence: 'E2'
+            }
+      )
     if (mode === 'stageOwner' && cmd.startsWith('Correct only the reported defect.'))
       content = JSON.stringify({ edits: [{ before: 'n+1', after: 'n + 2' }] })
     if (cmd.startsWith('Apply just this change:')) {
@@ -595,6 +617,11 @@ async function contract(mode, project, operator) {
     }))
   }
   if (staged) session.staged = true
+  if (mode === 'stageInterfaces') {
+    session.planPolicy = 'collective-v1'
+    session.votingProtocol = deliberation.protocol
+    session.votingPolicy = 'adaptive'
+  }
   if (mode === 'stageInterfaces')
     session.interfaces = require('../src/plan.cjs').interfaces(
       {
@@ -993,9 +1020,73 @@ test('Stage plans need concrete scopes and a complete example before voting', ()
   assert.throws(() => stages(JSON.stringify({ ...fields, pilot: 'version: 1.0' })))
   assert.deepEqual(stages(JSON.stringify(fields)), fields)
 })
+test('Collective scope inspection distributes reviews and rechecks changed dependencies only', async () => {
+  const { inspectPlan } = require('../src/plan.cjs')
+  const actors = Array.from({ length: 6 }, (_, i) => ({ id: i + 1 }))
+  const tasks = ['Read numbers', 'Compute mean', 'Draw chart'].map((work, i) => ({
+    owner: i + 1,
+    title: work,
+    work,
+    after: i === 1 ? [1] : []
+  }))
+  const cache = new Map()
+  const calls = []
+  let reports
+  const event = (type, text, e) => {
+    reports = e.reports
+  }
+  const ask = async (a, prompt) => {
+    const n = Number(prompt.match(/Review only #(\d+)/)[1])
+    assert.notEqual(a.id, tasks[n - 1].owner)
+    calls.push(n)
+    return JSON.stringify({
+      component: 999,
+      concern: n !== 1,
+      quote: n === 2 ? 'Compute mean' : 'invented concern',
+      reason: 'Specify how empty input is handled.'
+    })
+  }
+  const inspect = () => inspectPlan({ tasks, actors, ask, objective: 'Show a chart', event, cache })
+  const first = await inspect()
+  assert.equal(calls.length, 6)
+  assert.deepEqual(
+    first.holds.map(x => x.length),
+    [0, 1, 0]
+  )
+  assert.equal(new Set(reports.map(x => x.component)).size, 3)
+  assert.equal(new Set(reports.map(x => x.reviewer)).size, 6)
+  assert.match(first.text, /Compute mean .*HOLD/)
+  await inspect()
+  assert.equal(calls.length, 6)
+  tasks[0].work += ' from a file'
+  await inspect()
+  assert.deepEqual(new Set(calls.slice(6)), new Set([1, 2]))
+  const missing = await inspectPlan({
+    tasks,
+    actors,
+    ask: async (a, prompt) => (prompt.includes('Review only #3 ') ? 'invalid' : ask(a, prompt)),
+    objective: 'Show a chart',
+    event
+  })
+  assert.match(missing.holds[2][0], /No valid independent review/)
+  assert.equal(missing.holds[0].length, 0)
+})
 test('Data-only interface contracts separate layout, behavior and integration without full document generation', async () => {
   const c = await contract('stageInterfaces')
   assert.ifError(c.error)
+  const votes = c.events.filter(e => e.type === 'Voting')
+  assert.equal(votes.filter(e => e.proposal?.collective).length, 1)
+  assert.ok(!votes.some(e => e.question.startsWith('Is the scope of')))
+  const cleared = c.events.find(e => e.type === 'Scope cleared')
+  assert.ok(cleared)
+  assert.ok(c.events.find(e => e.type === 'Preparing' && e.workType === 'Layout').id < cleared.id)
+  assert.ok(c.events.find(e => e.type === 'Preparing' && e.workType === 'Contribution').id > cleared.id)
+  const component = votes.find(e => e.question.startsWith('Does this contribution'))
+  assert.match(component.cards.E2, /function increment/)
+  assert.doesNotMatch(
+    JSON.stringify(component.cards),
+    /Integrate the button|Button and output|Pilot checkpoint|Increment the number/
+  )
   const missing = c.events.find(e => e.type === 'Invalid contribution' && e.text.includes('Output present'))
   const layoutVotes = c.events.filter(e => e.type === 'Voting' && e.question.includes('offline layout'))
   assert.ok(missing)
@@ -1836,7 +1927,250 @@ test('Optional channels are disabled by default, filter and deduplicate inbound 
   await hub.tick()
   assert.equal(sent.length, 2)
 })
-test('Teams, Outlook and Telegram use only the configured recipient and sender', async t => {
+test('Remote answers require opt-in, a current channel code and an explicit reply', async () => {
+  const { create } = require('../src/plugins.cjs')
+  const sent = [],
+    inbox = [],
+    replies = [],
+    answers = []
+  let pending = []
+  const provider = {
+    id: 'fixture',
+    fields: [],
+    directions: true,
+    send: async (c, text) => sent.push(text),
+    read: async () => inbox.slice()
+  }
+  const hub = create({
+    active: () => true,
+    atomic: () => {},
+    env: {},
+    providers: [provider],
+    questions: () => pending,
+    reply: (id, text) => {
+      replies.push(text)
+      return 'Working'
+    },
+    file: require('node:path').join(__dirname, 'absent-' + Date.now() + '.json')
+  })
+  const post = text => inbox.push({ id: String(inbox.length + 1), time: Date.now() + 100, text: 'Agora 0: ' + text })
+  const q = {
+    id: 12,
+    projectName: 'Alpha',
+    text: 'Choose a theme?',
+    options: ['Dark', 'Light'],
+    answer: value => {
+      answers.push(value)
+      pending = []
+    }
+  }
+  pending = [q]
+  hub.set(0, { id: 'fixture', enabled: true, inbound: true })
+  await hub.tick()
+  assert.equal(sent.length, 0)
+  assert.throws(() => hub.set(0, { id: 'fixture', enabled: true, directions: true }))
+  hub.set(0, { id: 'fixture', enabled: true, inbound: true, directions: true })
+  await hub.tick()
+  const code = sent[0].match(/Agora 0: (#[a-f0-9]{8})/)[1]
+  assert.match(sent[0], /1\. Dark/)
+  post('What is happening?')
+  post(code + ' 3')
+  await hub.tick()
+  assert.deepEqual(replies, ['What is happening?'])
+  assert.deepEqual(answers, [])
+  post(code + ' 2')
+  await hub.tick()
+  assert.deepEqual(answers, ['Light'])
+  pending = [{ ...q }]
+  post(code + ' 1')
+  await hub.tick()
+  assert.deepEqual(answers, ['Light'])
+  const current = sent.findLast(m => m.includes('Choose a theme?')).match(/Agora 0: (#[a-f0-9]{8})/)[1]
+  assert.notEqual(code, current)
+  post(current + ' Use the system setting')
+  await hub.tick()
+  await hub.tick()
+  assert.deepEqual(answers, ['Light', 'Use the system setting'])
+  assert.deepEqual(replies, ['What is happening?'])
+})
+test('Approval buttons bind to the private operator and current proposal across three transports', async t => {
+  const { create } = require('../src/plugins.cjs')
+  const decisions = [],
+    sent = [],
+    acks = []
+  let socket,
+    telegram = [],
+    graph = [],
+    history = []
+  const nativeSocket = globalThis.WebSocket
+  t.after(() => {
+    globalThis.WebSocket = nativeSocket
+  })
+  globalThis.WebSocket = class extends EventTarget {
+    constructor() {
+      super()
+      socket = this
+      this.readyState = 1
+    }
+    send(text) {
+      acks.push(JSON.parse(text))
+    }
+    close() {
+      this.readyState = 3
+    }
+  }
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (url.includes('getUpdates')) return Response.json({ result: telegram.splice(0) })
+    if (url.includes('answerCallbackQuery')) return Response.json({})
+    if (url.includes('apps.connections.open')) return Response.json({ url: 'wss://example.invalid/socket' })
+    if (url.includes('conversations.history')) return Response.json({ messages: history.splice(0) })
+    if (url.includes('chats/') && !opts.body)
+      return Response.json(url.includes('/messages') ? { value: graph.splice(0) } : { chatType: 'oneOnOne' })
+    sent.push(JSON.parse(opts.body))
+    return Response.json({})
+  })
+  const env = { AGORA_TEAMS_0_FLOW_URL: 'https://example.invalid/flow', AGORA_SLACK_0_APP_TOKEN: 'app' }
+  for (const name of ['TELEGRAM', 'SLACK', 'TEAMS'])
+    Object.assign(env, {
+      ['AGORA_' + name + '_0_CHAT']: name === 'SLACK' ? 'D12' : '42',
+      ['AGORA_' + name + '_0_TOKEN']: 'token',
+      ['AGORA_' + name + '_0_USER']: 'u'
+    })
+  const answers = []
+  let pending = []
+  const ask = () => {
+    pending = [
+      {
+        id: 4,
+        projectName: 'Timer',
+        text: 'Choose a theme?',
+        options: ['Dark', 'Light', 'Automatic'],
+        answer: value => {
+          answers.push(value)
+          pending = []
+        }
+      }
+    ]
+  }
+  const service = create({
+    questions: () => pending,
+    active: () => true,
+    atomic: () => {},
+    env,
+    file: __filename + '.absent',
+    reply: async () => ({
+      text: 'Create timer',
+      decide: async op => {
+        decisions.push(op)
+        return 'Recorded'
+      }
+    })
+  })
+  const enable = id => service.set(0, { id, enabled: true, inbound: true, directions: true, control: true })
+  const text = 'Agora 0: timer',
+    chat = { type: 'private', id: 42 },
+    date = Date.now() + 1000
+  enable('telegram')
+  telegram.push({ update_id: 1, message: { chat, from: { id: 42 }, date: date / 1000, text } })
+  await service.tick()
+  await service.tick()
+  const message = sent.at(-1)
+  assert.doesNotMatch(message.text, /approve/i)
+  const row = message.reply_markup.inline_keyboard[0]
+  assert.deepEqual(
+    row.map(b => b.text),
+    ['Approve', 'Reject']
+  )
+  const tap = (id, user) => ({
+    update_id: id,
+    callback_query: { id: String(id), from: { id: user }, message: { chat }, data: row[0].callback_data }
+  })
+  telegram.push(tap(2, 77))
+  await service.tick()
+  assert.deepEqual(decisions, [])
+  telegram.push(tap(3, 42), tap(4, 42))
+  await service.tick()
+  assert.deepEqual(decisions, ['apply'])
+  ask()
+  await service.tick()
+  const keys = sent.at(-1).reply_markup.inline_keyboard.flat()
+  assert.deepEqual(
+    keys.map(x => x.text),
+    ['Dark', 'Light', 'Automatic', 'Other']
+  )
+  const choose = (id, button) => ({
+    update_id: id,
+    callback_query: { id: String(id), from: { id: 42 }, message: { chat }, data: button.callback_data }
+  })
+  // A quick reply can arrive in the same poll as the tap on Other.
+  telegram.push(choose(5, keys[3]), {
+    update_id: 6,
+    message: { chat, from: { id: 42 }, date: Date.now() / 1000, text: 'Use the office theme' }
+  })
+  await service.tick()
+  ask()
+  telegram.push(choose(7, keys[0]))
+  await service.tick()
+  assert.deepEqual(answers, ['Use the office theme'])
+  pending = []
+  service.remove(0)
+  enable('teams')
+  const post = (id, content) =>
+    graph.push({
+      id,
+      messageType: 'message',
+      from: { user: { id: 'u' } },
+      createdDateTime: new Date(date).toISOString(),
+      body: { content }
+    })
+  post('1', text)
+  await service.tick()
+  await service.tick()
+  const card = sent.at(-1).card
+  assert.equal(card.actions[1].title, 'Reject')
+  post('2', card.actions[1].data.reply)
+  await service.tick()
+  assert.deepEqual(decisions, ['apply', 'reject'])
+  ask()
+  await service.tick()
+  const options = sent.at(-1).card.actions
+  assert.equal(options[3].title, 'Other')
+  post('3', options[1].data.reply)
+  await service.tick()
+  assert.deepEqual(answers, ['Use the office theme', 'Light'])
+  service.remove(0)
+  enable('slack')
+  history.push({ type: 'message', user: 'u', ts: String(date / 1000), text })
+  await service.tick()
+  await service.tick()
+  let action = sent.at(-1).blocks.at(-1).elements[0]
+  const click = (user, channel) =>
+    socket.dispatchEvent(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'interactive',
+          envelope_id: 'ack',
+          payload: { type: 'block_actions', user: { id: user }, channel: { id: channel }, actions: [action] }
+        })
+      })
+    )
+  click('bad', 'D12')
+  click('u', 'D13')
+  assert.equal(decisions.length, 2)
+  click('u', 'D12')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(decisions, ['apply', 'reject', 'apply'])
+  assert.equal(acks.length, 3)
+  assert.equal(socket.readyState, 3)
+  ask()
+  await service.tick()
+  action = sent.at(-1).blocks.at(-1).elements[2]
+  click('u', 'D12')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(answers, ['Use the office theme', 'Light', 'Automatic'])
+  service.remove(0)
+})
+test('Teams, Outlook, Telegram and Slack use only the configured recipient and sender', async t => {
   const { builtins } = require('../src/plugins.cjs')
   const calls = [],
     c = { CHAT: '42', USER: 'u', EMAIL: 'operator@example.invalid', TOKEN: 'fixture' },
@@ -1851,6 +2185,14 @@ test('Teams, Outlook and Telegram use only the configured recipient and sender',
         }))
       })
     if (opts.body) return Response.json({})
+    if (url.includes('conversations.history'))
+      return Response.json({
+        messages: [
+          { type: 'message', user: 'u', text: 'Agora 1: hello', ts: '123.01' },
+          { type: 'message', user: 'other', text: 'invalid', ts: '123.03' },
+          { type: 'message', user: 'u', bot_id: 'bot', text: 'invalid', ts: '123.04' }
+        ]
+      })
     if (url.includes('inbox'))
       return Response.json({
         value: ['other', c.EMAIL].map(address => ({
@@ -1872,6 +2214,10 @@ test('Teams, Outlook and Telegram use only the configured recipient and sender',
     })
   })
   for (const p of builtins) {
+    if (p.id === 'slack') {
+      await assert.rejects(p.send({ ...c, CHAT: 'C123' }, 'Hello', signal))
+      c.CHAT = 'D123'
+    }
     await p.send(c, 'Hello', signal)
     const messages = await p.read(c, { team: 1 }, signal)
     assert.deepEqual(

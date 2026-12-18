@@ -561,7 +561,7 @@ async function develop({
     if (job?.sandbox || job?.independentTest || (shared && job?.type !== 'Proposal' && !ballot))
       body.messages = [
         { role: 'system', content: 'You are ' + role + '. Work in a sandbox. Return only the requested output.' },
-        { role: 'user', content: goal + '\n' + instruction }
+        { role: 'user', content: (job?.release ? 'Only the assignment below is in scope.' : goal) + '\n' + instruction }
       ]
     if (
       workspace &&
@@ -719,6 +719,7 @@ async function develop({
         api.join('\n') +
         '\n' +
         t.work +
+        (t.clarification ? '\nApproved clarification: ' + t.clarification : '') +
         '\nNever modify inputs. Use straightforward bounded loops, no reduce or recursion. Write at most 18 lines.\n' +
         examples.join('\n')
       body.messages = [
@@ -1443,6 +1444,48 @@ async function develop({
       fixedStages: !!session.interfaces?.gates?.pilot?.length
     })
   }
+  // Saved sessions without this marker must replay their original ballot sequence.
+  const collective = session.planPolicy === 'collective-v1'
+  const scopeCache = new Map()
+  let scopeHolds = []
+  async function approvePlan(tasks, overview, maker) {
+    const { holds, text } = await planning.inspectPlan({
+      tasks,
+      actors,
+      ask,
+      event,
+      objective: goal + directionContext(),
+      cache: scopeCache
+    })
+    const evidence =
+      overview +
+      '\n' +
+      text +
+      '\nA' +
+      designer.id +
+      ' owns layout. A' +
+      author.id +
+      ' integrates after all components. A' +
+      qa.id +
+      ' verifies the runnable result. Held components require separate clearance. Prerequisites must finish before dependent work.'
+    const result = await vote(
+      'Approve this development plan and release only ready work subject to its dependencies?',
+      evidence,
+      maker,
+      false,
+      null,
+      { ...changeSet('Development plan', overview), collective: true },
+      holds.some(h => h.length)
+        ? {
+            kind: 'scope',
+            text: 'Held components must be clarified and voted on separately. No implementation is authorized for them yet.'
+          }
+        : null,
+      goal
+    )
+    if (result.accepted) scopeHolds = holds
+    return result
+  }
   let repairBase, merged, testSource, frozen, approvedPilot
   const verifiedSuites = new Map()
   session.testVerification = 'executable-v1'
@@ -1460,6 +1503,27 @@ async function develop({
       draft: '',
       seen: new Set()
     }))
+    // Clarify a held scope alongside independent implementation in the same
+    // scheduler. A hold has no write grant and cannot complete a component.
+    for (const job of [...jobs]) {
+      const t = job.item
+      if (!t?.hold || job.type !== 'Contribution') continue
+      jobs.push({
+        agent: job.agent,
+        type: 'Task revision',
+        release: t,
+        instruction:
+          'Resolve the cited scope concerns for this component only. Give a concrete interpretation and an example. Preserve the contract, ownership, dependencies and mandatory examples. Do not implement it yet.',
+        question:
+          'Does this clarification resolve the concern and authorize ' + t.title + ' under its existing contract?',
+        context: t.description + '\nConcerns to verify: ' + t.hold.join('\n'),
+        limit: 360,
+        attempt: 0,
+        draft: '',
+        seen: new Set(),
+        independentTest: true
+      })
+    }
     // Carry advice across an explicit restart only for the same rejected task and goal.
     if (jobs[0].type === 'Proposal' && !prior) {
       const previous = r.sessions?.at(-2)
@@ -1499,7 +1563,7 @@ async function develop({
         pending = []
       for (const job of remaining) {
         if (job.error) throw job.error
-        if (job.waiting) continue
+        if (job.item?.hold || job.waiting) continue
         if (job.clarification) {
           goal += job.clarification
           job.clarification = ''
@@ -1570,7 +1634,7 @@ async function develop({
                 (agent.id === 0 ? 'Orchestrator' : dedicated === agent ? 'dedicated Planner' : 'temporary Planner') +
                 '.'
               : '.'),
-          { actor: 0, to: agent.id, attempt, stage: type, ticket: item?.id ?? ticket?.id }
+          { actor: 0, to: agent.id, attempt, stage: type, ticket: item?.id ?? job.release?.id ?? ticket?.id }
         )
         let feedback = ''
         if (attempt > 1 || job.notes) {
@@ -1592,7 +1656,7 @@ async function develop({
           workType: type,
           attempt,
           stage: item?.title || type,
-          ticket: item?.id ?? ticket?.id
+          ticket: item?.id ?? job.release?.id ?? ticket?.id
         })
         if (shared && type === 'Proposal') {
           const engineers = actors.filter(a => /engineer|develop/i.test(a.role))
@@ -1988,7 +2052,7 @@ async function develop({
           actor: agent.id,
           attempt,
           to: 0,
-          ticket: item?.id ?? ticket?.id
+          ticket: item?.id ?? job.release?.id ?? ticket?.id
         })
         job.draft = draft
       })
@@ -1998,7 +2062,29 @@ async function develop({
       if (failure) throw failure.reason
       for (const job of pending) {
         if (job.duplicate) continue
-        votingTicket = job.item
+        if (collective && (job.type === 'Stage plan' || job.type === 'Proposal')) {
+          // Generated stages and the concrete assignments are approved together.
+          if (job.type === 'Stage plan' && !interfaces) {
+            job.accepted = true
+            continue
+          }
+          const proposal = job.type === 'Proposal' ? planning.parse(job.draft, actors) : interfaces
+          const overview =
+            job.type === 'Proposal'
+              ? proposal.plan + (session.schedule ? '\n' + JSON.stringify(session.schedule) : '')
+              : interfaces.pilot +
+                '\n' +
+                job.draft +
+                '\nLayout: ' +
+                interfaces.layout +
+                '\nIntegration: ' +
+                interfaces.integration
+          const decision = await approvePlan(proposal.tasks, overview, job.agent)
+          job.notes = decision.notes
+          job.accepted = decision.accepted
+          continue
+        }
+        votingTicket = job.release || job.item
         let review = (job.evidence || job.context) + '\n' + job.draft
         if (shared && job.type === 'Proposal') {
           const proposal = planning.parse(job.draft, actors)
@@ -2037,7 +2123,8 @@ async function develop({
                 { path: 'workspace/index.html', base: 'workspace/index.html', before: repairBase, after: job.candidate }
               ])
             : describe(job.entry, summary, job.item?.description || job.context || goal)
-        const checksPassed = job.unit?.examples?.length
+        const component = job.unit || (collective && job.item?.moduleBase)
+        const checksPassed = component?.examples?.length
         let check = checksPassed
           ? {
               passed: true,
@@ -2045,13 +2132,19 @@ async function develop({
               text:
                 checksPassed +
                 ' public examples passed in the browser for ' +
-                job.unit.signature +
+                component.signature +
                 '. Other inputs remain unverified.'
             }
           : null
         let scope,
           tests = []
-        if (job.type === 'Stage plan' && pilotReview) {
+        if (job.release) {
+          scope = job.release.description
+          check = {
+            kind: 'scope',
+            text: 'Clear this scope only if the concern is resolved without changing the contract.'
+          }
+        } else if (job.type === 'Stage plan' && pilotReview) {
           const checkpoint = pilotReview.parse(job.draft).checkpoint
           scope = pilotReview.scope
           tests = voting.testCards(interfaces.gates.pilot.filter(t => t.name === checkpoint))
@@ -2078,6 +2171,12 @@ async function develop({
             text: tests.length + ' static layout checks passed in the browser. Behavior remains untested.'
           }
           scope = interfaces.layout
+        } else if (collective && (job.type === 'Contribution' || job.item?.moduleBase)) {
+          review = job.draft
+          scope =
+            'Review only this component. Integration and unrelated controls are outside its contract.\n' +
+            (job.item.moduleBase ? component.work + '\nDefect: ' + job.item.description : job.item.description)
+          if (component) tests = voting.examples(component, true)
         } else if (job.unit) {
           tests = voting.examples(job.unit, true)
           scope = 'Component contract: ' + job.unit.signature + '\n' + job.unit.work
@@ -2093,6 +2192,14 @@ async function develop({
           scope,
           tests
         )
+        if (job.release && outcome.accepted) {
+          const t = job.release
+          delete t.hold
+          t.status = 'Queued'
+          t.description += '\nClarification: ' + job.draft
+          if (t.contract) t.contract.clarification = job.draft
+          event('Scope cleared', t.title, { actor: job.agent.id, ticket: t.id, decision: outcome.id })
+        }
         if (job.item) {
           const t = job.item
           t.status = outcome.accepted ? 'Approved' : 'Repair'
@@ -2355,13 +2462,24 @@ async function develop({
         schedule.expected +
         '\nDefer the remaining work to stage 2: ' +
         schedule.update
-    event('Stage started', '1 of 2 · Pilot · ' + schedule.pilot, { actor: 0, milestone: 1 })
+    if (!collective) event('Stage started', '1 of 2 · Pilot · ' + schedule.pilot, { actor: 0, milestone: 1 })
   }
   const pilotGoalLength = goal.length
   const task = await chooseTask()
   const parsed = prior?.suite ? task : planning.parse(task.draft, actors)
   const tasks = parsed.tasks
   selectors = parsed.selectors || []
+  if (collective && (consultation || (!dedicated && interfaces))) {
+    const decision = await approvePlan(
+      tasks,
+      parsed.plan +
+        (schedule ? '\n' + JSON.stringify(schedule) : '') +
+        (interfaces ? '\nLayout: ' + interfaces.layout + '\nIntegration: ' + interfaces.integration : ''),
+      manager
+    )
+    if (!decision.accepted) blocked('Plan release declined. ' + decision.notes)
+  }
+  if (staged && collective) event('Stage started', '1 of 2 · Pilot · ' + schedule.pilot, { actor: 0, milestone: 1 })
   const plan =
     parsed.plan +
     (shared && session.auditGrid && !prior
@@ -2391,23 +2509,24 @@ async function develop({
       const question = shared
         ? 'Is the scope of ' + part.title + ' appropriate for this component? Other components are separate.'
         : 'Create task ' + (i + 1) + ' for A' + agent.id + ' · ' + part.title + '?'
-      const result = saved
-        ? { accepted: true }
-        : await vote(
-            question,
-            plan +
-              '\nRelated responsibilities: ' +
-              tasks.map(t => 'A' + t.owner + ' ' + t.title).join(', ') +
-              '\nComponent under review: ' +
-              JSON.stringify(part),
-            actors.find(a => a.id === task.creator) || agent,
-            false,
-            null,
-            changeSet(part.work, plan),
-            null,
-            undefined,
-            voting.examples(part)
-          )
+      const result =
+        saved || collective
+          ? { accepted: true }
+          : await vote(
+              question,
+              plan +
+                '\nRelated responsibilities: ' +
+                tasks.map(t => 'A' + t.owner + ' ' + t.title).join(', ') +
+                '\nComponent under review: ' +
+                JSON.stringify(part),
+              actors.find(a => a.id === task.creator) || agent,
+              false,
+              null,
+              changeSet(part.work, plan),
+              null,
+              undefined,
+              voting.examples(part)
+            )
       if (!result.accepted) {
         const [revised] = await reviewed([
           actors.find(a => a.id === task.creator) || agent,
@@ -2425,6 +2544,10 @@ async function develop({
         part.work,
         part.after.map(n => parts[n - 1].id)
       )
+      if (scopeHolds[i]?.length) {
+        t.hold = scopeHolds[i]
+        t.status = 'Scope review'
+      }
       parts.push(t)
       if ((scoped || staged) && part.signature) t.contract = part
       if (staged) t.contract.siblings = tasks.filter(x => x !== part && !part.imports?.includes(x.fn)).map(x => x.fn)
@@ -2443,10 +2566,9 @@ async function develop({
               ? 'Start with a source comment explaining the change and its purpose. Include compact source code, under 650 tokens. Integration will complete the other details. '
               : '') +
           part.work +
-          '\n' +
-          plan,
+          (collective ? '' : '\n' + plan),
         'Does this contribution complete ' + t.title + ' as specified?',
-        plan + '\n' + t.description,
+        collective ? t.description : plan + '\n' + t.description,
         900,
         t
       ])

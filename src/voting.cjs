@@ -302,7 +302,7 @@ const evidenceCard = evidence => compact(evidence, 3400)
 // Only visible submitted clauses can establish a conflict. Scope restates the
 // requirement and removed lines describe the previous revision.
 function submittedClauses(proposal, material, evidence) {
-  const shown = evidenceCard(evidence)
+  const shown = proposal?.collective ? evidence : evidenceCard(evidence)
   if (!proposal) return shown
   const lines = [proposal.summary.slice(0, 420), material]
   for (const file of proposal.files) {
@@ -383,6 +383,8 @@ async function deliberate({
 }) {
   const cards = packet(goal, evidence, check, tests, direction),
     ids = Object.keys(cards)
+  // The plan ballot must include every component, including those in the middle.
+  if (proposal?.collective) cards.E2 = evidence
   const q = event('Voting', question, {
     question,
     expected: actors.length,

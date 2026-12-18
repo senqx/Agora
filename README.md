@@ -63,6 +63,8 @@ Refresh Team Hub and open **Mosaic Lab → Build** to reproduce the view above. 
 
 4. **Review the proposed action and apply it.** Follow assignments in **Tasks** and decisions in **Team activity**. When the team finishes, inspect **Project files** and the launch instructions. Try the one-sided reset yourself.
 
+**Working from your phone?** Connect a private [Telegram, Slack or Microsoft Teams chat](docs/operator-guide.md#communication-plugins). With project control enabled, you can review a brief, start work and answer team questions. Telegram supports buttons directly. Slack needs Socket Mode and Teams needs a Power Automate workflow. Keep the local server running. External channels are off by default.
+
 <details>
 <summary><strong>Connect an existing OpenAI-compatible server from the CLI</strong></summary>
 
@@ -82,7 +84,7 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 
 | Stage | What the team does |
 | --- | --- |
-| Plan | The planner proposes tasks and dependencies. If there is no planner, the orchestrator gathers team feedback. Independent assignments can run in parallel. |
+| Plan | Agents review individual components, then vote on the plan together. Independent work can start while the team resolves concerns about other components. Each implementation still needs its own review. |
 | Review | Every voter submits a private ballot. Full review adds an anonymous exchange and a private revote. A blocking objection needs a verifiable conflict or a recorded failure. |
 | Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. If a tester maintains a test that fails on the build, you decide whether the test stands. |
 | Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |

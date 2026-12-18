@@ -275,7 +275,7 @@ Choose an active, launched team. An odd roster of at least three and a passing s
 | Connection | Service | Resolve every binding, including the orchestrator. Check each provider's model list. Stop if any assigned ID is missing. |
 | Objective | A00 | Record the approved goal and delegate planning without a ballot. |
 | Planning | Planner or A00 | A dedicated Planner proposes a plan for review. In the general workflow without a Planner, A00 gathers feedback over two or three consultations. An unresolved split after the last consultation goes to the user. |
-| Creation vote | Voting agents | Review a Planner’s proposal and each component before opening its ticket. The user’s goal and directions never go on the ballot. |
+| Creation vote | Voting agents | Approve the plan once, including dependencies and explicit holds. The user's goal and directions never go on the ballot. |
 | Assignment | Service | Select the first engineering or developer role as author, the first distinct tester or QA role as reviewer, and a third design role. Use distinct roster entries as fallbacks. |
 | Interface guidance | Designer | Produce layout, theme and interaction guidance for the author. |
 | Implementation | Engineers and integrator | Prepare independently owned contributions and integrate a runnable document. |
@@ -313,7 +313,7 @@ Each project session runs one queue per endpoint. The runner detects llama.cpp f
 
 The deadline starts when Agora dispatches the HTTP request. It covers the response headers and body and is the largest of 300 seconds, half a second per allowed output token and 30 milliseconds per character of serialized input messages. This gives a 6,500-token implementation up to 3,250 seconds. A one-second heartbeat charges at most two seconds per tick, so host suspension or long event loop stalls do not exhaust a request on resume. Queue and request metrics still measure wall time. Stop cancels outstanding calls. The session.inference list records actor, slot limit, local queue time (queueMs), request duration (requestMs) and whether schema enforcement was requested for each successful completion. Request duration includes any delay inside the provider. These measurements are kept out of model prompts.
 
-Each new component adds a creation and delivery vote. A correction adds a repair authorization and another handoff. The work determines the decision count.
+New plans use one collective release vote. Each submitted component then has its own delivery vote. Only held scopes require a separate clarification vote. An interrupted session keeps its original planning policy, and legacy grid runs retain individual scope votes.
 
 ### Monitoring a project
 
@@ -484,7 +484,7 @@ Delete is available on assigned, unassigned, finished and archived cards. The co
 
 ### Optional external conversations
 
-Keep chat in Agora available without provider registration. Connect each external identity explicitly per team and, where relevant, per project. Prefer a dedicated private bot conversation with verified sender and thread IDs. A label is useful for routing after identity verification. Use message IDs for deduplication and suppress echoes. Keep external channels read-only initially and open the corresponding Workspace for approvals.
+Keep chat in Agora available without provider registration. Connect each external identity explicitly per team and, where relevant, per project. Prefer a dedicated private bot conversation with verified sender and thread IDs. A label is useful for routing after identity verification. Use message IDs for deduplication and suppress echoes. Start with notifications. Enable remote answers only for a private chat with one trusted operator. Only project control mode allows remote confirmation of project proposals.
 
 The older /bridge/message endpoint handles authenticated legacy commands. It is separate from this model conversation and can change simulation state. It does not provision external accounts, synchronize threads or deliver notifications. Do not expose it directly to the internet.
 
@@ -556,26 +556,67 @@ Explicit deletion with `node agora.cjs delete-project 1 "Exact project name"` re
 
 ## Communication plugins
 
-Built-in chat is always available. Open a launched team’s settings from Team Hub and expand **Communication plugins**. Each channel starts off. Configure the host first, then choose **Notifications only** or **Notifications and chat** and select **Save plugins**. Use **Off** to disconnect and discard undelivered messages. The server polls every 15 seconds. No external message is sent just by opening settings.
+The built-in chat uses short, plain technical language by default. It preserves identifiers and code, supports **emphasis**, lists and fenced code snippets, and offers a copy button. This style borrows from [ASD-STE100](https://www.asd-ste100.org/) without enforcing its dictionary or claiming conformance.
+
+Open a launched team’s settings from Team Hub and expand **Communication plugins**. Configure the host first, choose a mode, and select **Save plugins**. All channels start off. **Off** discards pending messages. The server needs outbound internet access and must stay running. There is no need to expose the web panel to the internet.
+
+- **Notifications only** sends short project updates.
+- **Notifications and chat** also accepts messages and sends orchestrator replies. While a project is running, these messages go to its chat.
+- **Chat and answer team questions** also sends pending questions, including potentially sensitive project details. Anyone controlling the configured account can give binding instructions for those questions. Use only a private conversation. Keep ordinary chat mode if you do not want to delegate this control.
+
+- **Project control and team answers** adds project previews and approvals. A person with access to the configured account can start work and incur model costs.
 
 The following examples use team 7. Replace 7 with the numeric team ID shown by `node agora.cjs teams`. Provide the listed environment variables only to the local server, then start or restart it with `node agora.cjs serve`. Keep tokens in an OS secret store. Never put them in team descriptions, project files, source control or chat.
 
 | Plugin | Variables for team 7 | How to address the orchestrator |
 |---|---|---|
-| Microsoft Teams | AGORA_TEAMS_7_TOKEN, AGORA_TEAMS_7_CHAT, AGORA_TEAMS_7_USER | Use the chat ID and the operator’s Microsoft user ID. In that private chat write `Agora 7: What is the status?` |
-| Telegram | AGORA_TELEGRAM_7_TOKEN, AGORA_TELEGRAM_7_CHAT | Use a dedicated bot. Start a private chat with it and configure the operator’s numeric private chat ID. Send `Agora 7: What is the status?` |
+| Microsoft Teams | AGORA_TEAMS_7_TOKEN, AGORA_TEAMS_7_CHAT, AGORA_TEAMS_7_USER | Use the chat ID and the operator’s Microsoft user ID. Use a dedicated one-on-one chat. In answer or control mode write `What is the status?` In chat-only mode include the `Agora 7:` prefix. |
+| Telegram | AGORA_TELEGRAM_7_TOKEN, AGORA_TELEGRAM_7_CHAT | Use a dedicated bot. Start a private chat with it and configure the operator’s numeric private chat ID. Send `What is the status?` |
+| Slack | AGORA_SLACK_7_TOKEN, AGORA_SLACK_7_CHAT, AGORA_SLACK_7_USER | Use a bot token, the direct message conversation ID starting with D, and the operator's Slack member ID. Send `What is the status?` in the bot DM. |
 | Outlook | AGORA_OUTLOOK_7_TOKEN, AGORA_OUTLOOK_7_EMAIL | Use a dedicated mailbox and configure one operator email address. Send a fresh plain text email to that mailbox with subject `Agora 7` and the request in the body. |
 
 For Teams and Outlook, supply valid delegated Microsoft Graph access tokens. Use a work or school account for Teams. Teams needs ChatMessage.Send and, for chat, Chat.Read. Outlook needs Mail.Send and, for chat, Mail.Read. Use the least permissions required. The server does not perform OAuth sign-in or token refresh. Replace an expired token and restart the service. Use a dedicated Telegram bot per team and disable webhooks for polling. See the [Teams send](https://learn.microsoft.com/en-us/graph/api/chatmessage-post?view=graph-rest-1.0), [Teams read](https://learn.microsoft.com/en-us/graph/api/chat-list-messages?view=graph-rest-1.0), [Outlook send](https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0), [Outlook read](https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0) and [Telegram polling](https://core.telegram.org/bots/api#getupdates) references.
 
-Notifications contain the project name and a short status when input, inspection or intervention is needed. They omit artifacts and individual votes. Two-way mode additionally submits matching inbound text to the team conversation and its assigned orchestrator model. Replies may contain project information. Use a private recipient. External text can propose work and consume chat inference, but cannot apply proposals, change settings or authorize execution. Review proposals and answer outstanding agent questions inside Agora. Sender addresses alone are insufficient identity verification for privileged commands. Incoming attachments are ignored. The Teams and Outlook adapters read the latest 50 chat messages or 25 inbox messages. Use dedicated channels to avoid missing messages during bursts.
+For Slack, install an approved workspace app with a bot. Use [chat:write](https://docs.slack.dev/reference/methods/chat.postMessage/) to send messages and [im:history](https://docs.slack.dev/reference/methods/conversations.history/) to read the bot DM. Send a new top-level DM. Slack chat reads at most 15 recent messages per poll, at least 61 seconds apart. Other providers poll every 15 seconds. Teams reads up to 50 recent messages and Outlook reads 25. Use dedicated channels to prevent missed messages during bursts.
+
+**Answering from a phone**
+
+1. Use a dedicated private conversation per team. Enable answer or control mode for Telegram, Teams or Slack. For Teams and Slack configure the interactive connection below. Send a normal message such as “What is the status?”
+2. Tap a suggested answer. Long choices can have numbered buttons that refer to the full text above. For a custom answer tap **Other**, wait for the prompt, then write your answer in the original private chat within ten minutes. In Teams the Workflow card can appear in a separate chat. Return to the configured one-on-one conversation for your written response. Say “Cancel” to leave the question open.
+3. Check the receipt. For a live team question only an explicit choice or the message after **Other** gives direction. Ordinary chat can answer conversational follow-ups. Stale buttons cannot resolve a new question. After recovery use the newly issued buttons.
+
+Text-only adapters still support prefixed replies. If a prompt shows a prefix, copy it and append an option number or your own words. Read incomplete questions in Agora before answering. The question code routes the reply. Sender and conversation checks restrict who can use it. Ordinary chat alone cannot resolve a live team decision. Outlook supports ordinary chat and notifications only. Incoming attachments are ignored. Changing settings and publishing library documents require local access. Agents still run mandatory checks.
+
+**Starting work from a phone**
+
+1. Select **Project control and team answers** in team settings. Existing answer channels retain their previous permissions.
+2. With the team idle, send `Build a simple countdown timer for the browser.` Answer any clarifying questions. To target an existing project, use `Agora 7: Project 3: Fix the reset button.`
+3. Read the action, name, brief and acceptance criteria. Tap **Approve** or **Reject** when shown. For text-only connections copy the complete approval or rejection line, for example `Agora 7: approve 93a02c513bcd`. Use your actual code. Approving a new project also starts development. Reject to discard the proposal, then send revised instructions.
+4. Check the receipt before retrying. Only the latest preview in that channel is actionable. After a restart or channel change, ask for the pending proposal again. While a proposal is pending, a normal message in that conversation redisplays it. A busy team cannot start another project.
 
 ```sh
 node agora.cjs plugins 7
-node agora.cjs plugins 7 telegram notify
-node agora.cjs plugins 7 teams chat
+node agora.cjs plugins 7 teams control
+node agora.cjs plugins 7 telegram control
+node agora.cjs plugins 7 slack answer
 node agora.cjs plugins 7 outlook off
 ```
+
+#### One-tap project approvals
+
+Use a private conversation. Project approvals require **Project control and team answers**. Clarification buttons also work in answer mode. Wait for the Agora receipt before assuming work started. Only the most recent preview on the same connection can authorize work. Ask for another preview after restarting Agora. Never share bot credentials, app tokens or workflow URLs.
+
+- **Telegram** uses the existing private bot connection. No extra configuration is needed. While a proposal is pending, Agora checks for [inline keyboard callbacks](https://core.telegram.org/bots/api#callbackquery) every two seconds. Old buttons can remain visible, but cannot authorize another proposal.
+- **Slack** needs a dedicated app per team. Enable Interactivity and [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/), create an app-level token with `connections:write`, and set `AGORA_SLACK_7_APP_TOKEN` alongside the existing bot credentials. Allow outbound secure WebSockets. Agora opens the socket for a pending approval and checks both the user and DM. Omit the app token to keep text approvals.
+- **Teams** needs a separate [Power Automate workflow](https://learn.microsoft.com/en-us/power-automate/create-adaptive-cards) for interactive cards. The existing Graph connection still handles chat and receipts. Without the workflow URL, Teams uses text approvals.
+
+**Teams workflow for team 7**
+
+1. Create a **When an HTTP request is received** flow with a secret signed HTTPS trigger URL. Accept JSON with one required object field named `card`. Configure an immediate HTTP 202 response before waiting for the operator. Set `AGORA_TEAMS_7_FLOW_URL` to the full signed URL on the Agora host. Use only where your organization permits this trigger. Protect the URL as a credential.
+2. Use **Post adaptive card and wait for a response** with the Flow bot in a private chat. Fix the recipient to the operator in the flow. Pass `triggerBody()?['card']` as the card. Set the replacement message to “Choice sent. Wait for Agora to confirm.”
+3. Check the responder’s Entra object ID against the fixed `AGORA_TEAMS_7_USER`. Read the submitted `data.reply`. Allow only `^Agora 7: ((approve|reject) [a-f0-9]{12}|pick [a-f0-9]{8} (other|[1-4]))$`. Update existing flows to accept the new question format. Never relay arbitrary input, destinations or messages. Terminate on mismatch.
+4. Using the operator’s delegated identity, [post a Graph message](https://learn.microsoft.com/en-us/graph/api/chatmessage-post?view=graph-rest-1.0) to the original fixed one-on-one chat via `POST /v1.0/chats/{chat-id}/messages`. Set `body.contentType` to `text` and `body.content` to the validated reply. The automatic reply can appear in chat. Agora checks the sender, conversation and live proposal. A Flow bot identity will fail the sender check.
+5. Restart Agora after setting host variables. Test with a disposable proposal and **Reject** before using approval. If the workflow or socket is unavailable, remove the optional variable, restart and request a fresh preview.
 
 Local agora.plugins.json stores enabled channels, recent message IDs, polling offsets and pending delivery text. Protect this file like the chat history. Credentials stay in the environment. Delivery is best effort. An ambiguous network failure can lead to a repeated notification. If delivery fails, check the status in team settings, permissions and token expiry. The built-in workspace remains usable without external accounts.
 
@@ -584,7 +625,7 @@ To add another adapter, set AGORA_CHANNEL_MODULES to absolute CommonJS filenames
 ## Parallel work and verified delivery
 
 1. Describe the goal in built-in chat. Inspect the project summary and apply it. The orchestrator delegates planning to a Planner or coordinates the initial consultation. The operator’s goal stays active even when a proposed solution is rejected.
-2. The proposed plan contains an ordered tasks array. Each entry has a numeric owner, title, work and an after array referencing earlier tasks by one-based position. Only eligible team members can own tasks. Unknown owners, duplicates in after and cycles require another draft. The plan vote includes the integration, design and testing responsibilities. Each additional component requires a creation vote.
+2. The proposed plan contains an ordered tasks array. Each entry has a numeric owner, title, work and an after array referencing earlier tasks by one-based position. Only eligible team members can own tasks. Unknown owners, duplicates in after and cycles require another draft. The plan vote includes the integration, design and testing responsibilities. A reviewer other than the owner checks each component. Concrete concerns tied to the proposed scope can hold that component for clarification. A hold authorizes no implementation.
 3. Agora dispatches ready work to distinct owners in parallel. A physical server slot limit can queue requests. If an agent needs input it yields, and independent workers can continue. Pending model responses finish before the team enters private voting. Work resumes after the batch of decisions. Dependencies unlock only after approval. An agent can have multiple assigned tasks but works on one at a time.
 4. A group is fully connected internally. Direct links and the full mesh allow direct exchanges. Linked groups relay through leads. Coordination between unlinked groups goes through their leads and the orchestrator. Independent agents contact the orchestrator directly. The journal records the route in via. Relays pass envelopes and do not receive another voter’s answer in their model context.
 5. QA proposes structured cases on a runnable version. Agora verifies the cases before voting. Approved cases become the regression suite. See [test authority and correction rules](corrections.md). The browser runner uses isolated frames with a restrictive content policy for synchronous standalone HTML. Review untrusted source separately.

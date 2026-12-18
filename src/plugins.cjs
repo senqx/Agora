@@ -26,12 +26,100 @@ const plain = s =>
     .replaceAll('&gt;', '>')
     .replaceAll('&amp;', '&')
     .trim()
+const choices = ({ code, options }) =>
+  options
+    ? [
+        ...options.map((label, i) => ({
+          label: label.length > 34 ? 'Option ' + (i + 1) : label,
+          value: 'pick ' + code + ' ' + (i + 1)
+        })),
+        { label: 'Other', value: 'pick ' + code + ' other' }
+      ]
+    : ['Approve', 'Reject'].map(label => ({ label, value: label.toLowerCase() + ' ' + code }))
+const decision = /^(?:(approve|reject) [a-f0-9]{12}|pick [a-f0-9]{8} (?:[1-9]\d*|other))$/
+const actionId = value => 'agora_' + (value.startsWith('pick ') ? 'pick_' + value.split(' ')[2] : value.split(' ')[0])
+async function teamsCard(url, text, buttons, signal) {
+  const { team } = buttons
+  if (new URL(url).protocol !== 'https:') throw Error('Use an HTTPS workflow URL.')
+  const card = {
+    type: 'AdaptiveCard',
+    version: '1.4',
+    body: [{ type: 'TextBlock', wrap: true, text: text.replace(/([*_[\]])/g, '\\$1') }],
+    actions: choices(buttons).map(({ label, value }) => ({
+      type: 'Action.Submit',
+      title: label,
+      data: { reply: 'Agora ' + team + ': ' + value }
+    }))
+  }
+  const response = await fetch(url, {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ card })
+  })
+  if (!response.ok) throw Error('Teams workflow unavailable.')
+}
+
+function slackBlocks(text, buttons) {
+  const blocks = []
+  const chars = Array.from(text)
+  for (let i = 0; i < chars.length; i += 2800)
+    blocks.push({ type: 'section', text: { type: 'plain_text', text: chars.slice(i, i + 2800).join('') } })
+  blocks.push({
+    type: 'actions',
+    elements: choices(buttons).map(({ label, value }, i) => ({
+      type: 'button',
+      action_id: actionId(value),
+      text: { type: 'plain_text', text: label },
+      style: buttons.options ? undefined : i ? 'danger' : 'primary',
+      value
+    }))
+  })
+  return blocks
+}
+
+// Socket Mode keeps the listener outbound-only. Use one app per team.
+async function slackSocket(token, c, receive, signal) {
+  const info = await json('https://slack.com/api/apps.connections.open', token, {}, signal)
+  if (new URL(info.url).protocol !== 'wss:' || signal.aborted) throw Error('Invalid socket.')
+  const ws = new globalThis.WebSocket(info.url)
+  ws.addEventListener('error', () => ws.close())
+  ws.addEventListener('message', event => {
+    let data
+    try {
+      data = JSON.parse(event.data)
+    } catch {
+      return
+    }
+    if (data.type === 'disconnect') return ws.close()
+    if (data.envelope_id) ws.send(JSON.stringify({ envelope_id: data.envelope_id }))
+    const p = data.payload,
+      action = p?.actions?.[0]
+    if (
+      data.type === 'interactive' &&
+      p?.type === 'block_actions' &&
+      p.channel?.id === c.CHAT &&
+      p.user?.id === c.USER &&
+      decision.test(action?.value) &&
+      action.action_id === actionId(action.value)
+    )
+      receive(action.value)
+  })
+  return ws
+}
 const builtins = [
   {
     id: 'teams',
     name: 'Microsoft Teams',
     fields: ['TOKEN', 'CHAT', 'USER'],
-    async send(c, text, signal) {
+    directions: true,
+    async verify(c, signal) {
+      const chat = await json(graph + '/chats/' + encodeURIComponent(c.CHAT), c.TOKEN, null, signal)
+      if (chat.chatType !== 'oneOnOne') throw Error('Use a private conversation.')
+    },
+    async send(c, text, signal, buttons) {
+      if (buttons) return teamsCard(buttons.token, text, buttons, signal)
       await json(
         graph + '/chats/' + encodeURIComponent(c.CHAT) + '/messages',
         c.TOKEN,
@@ -99,11 +187,22 @@ const builtins = [
     id: 'telegram',
     name: 'Telegram',
     fields: ['TOKEN', 'CHAT'],
-    async send(c, text, signal) {
+    directions: true,
+    async verify(c) {
+      if (!/^[1-9]\d*$/.test(c.CHAT)) throw Error('Use a private chat ID.')
+    },
+    async send(c, text, signal, buttons) {
+      const reply_markup = buttons
+        ? {
+            inline_keyboard: buttons.options
+              ? choices(buttons).map(({ label, value }) => [{ text: label, callback_data: value }])
+              : [choices(buttons).map(({ label, value }) => ({ text: label, callback_data: value }))]
+          }
+        : undefined
       await json(
         telegram + c.TOKEN + '/sendMessage',
         null,
-        { chat_id: c.CHAT, text, link_preview_options: { is_disabled: true } },
+        { chat_id: c.CHAT, text, reply_markup, link_preview_options: { is_disabled: true } },
         signal
       )
     },
@@ -111,9 +210,32 @@ const builtins = [
       const list = await json(
         telegram + c.TOKEN + '/getUpdates',
         null,
-        { offset: state.offset || 0, timeout: 0, allowed_updates: ['message'] },
+        { offset: state.offset || 0, timeout: 0, allowed_updates: ['message', 'callback_query'] },
         signal
       )
+      for (const u of list.result) {
+        const q = u.callback_query
+        if (!q) continue
+        const valid =
+          q.message?.chat?.type === 'private' &&
+          String(q.message.chat.id) === c.CHAT &&
+          String(q.from?.id) === c.CHAT &&
+          !q.from.is_bot &&
+          decision.test(q.data)
+        await json(
+          telegram + c.TOKEN + '/answerCallbackQuery',
+          null,
+          { callback_query_id: q.id, text: valid ? 'Checking…' : 'Unavailable' },
+          signal
+        ).catch(() => {})
+        if (valid)
+          u.message = {
+            chat: q.message.chat,
+            from: q.from,
+            date: Date.now() / 1000,
+            text: 'Agora ' + state.team + ': ' + q.data
+          }
+      }
       return list.result.map(u => {
         const m = u.message,
           valid =
@@ -129,11 +251,51 @@ const builtins = [
         }
       })
     }
+  },
+  {
+    id: 'slack',
+    name: 'Slack',
+    fields: ['TOKEN', 'CHAT', 'USER'],
+    directions: true,
+    interval: 61000,
+    async send(c, text, signal, buttons) {
+      if (!/^D[A-Z0-9]+$/.test(c.CHAT)) throw Error('Use a direct message.')
+      await json(
+        'https://slack.com/api/chat.postMessage',
+        c.TOKEN,
+        {
+          channel: c.CHAT,
+          text,
+          blocks: buttons ? slackBlocks(text, buttons) : undefined,
+          mrkdwn: false,
+          unfurl_links: false,
+          unfurl_media: false
+        },
+        signal
+      )
+    },
+    async read(c, state, signal) {
+      if (!/^D[A-Z0-9]+$/.test(c.CHAT)) throw Error('Use a direct message.')
+      const page = await json(
+        'https://slack.com/api/conversations.history?limit=15&channel=' + encodeURIComponent(c.CHAT),
+        c.TOKEN,
+        null,
+        signal
+      )
+      return page.messages
+        .filter(m => m.type === 'message' && !m.bot_id && !m.subtype && m.user === c.USER)
+        .map(m => ({
+          id: m.ts,
+          time: Number(m.ts) * 1000,
+          text: m.text?.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
+        }))
+    }
   }
 ]
 function create({
   active,
   reply,
+  questions = () => [],
   atomic,
   env = process.env,
   providers = builtins,
@@ -173,34 +335,181 @@ function create({
         canRead: !!p.read,
         enabled: !!s,
         inbound: !!s?.inbound,
+        canDirect: !!p.directions,
+        directions: !!s?.directions,
+        control: !!s?.control,
         missing,
         status: s?.status || '',
         queued: s?.outbox.length || 0
       }
     })
   }
-  function set(team, { id, enabled, inbound = false }) {
+  function set(team, { id, enabled, inbound = false, directions = false, control = false }) {
     const p = plugins.get(id),
       entry = list(team).find(row => row.id === id)
     if (!active(team) || !p || typeof enabled !== 'boolean' || typeof inbound !== 'boolean' || (inbound && !p.read))
       throw Error('Invalid channel selection')
+    if (typeof directions !== 'boolean' || (directions && (!p.directions || !inbound || !enabled)))
+      throw Error('Select a supported private chat for remote answers.')
+    if (typeof control !== 'boolean' || (control && !directions))
+      throw Error('Project control requires a private answer channel.')
     if (enabled && entry.missing.length) throw Error('Set the listed environment variables and restart Agora.')
     const key = team + '/' + id
-    if (enabled && entry.enabled && entry.inbound === inbound) return list(team)
+    if (
+      enabled &&
+      entry.enabled &&
+      entry.inbound === inbound &&
+      entry.directions === directions &&
+      entry.control === control
+    )
+      return list(team)
     controllers.get(key)?.abort()
+    closeSocket(db[team]?.[id])
     db[team] ??= {}
-    if (enabled) db[team][id] = { team, inbound, since: Date.now(), seen: [], outbox: [], status: 'Enabled' }
+    if (enabled)
+      db[team][id] = {
+        team,
+        inbound,
+        directions,
+        control,
+        since: Date.now(),
+        seen: db[team][id]?.seen || [],
+        offset: db[team][id]?.offset,
+        outbox: [],
+        status: 'Enabled'
+      }
     else delete db[team][id]
     save()
     return list(team)
   }
-  function notify(team, text) {
+  function notify(team, text, isQuestion = false) {
     if (!active(team)) return
     for (const s of Object.values(db[team] || {})) {
+      if (isQuestion && s.directions) continue
       s.outbox.push(('Team ' + team + ' · ' + text).slice(0, 3400))
       s.outbox = s.outbox.slice(-30)
     }
     if (db[team]) save()
+  }
+  // Codes belong to a single live question and channel. Never infer a binding
+  // answer from conversational text, even if only one question is open.
+  const prompts = new WeakMap(),
+    followups = new WeakMap(),
+    writing = new WeakMap()
+  function pendingQuestions(team, s) {
+    const items = s.directions ? questions(team) : []
+    const followup = followups.get(s)
+    return followup ? [...items, followup] : items
+  }
+  async function syncQuestions(p, c, team, s, signal, alive, interactive, token) {
+    const open = pendingQuestions(team, s)
+    let sent = prompts.get(s)
+    if (!sent) {
+      sent = new Map()
+      prompts.set(s, sent)
+    }
+    for (const q of sent.keys()) if (!open.includes(q)) sent.delete(q)
+    for (const q of open) {
+      if (sent.has(q)) continue
+      const code = require('node:crypto').randomBytes(4).toString('hex')
+      const options = q.options || []
+      const body = [q.text, ...options.map((v, i) => i + 1 + '. ' + v)].join('\n')
+      const title =
+        'Team ' +
+        team +
+        ' · ' +
+        (q === followups.get(s) ? 'Orchestrator' : q.projectName + ' · Question #' + q.id) +
+        '\n\n'
+      const complete = title.length + body.length <= 3150
+      const buttons = interactive && complete && options.length <= 4
+      const hint = buttons
+        ? 'Choose an answer or select Other to write your own.'
+        : q === followups.get(s)
+          ? 'Reply in your own words.'
+          : 'Reply with this prefix and your answer.\nAgora ' + team + ': #' + code + ' '
+      const text =
+        title + (complete ? body : body.slice(0, 2900) + '…\nOpen Agora for the full question.') + '\n\n' + hint
+      await p.send(c, text, signal, buttons ? { code, team, token, options } : undefined)
+      if (!alive()) return
+      sent.set(q, code)
+      s.status = 'Question sent'
+      save()
+    }
+  }
+  function resolveQuestion(team, s, code) {
+    return pendingQuestions(team, s).find(q => prompts.get(s)?.get(q) === code)
+  }
+  function answer(team, s, text) {
+    if (!s.directions) return 'Remote answers are off. Use built-in chat.'
+    const match = /^#([a-f0-9]{8})\s+([\s\S]+)$/i.exec(text)
+    if (!match) return 'Select an answer on the current question.'
+    const q = resolveQuestion(team, s, match[1].toLowerCase())
+    if (!q || q === followups.get(s)) return 'This question is closed or the code is invalid. No answer was applied.'
+    let value = match[2].trim()
+    if (q.options?.length && /^\d+$/.test(value)) {
+      value = q.options[Number(value) - 1]
+      if (!value) return 'Choose a listed option number or write your instruction.'
+    }
+    return record(s, q, value)
+  }
+  function record(s, q, value) {
+    if (!value || value.length > 1800) return 'Enter an answer of 1 to 1,800 characters.'
+    q.answer(value)
+    prompts.get(s)?.delete(q)
+    return 'Answer recorded for ' + q.projectName + ' · #' + q.id + '.'
+  }
+  // Keep confirmation codes out of model input. A code is valid only in the
+  // channel that requested the preview, for the exact saved proposal.
+  const previews = new WeakMap()
+  const sockets = new WeakMap()
+  function closeSocket(s) {
+    sockets.get(s)?.close()
+    sockets.delete(s)
+  }
+  async function converse(team, s, text, alive) {
+    if (/^#[a-f0-9]{8}\s/i.test(text)) return answer(team, s, text)
+    const command = /^(approve|reject)\s+([a-f0-9]{12})$/i.exec(text)
+    if (command) {
+      const saved = previews.get(s)
+      if (!s.control || !saved || saved.code !== command[2].toLowerCase())
+        return 'No matching preview. Ask for the current proposal.'
+      previews.delete(s)
+      closeSocket(s)
+      return saved.decide(command[1].toLowerCase() === 'approve' ? 'apply' : 'reject', alive)
+    }
+    const pick = /^pick ([a-f0-9]{8}) (other|[1-9]\d*)$/.exec(text)
+    const draft = writing.get(s)
+    const target = followups.get(s)
+    if (pick || draft) {
+      const q = resolveQuestion(team, s, pick?.[1] || draft.code)
+      writing.delete(s)
+      if (!q || (!pick && (draft.expires < Date.now() || draft.q !== q)))
+        return 'That question is no longer active. No answer was applied.'
+      if (pick?.[2] === 'other') {
+        writing.set(s, { q, code: pick[1], since: Date.now(), expires: Date.now() + 600000 })
+        return 'Your next message will answer “' + q.text.slice(0, 180) + '”. Write your answer, or say Cancel.'
+      }
+      if (!pick && /^cancel$/i.test(text)) return 'Cancelled. The question remains open.'
+      if (pick) {
+        text = q.options?.[Number(pick[2]) - 1]
+        if (!text) return 'That option is unavailable.'
+      }
+      if (q !== target) return record(s, q, text)
+    }
+    if (target) followups.delete(s)
+    const result = await reply(team, text, !!s.control, target)
+    if (typeof result === 'string') return result
+    if (result.clarification) {
+      followups.set(s, result)
+      return null
+    }
+    if (!s.control || !alive()) return 'Project control is off.'
+    const code = require('node:crypto').randomBytes(6).toString('hex')
+    const prefix = 'Agora ' + team + ': '
+    const preview = result.text + '\n\n' + prefix + 'approve ' + code + '\n' + prefix + 'reject ' + code
+    if (preview.length + prefix.length > 3400) return 'Proposal too long to preview safely. Review it in Agora.'
+    previews.set(s, { code, decide: result.decide, text: result.text, preview })
+    return preview
   }
   async function pump(team, id, s) {
     const p = plugins.get(id),
@@ -214,11 +523,54 @@ function create({
     pending.add(key)
     controllers.set(key, controller)
     try {
+      if (s.directions && p.verify && !prompts.has(s)) {
+        await p.verify(c, signal)
+        if (!alive()) return
+      }
+      const preview = previews.get(s)
+      const token =
+        id === 'slack'
+          ? env['AGORA_SLACK_' + team + '_APP_TOKEN']
+          : id === 'teams'
+            ? env['AGORA_TEAMS_' + team + '_FLOW_URL']
+            : null
+      const interactive = (id === 'telegram' || !!token) && builtins.includes(p)
+      const buttons = interactive && (preview || pendingQuestions(team, s).length)
+      if (!buttons) closeSocket(s)
+      if (buttons && id === 'slack' && !(sockets.get(s)?.readyState <= 1)) {
+        const current = () => db[team]?.[id] === s && active(team)
+        const ws = await slackSocket(
+          token,
+          c,
+          async value => {
+            if (!current()) return
+            let result
+            try {
+              result = await converse(team, s, value, current)
+            } catch {
+              result = 'Ask for a new preview.'
+            }
+            if (current() && result !== null) {
+              s.outbox.push('Team ' + team + ' · ' + result)
+              save()
+            }
+          },
+          signal
+        )
+        if (!alive()) {
+          ws.close()
+          return
+        }
+        sockets.set(s, ws)
+      }
       let undelivered = false
       if (s.outbox.length) {
         const message = s.outbox[0]
         try {
-          await p.send(c, message, signal)
+          const prefix = 'Team ' + team + ' · '
+          if (buttons && preview && message === prefix + preview.preview)
+            await p.send(c, prefix + preview.text, signal, { code: preview.code, team, token })
+          else await p.send(c, message, signal)
           if (!alive()) return
           if (s.outbox[0] === message) s.outbox.shift()
           s.sendFailures = 0
@@ -239,9 +591,15 @@ function create({
         }
       }
       if (!s.inbound) return
+      await syncQuestions(p, c, team, s, signal, alive, interactive, token)
+      if (!alive() || (s.nextRead || 0) > Date.now()) return
+      if (p.interval) s.nextRead = Date.now() + p.interval
       const messages = await p.read(c, { team, offset: s.offset }, signal)
       if (!alive()) return
-      for (const m of messages.sort((a, b) => a.time - b.time)) {
+      // Telegram timestamps button taps at receipt. A reply in the same poll
+      // can look older than its tap. The update offset preserves actual order.
+      messages.sort((a, b) => (a.offset != null && b.offset != null ? a.offset - b.offset : a.time - b.time))
+      for (const m of messages) {
         if (!alive()) return
         if (m.offset > (s.offset || 0)) {
           s.offset = m.offset
@@ -249,18 +607,25 @@ function create({
         }
         if (!Number.isFinite(m.time) || m.time < s.since || !m.id || s.seen.includes(m.id)) continue
         const prefix = 'Agora ' + team + ':'
-        if (typeof m.text !== 'string' || !m.text.startsWith(prefix)) continue
-        const text = m.text.slice(prefix.length).trim()
+        if (typeof m.text !== 'string') continue
+        const addressed = m.text.startsWith(prefix)
+        const privateChat =
+          builtins.includes(p) && (id === 'telegram' || id === 'slack' || (id === 'teams' && s.directions))
+        if (!addressed && (!privateChat || /^(?:Agora \d+:|Team \d+ ·)/i.test(m.text))) continue
+        const text = (addressed ? m.text.slice(prefix.length) : m.text).trim()
         s.seen = [...s.seen.slice(-199), m.id]
         save()
+        // Slack can deliver older chat messages after a Socket Mode button tap.
+        if (id === 'slack' && m.time < writing.get(s)?.since) continue
         if (!text || text.length > 2400) continue
         let response
         try {
-          response = await reply(team, text)
+          response = await converse(team, s, text, alive)
         } catch {
           response = 'Please open Agora to continue this conversation.'
         }
         if (!alive()) return
+        if (response === null) continue
         s.outbox.push(('Team ' + team + ' · ' + response).slice(0, 3400))
         s.status = 'Reply queued'
         save()
@@ -279,16 +644,26 @@ function create({
       controllers.delete(key)
     }
   }
-  async function tick() {
+  async function tick(quick = false) {
     await Promise.allSettled(
       Object.entries(db).flatMap(([team, channels]) =>
-        Object.entries(channels).map(([id, state]) => pump(+team, id, state))
+        Object.entries(channels)
+          .filter(
+            ([id, state]) =>
+              !quick ||
+              (id === 'telegram' &&
+                (previews.has(state) || state.outbox.length || prompts.get(state)?.size || followups.has(state)))
+          )
+          .map(([id, state]) => pump(+team, id, state))
       )
     )
   }
   function remove(team) {
     if (!db[team]) return
-    for (const id of Object.keys(db[team])) controllers.get(team + '/' + id)?.abort()
+    for (const [id, s] of Object.entries(db[team])) {
+      controllers.get(team + '/' + id)?.abort()
+      closeSocket(s)
+    }
     delete db[team]
     save()
   }

@@ -107,7 +107,7 @@
     overflow: hidden;
     border-left: 1px solid var(--edge);
     background: var(--card);
-    font: 14px/1.6 system-ui;
+    font: 15px/1.58 system-ui;
     box-shadow: -4px 0 18px #10172308;
   }
   @media (max-width: 850px) {
@@ -160,7 +160,13 @@
     white-space: nowrap;
   }
   #oDock #oClose {
-    border-radius: 9px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--edge);
+    background: var(--base);
+    color: var(--ink);
+    cursor: pointer;
   }
   #oFeed {
     flex: 1;
@@ -172,7 +178,7 @@
   }
   #oFeed > div {
     white-space: pre-wrap;
-    margin: 0 0 18px;
+    margin: 0 0 22px;
   }
   #oFeed .mine {
     margin-left: auto;
@@ -227,6 +233,21 @@
     border: 1px solid var(--edge);
     color: var(--ink);
     background: var(--card);
+  }
+  #oFeed .answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  #oFeed .answers button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    min-height: 40px;
+    height: auto;
+    margin: 0;
+    text-align: left;
   }
   #oDock #oSend,
   #oFeed .offer .actions button:first-of-type,
@@ -310,16 +331,114 @@
     left: 25%;
     top: 20%;
   }
-  #oClose .bubbleOutline {
-    position: absolute;
-    width: 26px;
-    height: 26px;
+  #oFeed :is(.response, .noticeBody) {
+    white-space: normal;
   }
-  #oClose .bubbleChevron {
-    position: absolute;
-    top: 7px;
-    width: 15px;
-    height: 15px;
+  #oFeed :is(p, h4, ul, ol, .snippet) {
+    color: var(--ink);
+    letter-spacing: normal;
+    margin: 0 0 10px;
+  }
+  #oFeed :is(.response, .noticeBody) > :last-child {
+    margin-bottom: 0;
+  }
+  #oFeed :is(ul, ol) {
+    padding-left: 1.5em;
+  }
+  #oFeed li + li {
+    margin-top: 5px;
+  }
+  #oFeed li::marker {
+    color: var(--ok);
+    font-weight: 650;
+  }
+  #oFeed strong,
+  #oFeed h4 {
+    color: var(--ink);
+    font-weight: 700;
+  }
+  #oFeed code {
+    font:
+      0.91em/1.6 ui-monospace,
+      Consolas,
+      monospace;
+  }
+  #oFeed :not(pre) > code {
+    background: var(--wash);
+    padding: 2px 5px;
+    border-radius: 5px;
+    color: var(--ink);
+  }
+  #oFeed .snippet {
+    padding: 0;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--base);
+  }
+  #oFeed .snippet > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 4px 14px;
+    color: var(--mut);
+    font-size: 12px;
+    font-weight: 600;
+    border-bottom: 1px solid var(--edge);
+  }
+  #oFeed .snippet button {
+    font: 600 12px system-ui;
+    border: 0;
+    width: auto;
+    height: 32px;
+    padding: 0 9px;
+    margin: 0;
+    background: transparent;
+    color: var(--ok);
+    border-radius: 7px;
+  }
+  #oFeed .snippet button:hover {
+    background: var(--wash);
+  }
+  #oFeed pre {
+    overflow: auto;
+    margin: 0;
+    padding: 12px 14px;
+    white-space: pre;
+    tab-size: 2;
+  }
+  #oFeed .offer .label {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--mut);
+    display: block;
+    margin-top: 10px;
+  }
+  #oFeed .offer p {
+    margin-bottom: 6px;
+  }
+  #oFeed .offer > strong {
+    display: block;
+    font-size: 15px;
+  }
+  #oFeed #oUpdate {
+    border-left: 3px solid var(--guide);
+  }
+  #oDock #oClose:hover {
+    background: var(--wash);
+    border-color: var(--mut);
+  }
+  @media (max-width: 600px) {
+    #oDock #oClose {
+      width: 44px;
+      height: 44px;
+    }
+    #oFeed {
+      padding: 16px;
+    }
+    #oForm textarea {
+      font-size: 16px;
+    }
   }
   #oDock #oLaunch:hover {
     transform: none;
@@ -357,26 +476,16 @@
       <div><strong>Orchestrator</strong><small id="oContext"></small></div>
       <button id="oClose" aria-label="Close Orchestrator chat" title="Close chat (Esc)">
         <svg
-          class="bubbleOutline"
-          viewBox="0 0 48 48"
-          aria-hidden="true"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.1"
-          stroke-linejoin="round"
-        >
-          <path d="M24 4C12 4 4 11 4 21c0 6 3 10 8 14l-2 9 11-6h3c12 0 20-7 20-17S36 4 24 4Z" /></svg
-        ><svg
-          class="bubbleChevron"
-          viewBox="0 0 16 16"
+          width="19"
+          height="19"
+          viewBox="0 0 24 24"
           aria-hidden="true"
           fill="none"
           stroke="currentColor"
           stroke-width="2"
           stroke-linecap="round"
-          stroke-linejoin="round"
         >
-          <path d="m3 6 5 5 5-5" />
+          <path d="M6 6l12 12M18 6 6 18" />
         </svg>
       </button>
     </div>
@@ -438,6 +547,35 @@
       timer,
       replyTo = null
     const readKey = 'agora:notice:' + spaceId + ':'
+    function answerButtons(box, options, question) {
+      const group = document.createElement('div')
+      group.className = 'answers'
+      for (const label of [...(options || []), null]) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = label ?? 'Other'
+        button.onclick = () => {
+          if (busy) return
+          if (file.files[0] || (input.value.trim() && label)) {
+            note.textContent = 'Send or clear your draft first.'
+            return
+          }
+          if (question) {
+            if (question.key !== notice?.key) return
+            replyTo = question
+            input.maxLength = 1800
+            el('Attach').disabled = true
+          }
+          if (label) request({ op: 'send', text: label, ...(!question ? { clarification: box.dataset.question } : {}) })
+          else {
+            input.placeholder = 'Write your own answer…'
+            input.focus()
+          }
+        }
+        group.append(button)
+      }
+      box.append(group)
+    }
     function displayNotice() {
       document.getElementById('oUpdate')?.remove()
       const alert = el('Alert')
@@ -467,22 +605,27 @@
       try {
         localStorage.setItem(readKey + notice.project, seen)
       } catch {}
-      const d = line(notice.text, 'offer')
+      const d = line('', 'offer')
       d.id = 'oUpdate'
+      const body = document.createElement('div')
+      body.className = 'noticeBody'
+      formatMessage(body, notice.text)
+      d.append(body)
       if (notice.question) {
-        const b = document.createElement('button')
-        b.textContent = notice.direction ? 'Choose a direction' : 'Answer'
-        if (replyTo)
-          d.append(document.createElement('br'), 'Reply here or pick an option below.', document.createElement('br'))
-        b.onclick = () => inputDialog(notice.question)
-        d.append(b)
+        answerButtons(d, notice.options, notice)
       } else {
         const link = document.createElement('a')
         link.href = notice.href
         link.textContent = notice.download ? 'Download result' : 'View tasks'
         d.append(document.createElement('br'), link)
       }
+      reveal(d)
+    }
+    function reveal(node) {
+      if (!node) return
       feed.scrollTop = feed.scrollHeight
+      const clipped = feed.getBoundingClientRect().top + 14 - node.getBoundingClientRect().top
+      if (clipped > 0) feed.scrollTop -= clipped
     }
     window.agoraUpdate = (r, id, name) => {
       const last = r.events?.at(-1),
@@ -504,6 +647,7 @@
         key,
         project: id,
         question: q?.id,
+        options: q?.options,
         direction: q?.kind === 'direction',
         download: !!approved,
         label:
@@ -531,10 +675,78 @@
       displayNotice()
     }
     el('Alert').onclick = () => open(true)
+    // Render a small text-only Markdown subset. Never interpret model output as HTML.
+    function formatMessage(container, text) {
+      const append = (parent, tag, value) => {
+        const node = document.createElement(tag)
+        if (value !== undefined) node.textContent = value
+        parent.append(node)
+        return node
+      }
+      function inline(parent, value) {
+        for (const word of value.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)) {
+          if (word.startsWith('`') && word.endsWith('`') && word.length > 2) append(parent, 'code', word.slice(1, -1))
+          else if (word.startsWith('**') && word.endsWith('**') && word.length > 4)
+            append(parent, 'strong', word.slice(2, -2))
+          else parent.append(word)
+        }
+      }
+      const rows = text.replace(/\r\n?/g, '\n').split('\n')
+      let list, paragraph
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i],
+          fence = /^\s*```([\w.+#-]*)\s*$/.exec(row),
+          item = /^\s*([-*•]|\d+[.)])\s+(.+)/.exec(row)
+        if (fence) {
+          const lines = []
+          while (++i < rows.length && !/^\s*```\s*$/.test(rows[i])) lines.push(rows[i])
+          const block = append(container, 'section'),
+            header = append(block, 'div'),
+            code = lines.join('\n')
+          block.className = 'snippet'
+          append(header, 'span', fence[1] || 'Code')
+          const copy = append(header, 'button', 'Copy')
+          copy.type = 'button'
+          copy.ariaLabel = 'Copy code'
+          const pre = append(block, 'pre')
+          pre.tabIndex = 0
+          append(pre, 'code', code)
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(code)
+              copy.textContent = 'Copied'
+            } catch {
+              window.getSelection().selectAllChildren(pre)
+              copy.textContent = 'Selected'
+            }
+            setTimeout(() => (copy.textContent = 'Copy'), 1800)
+          }
+        } else if (item) {
+          const tag = /^\d/.test(item[1]) ? 'ol' : 'ul'
+          if (list?.localName !== tag) {
+            list = append(container, tag)
+            if (tag === 'ol') list.start = parseInt(item[1], 10)
+          }
+          inline(append(list, 'li'), item[2])
+          paragraph = null
+          continue
+        } else if (/^#{1,4}\s/.test(row)) {
+          inline(append(container, 'h4'), row.replace(/^#+\s+/, ''))
+        } else if (row.trim()) {
+          list = null
+          if (!paragraph) paragraph = append(container, 'p')
+          else paragraph.append(document.createElement('br'))
+          inline(paragraph, row)
+          continue
+        }
+        list = paragraph = null
+      }
+    }
     function line(text, style = '') {
       const d = document.createElement('div')
       d.className = style
-      d.textContent = text
+      if (style === 'response') formatMessage(d, text)
+      else d.textContent = text
       feed.append(d)
       return d
     }
@@ -556,6 +768,11 @@
       el('Attach').title = data.model ? 'Attach a text file up to 8 KB for ' + data.model : 'Set up Models first'
       for (const m of data.rows) {
         line((m.name ? '📎 ' + m.name + '\n' : '') + m.text, m.role === 'user' ? 'mine' : 'response')
+        if (m.clarification && m === data.rows.at(-1) && !notice?.question) {
+          const box = line('', 'offer')
+          box.dataset.question = m.clarification
+          answerButtons(box, m.options)
+        }
         if (m.checks) {
           const details = document.createElement('details'),
             title = document.createElement('summary')
@@ -570,25 +787,39 @@
         }
         const a = m.proposal
         if (a) {
-          const box = line(
+          const box = line('', 'offer')
+          const title = document.createElement('strong')
+          title.textContent =
+            ({
+              library: 'Request draft',
+              create: 'Create and start',
+              start: 'Start development',
+              repair: 'Request repair review'
+            }[a.op] || 'Proposal') +
+            ' · ' +
+            a.project
+          box.append(title)
+          for (const [label, value] of [
+            ['Goal', !a.feedback && a.brief],
+            ['Acceptance criteria', !a.feedback && a.criteria],
+            ['Instructions', a.direction],
+            ['Issue', a.feedback]
+          ]) {
+            if (!value) continue
+            const heading = document.createElement('span')
+            heading.className = 'label'
+            heading.textContent = label
+            const content = document.createElement('p')
+            content.textContent = value
+            box.append(heading, content)
+          }
+          const hint = document.createElement('small')
+          hint.textContent =
+            a.result ||
             (a.op === 'library'
-              ? 'Request a draft · '
-              : a.op === 'create'
-                ? 'Create and start · '
-                : a.op === 'start'
-                  ? 'Start development · '
-                  : 'Request a repair vote · ') +
-              a.project +
-              (a.brief && !a.feedback ? '\n' + a.brief + (a.criteria ? '\n' + a.criteria : '') : '') +
-              (a.direction ? '\nSession request: ' + a.direction : '') +
-              (a.feedback ? '\n' + a.feedback : '') +
-              '\n' +
-              (a.result ||
-                (a.op === 'library'
-                  ? 'Apply to send these instructions to the selected agent.'
-                  : 'Applying starts model requests and shares project details with the assigned providers.')),
-            'offer'
-          )
+              ? 'Apply to send these instructions to the selected agent.'
+              : 'Apply to start work and share the project details with the assigned model providers.')
+          box.append(hint)
           if (a.op === 'library' && a.result === 'Draft ready for review') {
             const link = document.createElement('a')
             link.href = '/#library/' + spaceId
@@ -618,7 +849,7 @@
           }
         }
       }
-      feed.scrollTop = feed.scrollHeight
+      reveal([...feed.querySelectorAll('.response')].at(-1) || feed.lastElementChild)
     }
     function clear() {
       file.value = ''
@@ -671,7 +902,11 @@
           note.textContent = ''
           if (notice?.key === direction.key) notice = null
           displayNotice()
-          line('Direction received. I’ll resume the work with your instructions.')
+          line(
+            direction.direction
+              ? 'Direction received. I’ll resume the work with your instructions.'
+              : 'Answer sent to the team.'
+          )
           feed.scrollTop = feed.scrollHeight
           return
         }

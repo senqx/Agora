@@ -1054,6 +1054,7 @@ function createHub({ host, instance, pages }) {
         c.registry === true &&
         config.providers.some(x => x.managed && x.name === registry.resolve(p.team, null, config).provider))
     session.staged = session.distributed && !session.auditGrid && !session.resume && c.op !== 'repair'
+    if (!session.resume && !session.auditGrid && c.op !== 'repair') session.planPolicy = 'collective-v1'
     if (c.interfaces !== undefined) {
       requireThat(
         session.staged && session.implementation,
@@ -1167,7 +1168,7 @@ function createHub({ host, instance, pages }) {
                 ? 'The team approved the result. Open built-in chat to review it.'
                 : 'Work stopped. Open built-in chat to review the issue.'
         try {
-          channelsService.notify(p.team, p.name + ' · ' + summary)
+          channelsService.notify(p.team, p.name + ' · ' + summary, type === 'Waiting for input')
         } catch {
           console.error('Could not queue an optional channel notification.')
         }
@@ -1189,6 +1190,21 @@ function createHub({ host, instance, pages }) {
       return { ok: true, paused }
     }
     controller.answers = activity.inputQueue(controller.signal, emit, r)
+    const remoteQuestions = new WeakMap()
+    controller.questions = () =>
+      controller.restoring || controller.signal.aborted
+        ? []
+        : r.questions.map(q => {
+            if (!remoteQuestions.has(q))
+              remoteQuestions.set(q, {
+                id: q.id,
+                text: q.text,
+                options: q.options,
+                projectName: p.name,
+                answer: value => projectRuntime({ op: 'input', project: p.id, request: q.id, text: value })
+              })
+            return remoteQuestions.get(q)
+          })
     const localChat = assistant.file(p.team)
     async function postToProject(...messages) {
       // A chat turn holds its own copy of this file across a model call. One can
@@ -1548,16 +1564,60 @@ function createHub({ host, instance, pages }) {
   const channelsService = require('./plugins.cjs').create({
     active: id => teams.some(t => t.id === id && t.status === 'live') && engines.has(id),
     atomic,
-    async reply(id, text) {
-      const latest = await teamOrchestratorChat(id, 0, null)
+    questions: id => projects.filter(p => p.team === id).flatMap(p => liveRuns.get(p.id)?.questions?.() || []),
+    async reply(id, text, control, followup) {
+      const selected = !followup && control && /^project (\d+):\s*(.+)$/is.exec(text)
+      const project = followup
+        ? followup.project
+        : selected
+          ? Number(selected[1])
+          : projects.find(p => p.team === id && liveRuns.has(p.id))?.id || 0
+      const chat = body => teamOrchestratorChat(id, project, body)
+      const latest = await chat(null)
       const pending = latest.rows.at(-1)?.proposal
-      if (pending && !pending.result) return 'Please review the pending request in built-in chat.'
-      const data = await teamOrchestratorChat(id, 0, { op: 'send', text })
+      const data =
+        pending && !pending.result
+          ? latest
+          : await chat({ op: 'send', text: selected ? selected[2] : text, clarification: followup?.clarification })
       const answer = data.rows.at(-1)
-      return answer.text + (answer.proposal ? ' Review and apply the proposal in built-in chat.' : '')
+      const a = answer.proposal
+      if (answer.clarification)
+        return { project, clarification: answer.clarification, text: answer.text, options: answer.options }
+      if (!a) return answer.text
+      if (!control || a.op === 'library') return answer.text + ' Review the proposal in built-in chat.'
+      const action = {
+        create: 'Create project and start development',
+        start: 'Start a fresh session',
+        repair: 'Request a repair review'
+      }[a.op]
+      requireThat(action, 'Unknown proposal.')
+      return {
+        text: [
+          action + ' · ' + a.project,
+          a.brief,
+          'Acceptance criteria: ' + a.criteria,
+          a.direction && 'Direction: ' + a.direction,
+          a.feedback && 'Feedback: ' + a.feedback
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        async decide(op, authorized) {
+          try {
+            const result = await chat({ op, id: a.id, authorized })
+            const proposal = result.rows.at(-1).proposal
+            return a.project + (proposal.projectId ? ' (#' + proposal.projectId + ')' : '') + ' · ' + proposal.result
+          } catch {
+            const last = (await chat(null)).rows.at(-1)?.proposal
+            if (last?.id === a.id && last.result) return a.project + ' · ' + last.result
+            return 'Could not confirm this proposal. Check team status and request a current preview.'
+          }
+        }
+      }
     }
   })
   setInterval(() => channelsService.tick().catch(() => {}), 15000).unref()
+  // Telegram clients wait for an acknowledgement after a tap.
+  setInterval(() => channelsService.tick(true).catch(() => {}), 2000).unref()
   // The HTTP router is the only consumer. Reassigned state is exposed through functions.
   return {
     host,

@@ -3214,7 +3214,15 @@
         box.innerHTML =
           plugins
             .map(p => {
-              const mode = p.enabled ? (p.inbound ? 'two' : 'out') : 'off'
+              const mode = p.enabled
+                ? p.control
+                  ? 'control'
+                  : p.directions
+                    ? 'direct'
+                    : p.inbound
+                      ? 'two'
+                      : 'out'
+                : 'off'
               const detail = p.missing.length
                 ? 'To connect, set ' + p.missing.join(', ') + ' on the Agora server and restart it.'
                 : p.status + (p.queued ? ' · ' + p.queued + ' queued' : '')
@@ -3229,21 +3237,37 @@
                 (p.canRead
                   ? '<option value=two ' + (mode === 'two' ? 'selected' : '') + '>Notifications and chat</option>'
                   : '') +
+                (p.canDirect
+                  ? '<option value=direct ' +
+                    (mode === 'direct' ? 'selected' : '') +
+                    '>Chat and answer team questions</option>' +
+                    '<option value=control ' +
+                    (mode === 'control' ? 'selected' : '') +
+                    '>Project control and team answers</option>'
+                  : '') +
                 '</select></label><small style="overflow-wrap:anywhere">' +
                 esc(detail) +
                 '</small>'
               )
             })
             .join('') +
-          '<p>Notifications share the project name and status. Chat also shares orchestrator replies with the configured recipient. Confirm work in built-in chat.</p><button type=button class=primary id=pluginSave>Save plugins</button> <small id=pluginStatus role=status></small>'
+          '<p>Use a private conversation. Chat shares replies. Answer mode also sends project questions and lets the selected user give binding instructions. Tap an option or choose Other to write your own answer. Use a dedicated private chat per team. Project control also shares project proposals and lets this user approve or reject them and start work.</p><button type=button class=primary id=pluginSave>Save plugins</button> <small id=pluginStatus role=status></small>'
         $('pluginSave').onclick = async () => {
           $('pluginSave').disabled = true
           try {
             for (const select of box.querySelectorAll('[data-plugin]')) {
               const p = plugins.find(row => row.id === select.dataset.plugin)
               const enabled = select.value !== 'off',
-                inbound = select.value === 'two'
-              if (p.enabled !== enabled || p.inbound !== inbound) await api(url, { id: p.id, enabled, inbound })
+                control = select.value === 'control',
+                inbound = ['two', 'direct', 'control'].includes(select.value),
+                directions = select.value === 'direct' || control
+              if (
+                p.enabled !== enabled ||
+                p.inbound !== inbound ||
+                p.directions !== directions ||
+                p.control !== control
+              )
+                await api(url, { id: p.id, enabled, inbound, directions, control })
             }
             await channelSettings(id)
             if ($('pluginStatus')) $('pluginStatus').textContent = 'Saved'

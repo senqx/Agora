@@ -327,6 +327,80 @@ function setup(hub) {
     criteria: 'Show the word Fixture'
   })
 }
+test('Private project control previews, rejects and starts an exact project only once', async t => {
+  const { hub, load } = install(t)
+  setup(hub)
+  const goal = { action: 'create', name: 'Timer', brief: 'Build a simple countdown timer.', criteria: 'Stop at zero.' }
+  let firstMessage = true
+  const service = http.createServer(async (req, res) => {
+    if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'fixture' }] }))
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const content = JSON.stringify(
+      firstMessage
+        ? {
+            action: 'clarify',
+            message: 'What should I build?',
+            options: ['A countdown timer', 'A stopwatch', 'Other', 'A stopwatch']
+          }
+        : JSON.parse(body).max_tokens === 160
+          ? { feature: 'countdown timer' }
+          : goal
+    )
+    firstMessage = false
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }))
+  })
+  await new Promise(done => service.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    service.closeAllConnections()
+    service.close()
+  })
+  load('registry').save({
+    providers: [{ name: 'local', url: 'http://127.0.0.1:' + service.address().port + '/v1' }],
+    bindings: [{ team: '*', target: '*', provider: 'local', model: 'fixture' }]
+  })
+  const sent = [],
+    inbox = [],
+    channels = hub.channelsService
+  Object.assign(
+    load('plugins').builtins.find(p => p.id === 'telegram'),
+    {
+      fields: [],
+      verify: async () => {},
+      send: async (c, text, signal, buttons) => sent.push(text + (buttons ? ' approve ' + buttons.code : '')),
+      read: async () => inbox.slice()
+    }
+  )
+  const send = async text => {
+    inbox.push({ time: Date.now() + 100, id: String(inbox.length + 1), text })
+    await channels.tick()
+    await channels.tick()
+    return sent.at(-1)
+  }
+  const mode = { id: 'telegram', enabled: true, inbound: true, directions: true }
+  assert.throws(() => channels.set(0, { ...mode, directions: false, control: true }))
+  channels.set(0, mode)
+  const question = await send('I want a clock')
+  assert.match(question, /1\. A countdown timer\n2\. A stopwatch\n/)
+  assert.doesNotMatch(question, /3\./)
+  assert.match(await send('pick ' + question.match(/approve ([a-f0-9]{8})/)[1] + ' 1'), /built-in chat/)
+  channels.set(0, { ...mode, control: true })
+  const preview = await send('Show the pending proposal')
+  assert.match(preview, /Acceptance criteria: Stop at zero/)
+  const first = preview.match(/approve ([a-f0-9]{12})/)[1]
+  assert.match(await send('reject ' + first), /Rejected/)
+  const next = (await send(goal.brief)).match(/approve ([a-f0-9]{12})/)[1]
+  assert.match(await send('approve ' + first), /No matching/)
+  assert.equal(hub.liveRuns.size, 0)
+  await send('approve ' + next)
+  assert.ok(hub.liveRuns.has(2), sent.join('\n'))
+  assert.match(sent.join('\n'), /Development session started/)
+  await send('approve ' + next)
+  assert.equal(hub.liveRuns.size, 1)
+  channels.set(0, { id: 'telegram', enabled: false })
+  hub.projectRuntime({ op: 'suspend', project: 2, session: 1, registry: true })
+  await wait(hub, r => !hub.liveRuns.size && !r.running, 2)
+})
 test('Chat sends an approved library request to the selected agent and keeps publication separate', async t => {
   const { hub, load } = install(t)
   setup(hub)
@@ -431,6 +505,8 @@ test(
         }
       } else if (user.startsWith('Suggest project skills'))
         content = { skills: [{ name: 'Validation', guide: 'Inspect results', agents: [1] }] }
+      else if (user.startsWith('Review one proposed scope'))
+        content = { concern: false, quote: '', reason: 'The widget has an assigned owner.' }
       else if (user.includes('As Planner')) {
         plans++
         content = { plan: 'Deliver widget', tasks: [{ title: 'Widget', owner: 1, work: 'Make a widget', after: [] }] }
@@ -520,7 +596,32 @@ test(
     assert.equal(attempts, 1)
     assert.equal(investigations, 1)
     assert.equal(final, 31)
-    next('input', { request: q.id, text: disputes.proceed })
+    // A private remote reply to the restored question uses the normal input gate.
+    const provider = copy.load('plugins').builtins.find(p => p.id === 'telegram')
+    const sent = [],
+      inbox = []
+    Object.assign(provider, {
+      fields: [],
+      verify: async () => {},
+      send: async (c, text, signal, buttons) => sent.push({ text, buttons }),
+      read: async () => inbox.slice()
+    })
+    const channels = copy.hub.channelsService
+    channels.set(transfer.team, { id: 'telegram', enabled: true, inbound: true, directions: true })
+    await channels.tick()
+    const { buttons } = sent.find(m => m.text.includes('Question #' + q.id))
+    assert.ok(buttons.code)
+    inbox.push({ time: Date.now() + 100, id: 'other', text: 'pick ' + buttons.code + ' other' })
+    await channels.tick()
+    assert.equal(copy.hub.journal(1).questions.length, 1)
+    inbox.push({ time: Date.now() + 200, id: 'phone-reply', text: disputes.proceed })
+    await channels.tick()
+    channels.set(transfer.team, { id: 'telegram', enabled: false })
+    assert.ok(
+      copy.hub
+        .journal(1)
+        .events.some(e => e.type === 'Input received' && e.request === q.id && e.text === disputes.proceed)
+    )
     await wait(copy.hub, r => r.events.some(e => e.type === 'Assigned'))
     next('suspend')
     await wait(copy.hub, r => !copy.hub.liveRuns.size && !r.running)

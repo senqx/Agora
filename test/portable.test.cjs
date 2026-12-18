@@ -269,32 +269,34 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
                         correction: ''
                       }
                 )
-              : messages.at(-1).content.startsWith('Suggest project skills')
-                ? JSON.stringify({ skills: [{ name: 'Validation', guide: 'Inspect results', agents: [1] }] })
-                : messages.at(-1).content.startsWith('Read the user brief')
-                  ? JSON.stringify({ accept: true, suggestion: '' })
-                  : messages.at(-1).content.startsWith('Create the initial action plan')
-                    ? JSON.stringify({
-                        plan: 'Build widget',
-                        tasks: [{ owner: 1, title: 'Build', work: 'Create widget', after: [] }]
-                      })
-                    : needInput && messages.at(-1).content.includes('As Planner')
-                      ? ((needInput = false), 'WAIT_FOR_INPUT Which layout?')
-                      : messages[0].content.startsWith('You are Agora')
-                        ? (turns.push(messages), JSON.stringify(answers.shift()))
-                        : messages[0].content.startsWith('Review whether')
-                          ? JSON.stringify({ feature: details.shift() })
-                          : messages.at(-1).content.includes('As Planner')
-                            ? JSON.stringify({
-                                plan: 'Deliver widget',
-                                tasks: [{ title: 'Widget', owner: 1, work: 'Make a widget', after: [] }]
-                              })
-                            : messages.at(-1).content.includes('Write executable browser tests') &&
-                                !messages.at(-1).content.includes('Binary question:')
-                              ? '[{"name":"Load","steps":[["text","body","Fixture"]]}]'
-                              : messages.at(-1).content.includes('Return only a complete standalone')
-                                ? '<!doctype html><html><body>Fixture</body></html>'
-                                : 'YES. Contract test only.'
+              : messages.at(-1).content.startsWith('Review one proposed scope')
+                ? JSON.stringify({ concern: false, quote: '', reason: 'One widget, one owner.' })
+                : messages.at(-1).content.startsWith('Suggest project skills')
+                  ? JSON.stringify({ skills: [{ name: 'Validation', guide: 'Inspect results', agents: [1] }] })
+                  : messages.at(-1).content.startsWith('Read the user brief')
+                    ? JSON.stringify({ accept: true, suggestion: '' })
+                    : messages.at(-1).content.startsWith('Create the initial action plan')
+                      ? JSON.stringify({
+                          plan: 'Build widget',
+                          tasks: [{ owner: 1, title: 'Build', work: 'Create widget', after: [] }]
+                        })
+                      : needInput && messages.at(-1).content.includes('As Planner')
+                        ? ((needInput = false), 'WAIT_FOR_INPUT Which layout?')
+                        : messages[0].content.startsWith('You are Agora')
+                          ? (turns.push(messages), JSON.stringify(answers.shift()))
+                          : messages[0].content.startsWith('Review whether')
+                            ? JSON.stringify({ feature: details.shift() })
+                            : messages.at(-1).content.includes('As Planner')
+                              ? JSON.stringify({
+                                  plan: 'Deliver widget',
+                                  tasks: [{ title: 'Widget', owner: 1, work: 'Make a widget', after: [] }]
+                                })
+                              : messages.at(-1).content.includes('Write executable browser tests') &&
+                                  !messages.at(-1).content.includes('Binary question:')
+                                ? '[{"name":"Load","steps":[["text","body","Fixture"]]}]'
+                                : messages.at(-1).content.includes('Return only a complete standalone')
+                                  ? '<!doctype html><html><body>Fixture</body></html>'
+                                  : 'YES. Contract test only.'
     res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }))
   })
   let server
@@ -647,9 +649,11 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const saved = JSON.parse(await cli('history', String(project.id), 'session-1'))
   assert.deepEqual(saved.journal.events, latest.events)
   assert.equal(saved.chain.head, JSON.parse(await cli('chain', String(project.id))).head)
+  assert.equal(latest.events.filter(e => e.type === 'Voting' && e.proposal?.collective).length, 1)
+  assert.equal(latest.events.filter(e => e.type === 'Scope review').length, 1)
   assert.equal(
     saved.performance.reduce((sum, a) => sum + a.ballots, 0),
-    126
+    105
   )
   await cli('finish', String(project.id))
   await cli('archive', String(project.id))

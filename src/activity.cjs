@@ -234,6 +234,8 @@ function chainHead(events, running) {
     'Action plan': 'Action plan',
     Consultation: 'Team feedback',
     'Plan ready': 'Plan ready',
+    'Scope review': 'Component reviews',
+    'Scope cleared': 'Scope cleared',
     'Skill proposal': 'Project skill',
     'Plan rationale': 'Plan revised',
     'Pilot failed': 'Pilot failed',

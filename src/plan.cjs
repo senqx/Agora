@@ -48,7 +48,7 @@ const format = (name, schema) => ({ type: 'json_schema', json_schema: { name, st
 const member = actors => ({ type: 'integer', enum: actors.map(a => a.id) })
 const roster = actors => actors.map(a => 'A' + a.id + ' ' + a.role + ' ' + a.brief.slice(0, 130)).join('\n')
 const valid = (x, n) => typeof x === 'string' && !!x.trim() && x.length <= n
-async function request(ask, agent, prompt, schema, check, max = 1200) {
+async function request(ask, agent, prompt, schema, check, max = 1200, invalid) {
   for (let pass = 0; pass < 2; pass++) {
     const text = await ask(
       agent,
@@ -70,8 +70,145 @@ async function request(ask, agent, prompt, schema, check, max = 1200) {
         )
       )
     } catch (err) {
+      if (pass && invalid) return invalid
       if (pass) throw Error('Could not validate ' + schema.json_schema.name + ': ' + err.message)
     }
+  }
+}
+// Reviewers check one concrete responsibility at a time. No reviewer sees
+// another report until the whole batch has settled.
+async function inspectPlan({ tasks, actors, ask, event, objective, cache = new Map() }) {
+  const map = tasks
+    .map(
+      (t, i) =>
+        i +
+        1 +
+        '. ' +
+        t.title +
+        ' · A' +
+        t.owner +
+        ' · ' +
+        (t.after.length ? 'after ' + t.after.join(',') : 'independent')
+    )
+    .join('\n')
+  const schema = format(
+    'scope_review',
+    record({
+      concern: { type: 'boolean' },
+      quote: { type: 'string', maxLength: 110 },
+      reason: field(200)
+    })
+  )
+  const assignments = tasks.map(() => [])
+  // Balance coverage first, excluding the owner even on small teams.
+  const loads = new Map(actors.map(a => [a, 0]))
+  const assign = (i, a) => {
+    assignments[i].push(a)
+    loads.set(a, loads.get(a) + 1)
+  }
+  for (const [i, t] of tasks.entries()) {
+    const other = actors.filter(a => a.id !== t.owner).sort((a, b) => loads.get(a) - loads.get(b))[0]
+    if (!other) throw Error('An independent component reviewer is required.')
+    assign(i, other)
+  }
+  for (const a of actors) {
+    if (loads.get(a)) continue
+    const i = tasks
+      .map((_, i) => i)
+      .filter(i => tasks[i].owner !== a.id)
+      .sort((i, j) => assignments[i].length - assignments[j].length)[0]
+    if (i !== undefined) assign(i, a)
+  }
+  const reports = await Promise.all(
+    actors.map(async a => {
+      const rows = []
+      for (const [i, t] of tasks.entries()) {
+        if (!assignments[i].includes(a)) continue
+        const subject =
+          t.work +
+          '\nPrerequisites: ' +
+          (t.after.join(', ') || 'none') +
+          '\nExamples: ' +
+          JSON.stringify(t.examples || [])
+        const prompt =
+          'Review one proposed scope before implementation. Check ownership, missing inputs and observable results. Report a concern only for a concrete defect in this responsibility. Other components handle their own work. Return JSON {concern:boolean,quote:string,reason:string}. For a concern copy an exact relevant phrase from the subject and give a specific correction. Otherwise use an empty quote and briefly explain why it is ready.\nObjective: ' +
+          objective +
+          '\nAssignments:\n' +
+          map +
+          '\nReview only #' +
+          (i + 1) +
+          ' ' +
+          t.title +
+          '\nSubject:\n' +
+          subject
+        const key = JSON.stringify([a.id, prompt, t.after.map(n => tasks[n - 1])])
+        const response =
+          cache.get(key) ||
+          (await request(
+            ask,
+            a,
+            prompt,
+            schema,
+            x => {
+              if (
+                typeof x?.concern !== 'boolean' ||
+                !valid(x.reason, 200) ||
+                typeof x.quote !== 'string' ||
+                x.quote.length > 110
+              )
+                throw Error('Invalid component review.')
+              return { concern: x.concern, quote: x.quote, reason: x.reason }
+            },
+            240,
+            { invalid: true, quote: '', reason: 'Missing valid scope review after a format retry.' }
+          ))
+        if (!response.invalid) cache.set(key, response)
+        const quote = response.quote.trim()
+        rows.push({
+          component: i + 1,
+          reviewer: a.id,
+          ...response,
+          hold: response.concern && quote.length >= 4 && subject.includes(quote)
+        })
+      }
+      return rows
+    })
+  )
+  const rows = reports.flat()
+  const holds = tasks.map((_, i) => [
+    ...new Set(rows.filter(x => x.component === i + 1 && x.hold).map(x => x.quote + ' — ' + x.reason))
+  ])
+  // A missing report is never an approval. If a component has no usable
+  // inspection, require focused clearance without blocking unrelated owners.
+  for (const [i, h] of holds.entries()) {
+    if (!rows.some(x => x.component === i + 1 && !x.invalid))
+      h.push('No valid independent review. Clarify the contract and give a checkable example.')
+  }
+  const held = holds.filter(h => h.length).length
+  event('Scope review', tasks.length + ' components reviewed · ' + held + ' held for clarification', {
+    actor: 0,
+    reports: rows
+  })
+  return {
+    holds,
+    text: tasks
+      .map(
+        (t, i) =>
+          i +
+          1 +
+          '. ' +
+          t.title +
+          ' · A' +
+          t.owner +
+          ' · after [' +
+          t.after.join(',') +
+          '] · ' +
+          (holds[i].length ? 'HOLD' : t.after.length ? 'AFTER PREREQUISITES' : 'READY') +
+          '\n' +
+          t.work +
+          (holds[i].length ? '\nConcerns: ' + holds[i].join(' | ') : '')
+      )
+      .join('\n')
   }
 }
 // Small browser projects get one vertical slice followed by the rest of the brief.
@@ -921,6 +1058,7 @@ async function evaluateAlternatives({ source, raw, author, criteria, verify }) {
 }
 module.exports = {
   parse,
+  inspectPlan,
   instruction,
   pilotReview,
   handshake,
