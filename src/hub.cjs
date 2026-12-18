@@ -1041,6 +1041,7 @@ function createHub({ host, instance, pages }) {
     session.orchestrated = true
     session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'consensus'
     session.disputePolicy = session.votingPolicy === 'consensus' ? 'consensus-v3' : require('./disputes.cjs').policy
+    if (session.votingPolicy === 'consensus') session.evidencePolicy = 'executable-v1'
     requireThat(
       ['consensus', 'adaptive', 'full'].includes(session.votingPolicy),
       'AGORA_VOTING_POLICY must be consensus, adaptive or full.'
@@ -1102,7 +1103,7 @@ function createHub({ host, instance, pages }) {
       )
       const approved = r.events.findLast(e => e.session === submission.session && e.type === 'Tests approved')
       if (approved) {
-        prior.suite = fs.readFileSync(storage.suite(p.id, submission.session), 'utf8')
+        prior.suite = fs.readFileSync(storage.suite(p.id, submission.session, undefined, approved.challenge), 'utf8')
         requireThat(require('./checks.cjs').hash(prior.suite) === approved.suiteHash, 'Test suite mismatch')
         prior.testAuthor = approved.actor
       }

@@ -314,7 +314,8 @@ async function contract(mode, project, operator) {
     peak = 0,
     version = 0,
     retries = 0,
-    scopeCalls = 0
+    scopeCalls = 0,
+    challenged = false
   const messages = []
   const staged = mode.startsWith('stage')
   const assisted = staged || mode === 'helpers' || mode === 'alternatives'
@@ -583,6 +584,19 @@ async function contract(mode, project, operator) {
               evidence: 'E2'
             }
       )
+    if (mode === 'stageChallenge' && input[0].content.includes('submit NO kind challenge') && !challenged) {
+      challenged = true
+      content = JSON.stringify({
+        vote: 'NO',
+        kind: 'challenge',
+        evidence: 'E2',
+        reason: 'Second click fails.',
+        correction: 'Accumulate each click.',
+        challenge: extraCase
+      })
+    }
+    if (input[0].content.startsWith('Predict the required browser result'))
+      content = '{"value":"2","certain":true,"reason":"Add one after each click."}'
     if (mode === 'stageOwner' && cmd.startsWith('Correct only the reported defect.'))
       content = JSON.stringify({ edits: [{ before: 'n+1', after: 'n + 2' }] })
     if (cmd.startsWith('Apply just this change:')) {
@@ -624,14 +638,19 @@ async function contract(mode, project, operator) {
   }
   if (staged) session.staged = true
   if (['stageRouting', 'stageReport', 'stageUnknown'].includes(mode)) session.blockerPolicy = 'owner-v1'
-  if (mode === 'stageInterfaces' || mode === 'stageConsensus') {
+  if (mode === 'stageInterfaces' || ['stageConsensus', 'stageChallenge'].includes(mode)) {
     session.planPolicy = 'collective-v1'
     session.votingProtocol = deliberation.protocol
-    session.votingPolicy = mode === 'stageConsensus' ? 'consensus' : 'adaptive'
-    if (mode === 'stageConsensus')
-      Object.assign(session, { orchestrated: true, disputePolicy: 'consensus-v3', blockerPolicy: 'owner-v1' })
+    session.votingPolicy = ['stageConsensus', 'stageChallenge'].includes(mode) ? 'consensus' : 'adaptive'
+    if (['stageConsensus', 'stageChallenge'].includes(mode))
+      Object.assign(session, {
+        evidencePolicy: 'executable-v1',
+        orchestrated: true,
+        disputePolicy: 'consensus-v3',
+        blockerPolicy: 'owner-v1'
+      })
   }
-  if (mode === 'stageInterfaces' || mode === 'stageRouting' || mode === 'stageConsensus')
+  if (mode === 'stageInterfaces' || mode === 'stageRouting' || ['stageConsensus', 'stageChallenge'].includes(mode))
     session.interfaces = require('../src/plan.cjs').interfaces(
       {
         ...(mode === 'stageRouting' ? { fixture: { value: 'number' }, fixtureBefore: ['click'] } : {}),
@@ -693,6 +712,13 @@ async function contract(mode, project, operator) {
   }
   let error
   const runChecks = async (s, h, signal, inspect, options) => {
+    if (mode === 'stageChallenge' && JSON.parse(s).length === 2 && JSON.parse(s)[0]?.name.startsWith('Regression ')) {
+      const [test] = JSON.parse(s)
+      return [
+        { name: test.name, passed: false, assertionStep: test.steps.length, error: 'Expected two, got one' },
+        { name: test.name, passed: true }
+      ]
+    }
     if (mode === 'stageRouting' && options?.preflight && h.includes('Widget 1'))
       return JSON.parse(s).map(t => ({
         name: t.name,
@@ -1123,6 +1149,164 @@ test('A tester can request the submitted build owner without transferring the te
   assert.equal(route.blocker.suggested, 1)
   assert.ok(events.some(e => e.type === 'Feedback received' && e.actor === 1 && e.to === 2))
   assert.ok(events.some(e => e.type === 'Task completed' && e.ticket === route.ticket && e.actor === 2))
+})
+const extraCase = {
+  actions: [
+    { kind: 'click', selector: '#add', value: '' },
+    { kind: 'click', selector: '#add', value: '' }
+  ],
+  assertion: { kind: 'text', selector: '#out', expected: '2' },
+  actual: '1'
+}
+test('Executable challenge blocks a passing handoff and remains in the repaired and updated suites', async t => {
+  const { root, load } = installation(t)
+  const path = require('node:path')
+  fs.cpSync(path.join(__dirname, '../src'), path.join(root, 'src'), { recursive: true })
+  const folder = path.join(root, 'projects/1/artifacts/1')
+  fs.mkdirSync(folder, { recursive: true })
+  const { events, error, session } = await contract('stageChallenge', {
+    id: 1,
+    write: (name, s) => fs.writeFileSync(path.join(folder, name), s, { flag: 'wx' })
+  })
+  assert.ifError(error)
+  const validated = events.find(e => e.type === 'Challenge validated')
+  assert.ok(validated)
+  const decision = events.find(e => e.type === 'Decision' && e.challenge === validated.id)
+  assert.equal(decision.yes, false)
+  assert.ok(decision.comparison.blocked)
+  assert.equal(events.filter(e => e.type === 'Challenge review').length, 2)
+  assert.equal(events.filter(e => e.type === 'Disputed').length, 0)
+  const approval = events.find(e => e.type === 'Tests approved' && e.challenge === validated.id)
+  assert.equal(approval.suiteHash, validated.suiteHash)
+  const storage = load('storage'),
+    hash = load('checks').hash
+  assert.equal(hash(fs.readFileSync(storage.suite(1, 1, 1), 'utf8')), validated.parentHash)
+  assert.equal(hash(fs.readFileSync(storage.suite(1, 1, 1, validated.id), 'utf8')), validated.suiteHash)
+  assert.ok(JSON.parse(fs.readFileSync(storage.suite(1, 1), 'utf8')).some(t => t.name === validated.test.name))
+  const reruns = events.filter(e => e.type === 'Test results' && e.id > approval.id)
+  assert.ok(reruns.length >= 2)
+  for (const run of reruns) assert.ok(run.results.some(t => t.name === validated.test.name && t.passed))
+  assert.ok(events.some(e => e.type === 'Approved'))
+  const now = new Date().toISOString()
+  const save = () =>
+    fs.writeFileSync(
+      load('storage').journal(1),
+      JSON.stringify({
+        project: 1,
+        sessions: [{ ...session, start: now }],
+        actors: Array.from({ length: 21 }, (_, i) => ({ id: i + 1 })),
+        events: events.map(e => ({ ...e, time: now }))
+      })
+    )
+  save()
+  load('audit').audit(1)
+  validated.reviews[0].answer.value = '999'
+  save()
+  assert.throws(() => load('audit').audit(1), /Invalid independent prediction/)
+})
+
+test('Executable challenge uses real browser evidence before blind review and drops false predictions', async t => {
+  const checks = require('../src/checks.cjs')
+  if (!checks.browser()) return t.skip('Browser unavailable')
+  const { examine } = require('../src/challenges.cjs')
+  const actors = Array.from({ length: 6 }, (_, i) => ({ id: i + 1 }))
+  const ballots = actors.map(a => ({ actor: a.id, model: 'model' + a.id }))
+  const suite = JSON.stringify([
+    {
+      name: 'First click',
+      steps: [
+        ['click', '#add'],
+        ['text', '#out', '1']
+      ]
+    }
+  ])
+  const source =
+    '<button id="add" onclick="document.querySelector(\'#out\').textContent=1">Add</button><output id="out">0</output>'
+  const seen = new Set(),
+    reviewers = [],
+    events = []
+  let calls = 0,
+    expected = '2'
+  const check = (challenge, build = source) =>
+    examine({
+      decision: 1,
+      actors,
+      maker: 1,
+      ballots: ballots.map(b => (b.actor === 2 || b.actor === 3 ? { ...b, challenge } : b)),
+      source: build,
+      suite,
+      goal: 'Add one for each click. Start at zero.',
+      seen,
+      signal: new AbortController().signal,
+      run: (...args) => {
+        calls++
+        return checks.run(...args)
+      },
+      call: async (peer, system, prompt) => {
+        reviewers.push(peer.id)
+        assert.ok(![1, 2, 3].includes(peer.id))
+        assert.doesNotMatch(prompt, /expected|actual|vote|reporter|#out.*1/)
+        return { raw: JSON.stringify({ value: expected, certain: true, reason: 'Two increments from zero.' }) }
+      },
+      event: (type, text, data) => {
+        const e = { type, ...data }
+        events.push(e)
+        return e
+      }
+    })
+  assert.equal(await check({ ...extraCase, actions: [] }), undefined)
+  assert.equal(calls, 0)
+  assert.equal(await check({ ...extraCase, actual: '42' }, source + ' '), undefined)
+  assert.equal(reviewers.length, 0)
+  const result = await check(extraCase)
+  assert.equal(result.type, 'Challenge validated')
+  assert.equal(result.samples.length, 3)
+  assert.equal(new Set(reviewers).size, 2)
+  assert.equal(calls, 4)
+  assert.equal(await check(extraCase), undefined)
+  assert.equal(calls, 4)
+  assert.equal(await check(extraCase, source.replace('textContent=1', 'textContent++')), undefined)
+  assert.equal(reviewers.length, 2)
+})
+test('Executable challenge stops at the first dissent and never asks peers about setup failures or flakes', async () => {
+  const { examine } = require('../src/challenges.cjs')
+  const checks = require('../src/checks.cjs')
+  const actors = [1, 2, 3, 4].map(id => ({ id }))
+  for (const mode of ['dissent', 'setup', 'flaky']) {
+    let calls = 0,
+      runs = 0
+    const proof = await examine({
+      ballots: [{ actor: 2, challenge: extraCase }],
+      decision: 1,
+      actors,
+      maker: 1,
+      source: 'example',
+      suite: '[{"name":"Load","steps":[["visible","body",true]]}]',
+      goal: 'Count',
+      seen: new Set(),
+      signal: new AbortController().signal,
+      event: () => {},
+      run: async s => {
+        runs++
+        const [test] = checks.parse(s)
+        return [
+          {
+            name: test.name,
+            passed: false,
+            error: mode === 'flaky' ? String(runs) : 'mismatch',
+            assertionStep: mode === 'setup' ? undefined : test.steps.length
+          },
+          { name: test.name, passed: true }
+        ]
+      },
+      call: async () => {
+        calls++
+        return { raw: '{"certain":true,"value":"1","reason":"No cumulative count required."}' }
+      }
+    })
+    assert.equal(proof, undefined)
+    assert.equal(calls, mode === 'dissent' ? 1 : 0)
+  }
 })
 test('Verified consensus distributes scope inspection but votes on the development plan once', async () => {
   const { events, error } = await contract('stageConsensus')

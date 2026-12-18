@@ -67,12 +67,22 @@ function audit(id) {
     assert(!e.truncated && !e.defaulted && e.raw && q.cards[e.evidence], 'Invalid private response')
     const parsed =
       q.protocol === voting.protocol
-        ? voting.classify(e.raw, q.cards, q.tests, discussion, q.submission, q.policy === 'consensus', q.disputePolicy)
+        ? voting.classify(
+            e.raw,
+            q.cards,
+            q.tests,
+            discussion,
+            q.submission,
+            q.policy === 'consensus',
+            q.disputePolicy,
+            q.executable
+          )
         : voting.parse(e.raw, Object.keys(q.cards), discussion)
     if (q.protocol === voting.protocol) assert.equal(parsed.nonblocking, e.nonblocking)
     if (q.disputePolicy === 'consensus-v3') assert.equal(e.proof, parsed.proof, 'Unverified proof')
+    if (q.executable) assert.deepEqual(e.challenge, parsed.challenge, 'Challenge differs from ballot')
     for (const [k, v] of Object.entries(parsed))
-      assert.equal(e[k], v, 'Response differs from raw message at event ' + e.id)
+      assert.deepEqual(e[k], v, 'Response differs from raw message at event ' + e.id)
   }
   for (const [i, e] of r.events.entries()) {
     assert.equal(e.id, i + 1, 'Event sequence gap')
@@ -104,6 +114,61 @@ function audit(id) {
       )
       directions.delete(e.request)
     }
+    if (e.type === 'Challenge validated') {
+      const q = rounds.get(e.sourceDecision)
+      assert(
+        q?.executable &&
+          !q.challenge &&
+          q.phase === 'initial' &&
+          q.initial.size === roster.size &&
+          q.session === e.session &&
+          q.check?.kind === 'browser' &&
+          q.check.passed &&
+          q.check.digest === e.digest,
+        'Unexpected challenge'
+      )
+      const challenges = require('./challenges.cjs')
+      const checks = require('./checks.cjs')
+      assert.equal(e.parentHash, approvedTests.get(e.session))
+      assert.equal(e.parentHash, checks.hash(e.parentSuite))
+      const report = q.initial.get(e.actor)?.challenge
+      assert(report, 'Challenge needs an original report')
+      const { test, extended, path } = challenges.candidate(
+        report,
+        e.parentSuite,
+        [],
+        [],
+        sessionsById.get(e.session)?.interfaces
+      )
+      assert.deepEqual(e.test, test)
+      assert.equal(checks.hash(extended), e.suiteHash)
+      assert(
+        e.samples.length === 3 &&
+          e.samples.every(pair => challenges.reproduced(pair, test) && pair[0].error === e.samples[0][0].error),
+        'Incomplete reproduction'
+      )
+      assert.equal(e.reviews.length, 2)
+      assert.equal(new Set(e.reviews.map(x => x.actor)).size, 2)
+      for (const review of e.reviews) {
+        assert(
+          roster.has(review.actor) &&
+            review.actor !== q.maker &&
+            !e.reporters.includes(review.actor) &&
+            review.actor !== e.actor &&
+            challenges.agrees(review.answer, test),
+          'Invalid independent prediction'
+        )
+        const other = q.initial.get(review.actor)?.challenge
+        if (other) {
+          let submitted
+          try {
+            submitted = challenges.candidate(other, e.parentSuite, [], [], sessionsById.get(e.session)?.interfaces)
+          } catch {}
+          assert.notEqual(submitted?.path, path, 'Duplicate reporter validated their own challenge')
+        }
+      }
+      q.challenge = e
+    }
     if (e.type === 'Test verification') verifyCandidate(e)
     if (e.type === 'Tests approved' && verifiedSessions.has(e.session)) {
       // A resumed integration may reuse the previously approved regression suite.
@@ -116,7 +181,19 @@ function audit(id) {
               v.type === 'Tests approved' &&
               r.sessions.find(s => s.id === e.session)?.integrationFrom))
       )
-      assert(e.authority || inherited, 'Missing test approval record')
+      if (e.challenge) {
+        const challenge = r.events[e.challenge - 1],
+          q = rounds.get(challenge?.sourceDecision)
+        assert(
+          q?.challenge === challenge &&
+            q.session === e.session &&
+            q.accepted === false &&
+            challenge.suiteHash === e.suiteHash &&
+            challenge.parentHash === approvedTests.get(e.session) &&
+            challenge.actor === e.actor,
+          'Unapproved regression'
+        )
+      } else assert(e.authority || inherited, 'Missing test approval record')
       approvedTests.set(e.session, e.suiteHash)
     }
     if (['Testing', 'Test results'].includes(e.type) && verifiedSessions.has(e.session)) {
@@ -275,6 +352,7 @@ function audit(id) {
       rounds.set(e.id, {
         id: e.id,
         policy: sessionsById.get(e.session)?.votingPolicy,
+        executable: sessionsById.get(e.session)?.evidencePolicy === 'executable-v1',
         disputePolicy: sessionsById.get(e.session)?.disputePolicy,
         resolutionOf: e.resolutionOf,
         session: e.session,
@@ -370,12 +448,20 @@ function audit(id) {
             ])
               assert.equal(response[field], b[field])
           }
-          q.comparison = voting.compare([...q.initial.values()], e.ballots, q.check, q.protocol, q.disputePolicy)
+          assert.equal(e.challenge, q.challenge?.id)
+          q.comparison = voting.compare(
+            [...q.initial.values()],
+            e.ballots,
+            q.challenge ? { passed: false } : q.check,
+            q.protocol,
+            q.disputePolicy
+          )
           assert.deepEqual(e.comparison, q.comparison)
           let expected = q.comparison.accepted
           assert.equal(e.resolutionOf, q.resolutionOf)
           const rule = voting.ballotRule(q.policy, e.ballots, q.disputePolicy)
-          if (q.resolutionOf || (q.policy === 'consensus' && !rule.disputed))
+          if (q.challenge) expected = false
+          else if (q.resolutionOf || (q.policy === 'consensus' && !rule.disputed))
             expected = rule.ratified && !q.comparison.blocked
           else if (q.dispute || (q.disputePolicy && rule.disputed)) {
             assert(q.resolved && e.resolution?.event === q.resolved.id, 'Dispute not resolved')

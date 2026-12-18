@@ -322,7 +322,10 @@ async function main(argv) {
       e => e.type === 'Tests approved' && e.session === session && e.milestone === submission.milestone
     )
     if (!approved) throw Error('This session has no approved executable tests.')
-    const suite = fs.readFileSync(storage.suite(a, session, approved.final ? undefined : approved.milestone), 'utf8'),
+    const suite = fs.readFileSync(
+        storage.suite(a, session, approved.final ? undefined : approved.milestone, approved.challenge),
+        'utf8'
+      ),
       html = fs.readFileSync(storage.artifact(a, session, version), 'utf8')
     if (checks.hash(suite) !== approved.suiteHash || checks.hash(html) !== digest)
       throw Error('Test suite or artifact mismatch.')

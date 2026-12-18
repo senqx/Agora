@@ -1184,7 +1184,7 @@ async function develop({
     const body = {
       model: current.model,
       temperature: 0,
-      max_tokens: stage === 'handshake' ? 180 : stage === 'discussion' ? 210 : 430,
+      max_tokens: stage === 'challenge' ? 110 : stage === 'handshake' ? 180 : stage === 'discussion' ? 210 : 430,
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: stage === 'handshake' ? prompt + directionContext() : prompt }
@@ -1207,7 +1207,8 @@ async function develop({
     proposal = null,
     check = null,
     scope = goal,
-    tests = []
+    tests = [],
+    examine
   ) {
     const material = evidence
     if (proposal && !(proposal.collective && session.votingPolicy === 'consensus')) {
@@ -1236,6 +1237,8 @@ async function develop({
         actors,
         policy: session.votingPolicy,
         disputePolicy: session.disputePolicy,
+        executable: session.evidencePolicy === 'executable-v1',
+        examine,
         retryReview: id => r.recovery?.retryReviews?.includes(id),
         question,
         maker,
@@ -2845,6 +2848,7 @@ async function develop({
     last = prior.src
     feedback = prior.feedback + '\n' + diagnosis
   }
+  const triedChallenges = new Set()
   let suiteHash, count, previousComponents, attempt, milestone, patchInfo, stageLimit
   function checkModules(html) {
     changes.validateModules(html, modules)
@@ -3777,8 +3781,60 @@ async function develop({
           ...voting
             .testCards(gates, gates.length ? benchmark : [])
             .map((t, i) => ({ ...t, id: 'T' + (outcomes.length + i + 1) }))
-        ]
+        ],
+        session.evidencePolicy === 'executable-v1' && !findings.length && !issues.length && count < 16
+          ? input =>
+              require('./challenges.cjs').examine({
+                ...input,
+                actors,
+                maker: author.id,
+                source: html,
+                suite,
+                gates,
+                observations,
+                contract: interfaces,
+                goal,
+                run: verifyBuild,
+                call: privateReview,
+                event,
+                signal,
+                seen: triedChallenges
+              })
+          : undefined
       )
+      if (v.challenge) {
+        const proof = v.challenge
+        suite = checks.extend(suite, [proof.test], true, true)
+        if (checks.hash(suite) !== proof.suiteHash || proof.parentHash !== suiteHash || digest !== proof.digest)
+          blocked('Challenge does not match this build and suite.')
+        if (staged) frozen = suite
+        suiteHash = proof.suiteHash
+        count++
+        write('regression-' + proof.id + '.json', suite)
+        event('Tests approved', count + ' approved browser tests · regression added', {
+          actor: proof.actor,
+          suiteHash,
+          count,
+          challenge: proof.id,
+          ...stageData,
+          ...(staged ? { final: !pilot } : {})
+        })
+        // This candidate passed all older gates. Compare its successors against the expanded set.
+        const failure = proof.samples[0][0]
+        const problem = 'Reproduced regression: ' + JSON.stringify(proof.test.steps) + ' · ' + failure.error
+        retained = {
+          session: session.id,
+          html,
+          digest,
+          version,
+          criteria: [...outcomes, failure, ...(benchmark || [])],
+          problems: problem,
+          reproduction: problem,
+          parts: generated?.parts
+        }
+        await revise(submitted, html, problem)
+        continue
+      }
       if (v.accepted && !issues.length) {
         if (versioned) {
           checkGrant(pageGrant)

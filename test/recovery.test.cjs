@@ -120,6 +120,7 @@ test('Close votes use inclusive integer bounds on raw support', () => {
 })
 async function split({
   verified = false,
+  executable = false,
   disputePolicy,
   check,
   policy,
@@ -134,6 +135,7 @@ async function split({
   const log = []
   const actors = [1, 2, 3, 4, 5].map(id => ({ id, role: id === 5 ? 'Tester' : 'Engineer' }))
   const result = await voting.deliberate({
+    executable,
     disputePolicy: disputePolicy ?? (verified ? 'verified-v2' : policy === 'consensus' ? 'consensus-v2' : 'margin-v1'),
     actors,
     question: 'Does the widget meet the specification?',
@@ -780,6 +782,40 @@ test(
   }
 )
 
+test('Executable-only evidence keeps logical objections private and costs no additional reviews', async () => {
+  const { result, log } = await split({
+    executable: true,
+    disputePolicy: 'consensus-v3',
+    policy: 'consensus',
+    first: 3
+  })
+  assert.equal(result.accepted, false)
+  assert.equal(result.comparison.raw.finalUnsupported, 2)
+  assert.equal(result.comments.length, 0)
+  assert.ok(!log.some(e => ['Disputed', 'Discussion', 'Assessment', 'Challenge review'].includes(e.type)))
+  const conflict = voting.classify(
+    JSON.stringify({ ...no, required: 'Port is 80', observed: 'Port is 81' }),
+    { E1: 'Port is 80', E2: 'Port is 81' },
+    [],
+    false,
+    'Port is 81',
+    true,
+    'consensus-v3',
+    true
+  )
+  assert.ok(conflict.nonblocking && !conflict.proof)
+  const existing = voting.classify(
+    JSON.stringify({ ...no, kind: 'failure', required: 'T1', observed: 'FAIL' }),
+    { E2: 'Example' },
+    [{ id: 'T1', name: 'Output', steps: [['text', 'body', 'hello']], passed: false }],
+    false,
+    'Example',
+    true,
+    'consensus-v3',
+    true
+  )
+  assert.ok(existing.proof)
+})
 test('Verified consensus separates unsupported NO, abstention and proven objections', async t => {
   const policy = 'consensus',
     disputePolicy = 'consensus-v3'

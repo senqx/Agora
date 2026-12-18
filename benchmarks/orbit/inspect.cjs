@@ -63,7 +63,14 @@ const file = mod.contract.file,
   source = mod.output
 if (!html.includes(changes.block({ ...mod.contract, source }))) throw Error('Not the approved owner revision')
 const grant = changes.reserve(file, source, [{ owner: owner.id }])[0],
-  suite = read(path.join(src, 'acceptance.json'))
+  suiteEvent = original.events.findLast(e => e.type === 'Tests approved' && e.session === approved.session),
+  suitePath = path.join(
+    src,
+    suiteEvent?.challenge ? 'regression-' + Number(suiteEvent.challenge) + '.json' : 'acceptance.json'
+  ),
+  suite = read(suitePath)
+if (suiteEvent && checks.hash(fs.readFileSync(suitePath, 'utf8')) !== suiteEvent.suiteHash)
+  throw Error('Stale regression suite')
 const tests = [...cases(), ...edges(), ...suite, ...checks.publicCases(session.interfaces.gates, 2)]
 const controller = new AbortController()
 const stop = setTimeout(() => controller.abort(), 1200000)
@@ -181,7 +188,7 @@ async function inspectRelease({ ask, vote, event, verifyBuild }) {
     }
     const digest = checks.hash(page)
     fs.writeFileSync(path.join(output, 'index.html'), page)
-    fs.copyFileSync(path.join(src, 'acceptance.json'), path.join(output, 'acceptance.json'))
+    fs.copyFileSync(suitePath, path.join(output, 'acceptance.json'))
     fs.writeFileSync(
       path.join(output, 'verification.json'),
       JSON.stringify(

@@ -59,9 +59,37 @@ Look for `Read-back` and `Read-back result` in the operator journal. The discuss
 
 ## Private ballots
 
-The default consensus ballot requires every voter to inspect the evidence independently. An approval needs just `{"vote":"YES","evidence":"E2"}`. An objection needs a verifiable failed test or directly conflicting requirement and submission clauses, plus a reason and correction, for example `{"vote":"NO","kind":"failure","required":"T2","observed":"FAIL","evidence":"E3","reason":"Reset leaves the old score visible.","correction":"Reset the score display too."}`. When the evidence is incomplete, use `{"vote":"UNCERTAIN","evidence":"E1","reason":"The initial score is unspecified."}`.
+The default consensus ballot requires every voter to inspect the evidence independently. An approval needs just `{"vote":"YES","evidence":"E2"}`. An objection needs a verifiable failed test or a validated executable challenge, plus a reason and correction, for example `{"vote":"NO","kind":"failure","required":"T2","observed":"FAIL","evidence":"E3","reason":"Reset leaves the old score visible.","correction":"Reset the score display too."}`. When the evidence is incomplete, use `{"vote":"UNCERTAIN","evidence":"E1","reason":"The initial score is unspecified."}`.
 
-Approval requires at least 80% explicit YES votes (12 of 15) and zero proven objections. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. Unsupported NO votes are advisory. They never count as consent or open a dispute. A proven objection or insufficient support opens discussion. Every voter checks an anonymous concern and votes again If only advisory objections keep support below 80%, the submission returns for revision. If disagreement persists, everyone votes on the Orchestrator’s proposed resolution. Unresolved cases go to the operator. Required executable checks apply even with unanimous support.
+Approval requires at least 80% explicit YES votes (12 of 15) and zero proven objections. UNCERTAIN counts as an abstention. Missing or invalid ballots leave the round incomplete. Unsupported NO votes are advisory. They never count as consent or open a dispute. An executed failure or over 20% abstentions opens discussion. Every voter checks an anonymous concern and votes again. If only advisory objections keep support below 80%, the submission returns for revision without a peer discussion. A confirmed browser challenge blocks handoff and adds a regression test. If disagreement persists, everyone votes on the Orchestrator’s proposed resolution. Unresolved cases go to the operator. Required executable checks apply even with unanimous support.
+
+### Executable challenges
+
+In new consensus sessions, a logical concern alone is advisory. A reviewer can cite an existing, executed failing case. When a runnable pilot or handoff has passed its existing checks, any voter can instead submit one new test in their first private ballot. There is no additional author call. For example, if a counter stops incrementing on the second click, the voter could send this ballot.
+
+```json
+{
+  "vote": "NO",
+  "kind": "challenge",
+  "evidence": "E2",
+  "reason": "The second click leaves the counter at one.",
+  "correction": "Update from the current count.",
+  "challenge": {
+    "actions": [
+      { "kind": "click", "selector": "#add", "value": "" },
+      { "kind": "click", "selector": "#add", "value": "" }
+    ],
+    "assertion": { "kind": "text", "selector": "#out", "expected": "2" },
+    "actual": "1"
+  }
+}
+```
+
+- Only data is accepted. Use up to five actions (click, key, input, swipe or a declared initial fixture) and one text, count or visibility assertion. Values are strings. The runner never executes reviewer-supplied test scripts.
+- Agora filters duplicates and conflicts, then runs the claimed expectation beside a control that checks the predicted actual value. A setup error, wrong prediction, passing test or inconsistent failure ends that challenge without asking another agent. Failed reproduction is inconclusive.
+- The first candidate that reproduces three times gets one panel per handoff vote. Two other voters independently predict the expected value from the scope, actions and measurement. They do not receive the proposed result, observed result, author or votes. The build owner and reporters are excluded. Different models are preferred. The first mismatch or uncertainty stops the review. Further candidates do not receive a panel in that vote.
+- Only two matching predictions confirm the test. A confirmed failure blocks this build, appends the exact case to the approved suite, and enters the normal bounded repair process. The unchanged case runs again after corrections and subsequent updates. The combined suite is limited to 16 cases. A challenge cannot itself trigger another challenge.
+- The two reviewers can share a misconception. The journal preserves the evidence for audit. These rules apply to the built-in browser workflow. Historical sessions and legacy comparison policies retain their original behavior.
 
 ### Legacy review policies
 

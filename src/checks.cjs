@@ -145,7 +145,7 @@ function stageTests(explore, contract, buttons = []) {
   return schema
 }
 // Authors can only append cases to the frozen regression suite.
-function extend(previous, added, explore = false) {
+function extend(previous, added, explore = false, regression = false) {
   if (added.length < (explore ? 1 : 2) || added.length > (explore ? 1 : 3))
     throw Error(explore ? 'Write one new exploratory case.' : 'Write two or three new cases.')
   const all = previous ? parse(previous) : []
@@ -162,7 +162,7 @@ function extend(previous, added, explore = false) {
       )
     const key = JSON.stringify(c.steps)
     if (seen.has(key)) throw Error('This behavior is already covered. Add a distinct case.')
-    if (explore && all.some(t => behavior(t) === behavior(c)))
+    if (explore && !regression && all.some(t => behavior(t) === behavior(c)))
       throw Error('Only the starting data changed. Explore another action, result or sequence.')
     seen.add(key)
     all.push(c)
@@ -280,7 +280,7 @@ function parse(source) {
   const check = (ok, msg) => {
     if (!ok) throw Error(msg)
   }
-  check(Array.isArray(suite) && suite.length && suite.length <= 8, 'Expected 1 to 8 test cases.')
+  check(Array.isArray(suite) && suite.length && suite.length <= 16, 'Expected 1 to 16 test cases.')
   const str = x => typeof x === 'string' && x.length <= 180
   for (const c of suite) {
     check(
@@ -685,6 +685,7 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
   return report
 }
 module.exports = {
+  consistent,
   caseKey,
   keepTest,
   verifyTests,

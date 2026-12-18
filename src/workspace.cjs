@@ -100,7 +100,14 @@ function open(project) {
   }
   function publish(e) {
     if (e.draftOnly) return
-    const kind = e.type === 'File accepted' ? 'component' : e.type === 'Source accepted' ? 'game' : types[e.type]
+    const kind =
+      e.type === 'Tests approved' && e.challenge
+        ? 'suite'
+        : e.type === 'File accepted'
+          ? 'component'
+          : e.type === 'Source accepted'
+            ? 'game'
+            : types[e.type]
     if (!kind) return
     const owner = e.actor || 0
     if (![owner, e.id, e.session].every(Number.isSafeInteger)) throw Error('Invalid author or revision')
@@ -133,8 +140,14 @@ function open(project) {
       if (!/^[a-z][a-z0-9-]{0,72}\.js$/.test(e.filename) || kind !== 'component') throw Error('Invalid module name')
       name = e.filename
     }
-    const src = kind === 'game' ? fs.readFileSync(storage.artifact(project, e.session, e.version), 'utf8') : e.text
+    const src =
+      kind === 'game'
+        ? fs.readFileSync(storage.artifact(project, e.session, e.version), 'utf8')
+        : kind === 'suite' && e.challenge
+          ? fs.readFileSync(storage.suite(project, e.session, undefined, e.challenge), 'utf8')
+          : e.text
     if (kind === 'game' && digest(src) !== e.digest) throw Error('Build digest mismatch')
+    if (kind === 'suite' && e.challenge && digest(src) !== e.suiteHash) throw Error('Regression suite mismatch')
     const file = safe(name),
       hash = digest(src)
     const same = files.find(x => x.event === e.id && x.session === e.session)
@@ -288,7 +301,7 @@ function projectFiles(id, journal) {
       if (
         !entry.isFile() ||
         (!/[.](?:html|md|css|js|cjs|mjs|ts|jsx|tsx|txt|svg|py)$/i.test(n) &&
-          !(parts[0] === 'artifacts' && /^(?:acceptance|stage-\d+|v\d+\.checks)\.json$/.test(n)))
+          !(parts[0] === 'artifacts' && /^(?:acceptance|regression-\d+|stage-\d+|v\d+\.checks)\.json$/.test(n)))
       )
         continue
       const st = fs.lstatSync(abs)
@@ -296,9 +309,10 @@ function projectFiles(id, journal) {
       const session = parts[0] === 'artifacts' ? Number(parts[1]) : undefined
       const version = Number(n.match(/^v(\d+)\./)?.[1])
       const milestone = Number(n.match(/^stage-(\d+)\.json$/)?.[1])
+      const challenge = Number(n.match(/^regression-(\d+)\.json$/)?.[1])
       const type = n.endsWith('.checks.json')
         ? 'Test results'
-        : n === 'acceptance.json' || milestone
+        : n === 'acceptance.json' || milestone || challenge
           ? 'Tests approved'
           : n === 'README.md'
             ? 'Ready for inspection'
@@ -310,6 +324,7 @@ function projectFiles(id, journal) {
             e.session === session &&
             e.type === type &&
             (!version || version === e.version) &&
+            (type !== 'Tests approved' || (e.challenge || 0) === (challenge || 0)) &&
             (!milestone || e.milestone === milestone)
         )
       const owner = e ? (e.actor ?? 0) : null

@@ -244,15 +244,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
         : needsRevision &&
             messages[0].content.includes('All supplied documents') &&
             !messages[0].content.includes('Assess the assigned')
-          ? JSON.stringify({
-              vote: 'NO',
-              kind: 'conflict',
-              reason: 'The required output is one.',
-              evidence: 'E2',
-              required: 'Output must be 1.',
-              observed: 'Output must be 2.',
-              correction: 'Restore the requested output.'
-            })
+          ? JSON.stringify({ vote: 'UNCERTAIN', evidence: 'E2', reason: 'Please clarify which output is required.' })
           : messages[0].content.includes('Confirm the assignment')
             ? JSON.stringify({
                 plan: 'Complete the assigned task.',
@@ -420,7 +412,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.equal(
     journal.events.at(-1).type,
     'Ready for inspection',
-    JSON.stringify(journal.events.filter(e => ['Blocked', 'Pilot failed', 'Test results'].includes(e.type)))
+    JSON.stringify(journal.events.filter(e => ['Stopped', 'Blocked', 'Pilot failed', 'Test results'].includes(e.type)))
   )
   assert.equal(journal.events.filter(e => e.type === 'Ballot').length, 0)
   assert.equal(journal.events.filter(e => e.type === 'Plan feedback').length, 0)
@@ -692,7 +684,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const question = pending.questions[0]
   assert.equal(question.actor, 0)
   assert.equal(question.kind, 'direction')
-  assert.deepEqual(question.options, [require('../src/disputes.cjs').revise])
+  const { proceed, revise } = require('../src/disputes.cjs')
+  assert.deepEqual(question.options, [proceed, revise])
   assert.ok(Object.values(pending.states).every(x => x.waitingFor.includes('user')))
   assert.equal(pending.events.filter(e => e.type === 'Disputed').length, 1)
   assert.equal(pending.events.filter(e => e.type === 'Team blocker').length, 1)

@@ -12,7 +12,16 @@ const record = properties => ({
 })
 const choose = (...values) => ({ type: 'string', enum: values })
 const line = { type: 'string', minLength: 3, maxLength: 220 }
-function format(ids, discussion, tests = [], retry = false, compact = false, proofRequired = false) {
+function format(
+  ids,
+  discussion,
+  tests = [],
+  retry = false,
+  compact = false,
+  proofRequired = false,
+  executable = false,
+  challenge = false
+) {
   // Reserve room to finish the retry without shortening evidence quotes or
   // eliminating any rejection type. The validator still checks all fields.
   const reason = retry ? { ...line, maxLength: 90 } : line
@@ -51,15 +60,31 @@ function format(ids, discussion, tests = [], retry = false, compact = false, pro
                 })
               ]
             : []),
-          record({
-            vote: choose('NO'),
-            kind: choose('conflict'),
-            evidence,
-            reason,
-            required: { type: 'string', maxLength: 125 },
-            observed: { type: 'string', maxLength: 125 },
-            correction
-          })
+          ...(challenge
+            ? [
+                record({
+                  vote: choose('NO'),
+                  kind: choose('challenge'),
+                  evidence,
+                  reason,
+                  correction,
+                  challenge: require('./challenges.cjs').schema
+                })
+              ]
+            : []),
+          ...(executable
+            ? []
+            : [
+                record({
+                  vote: choose('NO'),
+                  kind: choose('conflict'),
+                  evidence,
+                  reason,
+                  required: { type: 'string', maxLength: 125 },
+                  observed: { type: 'string', maxLength: 125 },
+                  correction
+                })
+              ])
         ]
       }
   return {
@@ -131,8 +156,30 @@ function contradiction(required, observed, scope, submission) {
     [subject, actual] = fact(observed)
   return key.length >= 3 && key === subject && typeof expect === typeof actual && expect !== actual
 }
-function classify(raw, cards, tests = [], discussion = false, submission = cards.E2, compact = false, disputePolicy) {
+function classify(
+  raw,
+  cards,
+  tests = [],
+  discussion = false,
+  submission = cards.E2,
+  compact = false,
+  disputePolicy,
+  executable = false
+) {
   const x = decode(raw)
+  if (executable && !discussion && x?.vote === 'NO' && x.kind !== 'failure') {
+    const claim = parse(x, Object.keys(cards))
+    const challenge =
+      x.kind === 'challenge' && x.challenge && JSON.stringify(x.challenge).length <= 2400 ? x.challenge : undefined
+    return {
+      ...claim,
+      originalVote: 'NO',
+      kind: challenge ? 'challenge' : 'concern',
+      nonblocking: true,
+      disposition: 'Requires executable evidence',
+      ...(challenge ? { challenge } : {})
+    }
+  }
   if (compact && !discussion && typeof x?.evidence === 'string' && Object.hasOwn(cards, x.evidence)) {
     if (x.vote === 'YES' && Object.keys(x).length === 2)
       return { yes: true, originalVote: 'YES', kind: 'approve', evidence: x.evidence, reason: '', correction: '' }
@@ -440,11 +487,12 @@ function ballotRule(policy, ballots, disputePolicy) {
   const approved = no === 0 && (disputePolicy === 'consensus-v1' ? abstained === 0 : 5 * yes >= 4 * n)
   return { disputed: !approved, ratified: approved }
 }
-function reviewReason(policy, initial, { check, tests = [], resolutionOf, disputePolicy }) {
+function reviewReason(policy, initial, { check, tests = [], resolutionOf, disputePolicy, executable, challenge }) {
   if (policy === 'consensus') {
+    if (challenge) return null
     const rule = ballotRule(policy, initial, disputePolicy)
     if (resolutionOf || rule.ratified) return null
-    if (!rule.disputed) return 'Below 80% explicit support'
+    if (!rule.disputed) return executable ? null : 'Below 80% explicit support'
     return 'Objection or clarification'
   }
   if (policy !== 'adaptive') return 'Full review policy'
@@ -517,7 +565,9 @@ async function deliberate({
   askOperator,
   resolutionOf,
   proposalId,
-  retryReview
+  retryReview,
+  executable = false,
+  examine
 }) {
   const verified = verifiesClaims(disputePolicy)
   const cards = packet(goal, evidence, check, tests, direction),
@@ -548,8 +598,9 @@ async function deliberate({
   async function phase(stage, claims = [], responses = []) {
     const discussion = stage === 'discussion',
       first = stage === 'initial'
-    const schema = format(ids, discussion, tests, false, shortBallot, verified)
-    const compactSchema = format(ids, discussion, tests, true, shortBallot, verified)
+    const canChallenge = first && !!examine
+    const schema = format(ids, discussion, tests, false, shortBallot, verified, executable, canChallenge)
+    const compactSchema = format(ids, discussion, tests, true, shortBallot, verified, executable, canChallenge)
     const jobs = actors.map(async (a, i) => {
       signal.throwIfAborted()
       const focus = (a.brief?.split('\n\n')[1] || a.brief || a.role).slice(0, 155)
@@ -560,9 +611,12 @@ async function deliberate({
           : 'Decide only this question. ' +
             meaning +
             (policy === 'consensus'
-              ? verified
-                ? ' JSON only. YES needs evidence ID. UNCERTAIN needs evidence and reason. NO needs evidence, reason, correction and proof: kind failure with required failed test ID and observed FAIL, or kind conflict with required exact E1 clause and observed opposite E2 clause. No speculation.'
-                : ' JSON only. Approve {"vote":"YES","evidence":"E2"}. For defects use NO with evidence, reason and correction. For missing information use UNCERTAIN with evidence and reason. Cite an available ID. Keep each field under 16 words.'
+              ? executable
+                ? ' JSON only. Approve {"vote":"YES","evidence":"E2"} or UNCERTAIN with evidence and reason. Reject only an executed failure with kind failure, required test ID, observed FAIL, evidence, reason and correction.' +
+                  (canChallenge ? require('./challenges.cjs').prompt : '')
+                : verified
+                  ? ' JSON only. YES needs evidence ID. UNCERTAIN needs evidence and reason. NO needs evidence, reason, correction and proof: kind failure with required failed test ID and observed FAIL, or kind conflict with required exact E1 clause and observed opposite E2 clause. No speculation.'
+                  : ' JSON only. Approve {"vote":"YES","evidence":"E2"}. For defects use NO with evidence, reason and correction. For missing information use UNCERTAIN with evidence and reason. Cite an available ID. Keep each field under 16 words.'
               : (resolutionOf
                   ? ' Return JSON. Vote NO for unresolved objections or YES for explicit agreement. '
                   : ' Return JSON. Vote YES unless a concrete blocker is proved. ') +
@@ -618,7 +672,7 @@ async function deliberate({
         let result
         try {
           if (truncated) throw Error('Message exceeded its length limit.')
-          result = classify(raw, cards, tests, discussion, submission, shortBallot, disputePolicy)
+          result = classify(raw, cards, tests, discussion, submission, shortBallot, disputePolicy, executable)
         } catch (e) {
           error = '\nInvalid format. ' + (e instanceof SyntaxError ? 'Return a complete JSON object.' : e.message)
           const invalid = event('Invalid review', error.trim(), meta)
@@ -666,7 +720,9 @@ async function deliberate({
   }
   const initial = await phase('initial')
   if (initial.includes(null)) return incomplete()
-  const review = reviewReason(policy, initial, { check, tests, resolutionOf, disputePolicy })
+  const challenge =
+    examine && initial.some(b => b.challenge) ? await examine({ ballots: initial, decision: q.id }) : undefined
+  const review = reviewReason(policy, initial, { check, tests, resolutionOf, disputePolicy, executable, challenge })
   let ballots = initial
   if (review) {
     const claims = verified
@@ -685,12 +741,13 @@ async function deliberate({
     ballots = await phase('final', claims, responses)
     if (ballots.includes(null)) return incomplete()
   }
-  const comparison = compare(initial, ballots, check, protocol, disputePolicy)
+  const comparison = compare(initial, ballots, challenge ? { passed: false } : check, protocol, disputePolicy)
   const { blocked } = comparison
   let accepted = comparison.accepted,
     resolution
   const rule = ballotRule(policy, ballots, disputePolicy)
-  if (resolutionOf || (shortBallot && !rule.disputed)) accepted = rule.ratified && !blocked
+  if (challenge) accepted = false
+  else if (resolutionOf || (shortBallot && !rule.disputed)) accepted = rule.ratified && !blocked
   else if (rule.disputed) {
     resolution = await disputes.resolve({
       consensus: shortBallot,
@@ -715,6 +772,7 @@ async function deliberate({
           actors,
           policy,
           disputePolicy,
+          executable,
           goal,
           event,
           call,
@@ -757,6 +815,7 @@ async function deliberate({
   const resultLabel = decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review })
   event('Decision', resultLabel, {
     ...base,
+    ...(challenge ? { challenge: challenge.id } : {}),
     ...(policy !== 'full' ? (review ? { review } : { singleRound: true }) : {}),
     yes: accepted,
     ballots,
@@ -768,7 +827,7 @@ async function deliberate({
     resolution,
     resolutionOf
   })
-  return { id: q.id, accepted, comments, notes, comparison, resolution }
+  return { id: q.id, accepted, comments, notes, comparison, resolution, challenge }
 }
 module.exports = {
   verifiesClaims,

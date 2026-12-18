@@ -71,6 +71,7 @@ const runtime = [
     'audit',
     'bridge',
     'browser-review',
+    'challenges',
     'changes',
     'chat',
     'checks',

@@ -194,13 +194,17 @@ function history(id, key) {
   return data
 }
 
-const suite = (id, session, stage) =>
+const suite = (id, session, stage, challenge) =>
   safe(
     'projects',
     number(id),
     'artifacts',
     number(session),
-    stage ? 'stage-' + number(stage) + '.json' : 'acceptance.json'
+    challenge
+      ? 'regression-' + number(challenge) + '.json'
+      : stage
+        ? 'stage-' + number(stage) + '.json'
+        : 'acceptance.json'
   )
 
 // Operator history only. Model prompts never consume the ledger or archive.
@@ -260,6 +264,8 @@ function milestone(e) {
     Assigned: 'Assigned',
     'Task completed': 'Task completed',
     'Tests approved': 'Tests approved',
+    'Challenge validated': 'Regression confirmed',
+    'Challenge dismissed': 'Challenge dismissed',
     'Test results': 'Test results',
     Submitted: 'Implementation submitted',
     Approved: 'Approved',
