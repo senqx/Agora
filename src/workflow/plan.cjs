@@ -310,7 +310,9 @@ async function handshake({ item, actor, type, call, event, signal, fixtureBefore
     let answer
     try {
       if (!reply.truncated) answer = JSON.parse(reply.raw)
-    } catch {}
+    } catch {
+      // An unreadable reply counts as no answer below.
+    }
     const matched = typeof answer?.plan === 'string' && answer.plan.trim().length >= 5 && answer.answer === expected
     const correction =
       question +

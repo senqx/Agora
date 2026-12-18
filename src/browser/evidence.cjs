@@ -195,7 +195,9 @@ async function challenge(complete, a, context, fixture, active) {
     let claim
     try {
       if (result?.finish_reason !== 'length') claim = JSON.parse(result.message.content.trim())
-    } catch {}
+    } catch {
+      // An unreadable reply makes no claim.
+    }
     const check = verify(fixture, claim)
     attempts.push(check)
     if (check.status === 'verified') {

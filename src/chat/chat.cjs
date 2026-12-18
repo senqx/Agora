@@ -333,7 +333,9 @@ async function chat({
   let model
   try {
     model = registry.resolve(id, null)
-  } catch {}
+  } catch {
+    // No model yet. The view tells the user how to assign one.
+  }
   const view = () => ({
     summary: !model
       ? engine.summary().n + ' agents · ' + (busy()?.name || engine.summary().active || 'No active session')

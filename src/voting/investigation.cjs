@@ -53,7 +53,9 @@ async function request(complete, agent, prompt, data, properties, active) {
       )
         continue
       return { vote: obj.vote, input: obj.input }
-    } catch {}
+    } catch {
+      // An unreadable reply counts as no answer. Try the next attempt.
+    }
   }
   return null
 }

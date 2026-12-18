@@ -315,7 +315,9 @@ async function assemble({ ask, author, designer, plan, suite, design, parts, las
         text = fragment
           ? ['heading', 'output', 'controls', 'emptyContainer', 'status'].map(k => data[k]).join('\n')
           : data.source || text
-      } catch {}
+      } catch {
+        // Use the raw text when the reply is not JSON.
+      }
       const code = extractSection(text, tag)
       if (!code) {
         emit('Incomplete section', text, { actor: agent.id, section: tag })

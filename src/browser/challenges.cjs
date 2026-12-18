@@ -188,7 +188,9 @@ async function examine({
       let answer
       try {
         if (!response.truncated) answer = JSON.parse(response.raw)
-      } catch {}
+      } catch {
+        // An unreadable reply counts as no answer below.
+      }
       reviews.push({ actor: peer.id, answer })
       if (!agrees(answer, test)) break
     }

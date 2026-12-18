@@ -164,7 +164,9 @@ function audit(id) {
         let submitted
         try {
           submitted = challenges.candidate(other, e.parentSuite, [], [], sessionsById.get(e.session)?.interfaces)
-        } catch {}
+        } catch {
+          // An invalid report cannot be the validated challenge.
+        }
         assert.notEqual(submitted?.path, path, 'Duplicate reporter validated their own challenge')
       }
     }

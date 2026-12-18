@@ -106,7 +106,9 @@ async function explain(complete, agent, context, active, attempts = []) {
         )
           attempts.push({ status: 'uncertain' })
       }
-    } catch {}
+    } catch {
+      // An unreadable explanation adds no attempt.
+    }
   }
   return null
 }
@@ -325,7 +327,9 @@ function create({ inspect, atomic, complete, dir = data }) {
               if (!approved && voter.answers[i] === true) voter.defaulted[i] = true
             }
           }
-        } catch {}
+        } catch {
+          // A failed seat stays unanswered and the report counts it as missing.
+        }
         report.done++
       }
     }

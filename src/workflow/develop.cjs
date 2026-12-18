@@ -601,7 +601,9 @@ async function develop({
       let command = msg?.message?.content
       try {
         command = JSON.parse(command)?.workspaceAction ?? command
-      } catch {}
+      } catch {
+        // Plain text is the command itself.
+      }
       const report = typeof command === 'string' && command.trim().match(/^BLOCKED A(\d{1,4})\s*\|\s*([^\r\n]{6,400})$/)
       if (report && report[2].trim().length >= 6) {
         job.report = { suggested: Number(report[1]), reason: report[2].trim() }
@@ -629,7 +631,9 @@ async function develop({
           )
             return ask(a, instruction, limit, ballot, cancel, complete, clarifications, job, 1)
           command = tool || command
-        } catch {}
+        } catch {
+          // Plain text is the command itself.
+        }
       }
       const note =
         typeof command === 'string' &&
@@ -1607,7 +1611,9 @@ async function develop({
           try {
             const value = JSON.parse(draft).output
             if (typeof value === 'string' && value.trim()) draft = value
-          } catch {}
+          } catch {
+            // Keep the raw draft when it is not JSON.
+          }
         }
         if (draft != null && type === 'Task revision' && draft.trim().length < 12) {
           job.duplicate = true

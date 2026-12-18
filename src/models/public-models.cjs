@@ -306,7 +306,9 @@ function resume() {
       while (busy) await sleep(500)
       try {
         start(id)
-      } catch {}
+      } catch {
+        // A model that cannot start stays stopped. Models shows its state.
+      }
     }
   })()
 }
@@ -332,7 +334,9 @@ if (require.main === module && process.argv[2] === '--guard') {
     ) {
       try {
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
-      } catch {}
+      } catch {
+        // Best effort. The next start retries the cleanup.
+      }
     }
     process.exit(code ?? 1)
   })

@@ -138,7 +138,9 @@ function workspaceInstance(port) {
   let lock
   try {
     lock = JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch {}
+  } catch {
+    // An unreadable lock is reported below.
+  }
   if (!lock?.instance || lock.port !== port)
     throw Error('Check the workspace folder and AGORA_PORT. Use the same installation in both terminals.')
   return lock.instance
