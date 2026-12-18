@@ -52,6 +52,6 @@ jobs:
           echo "AGORA_BROWSER=$chrome" >> "$GITHUB_ENV"
       - run: node agora.cjs doctor
       - run: git --version
-      - run: node -e "if (!require('./src/checks.cjs').browser()) throw Error('Browser unavailable on CI runner')"
+      - run: node -e "if (!require('./src/browser/checks.cjs').browser()) throw Error('Browser unavailable on CI runner')"
       # No install step: the runtime and the suite use built-in Node modules only.
       - run: node --run test

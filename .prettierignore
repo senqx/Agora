@@ -1,9 +1,5 @@
 # Benchmark fixtures are compared and patched as text. Their exact formatting is part of the test.
-benchmarks/tideglass/bench-engine.js
-benchmarks/tideglass/bench-game.html
-benchmarks/tideglass/bench-qa.cjs
-benchmarks/tideglass/browser-check.js
-benchmarks/tideglass/win.json
+benchmarks/tideglass/fixtures/
 benchmarks/estuary/Estuary.json
 benchmarks/estuary/Historical.json
 benchmarks/orbit/*.json
@@ -14,13 +10,14 @@ examples/
 *.svg
 package-lock.json
 # Workspace data and generated output
-/projects/
-/library/
+/data/
 /runs/
 /Orbit-benchmark-results/
 /agora-test-*/
+# Data left by version 0.1 until the first command moves it
+/projects/
+/library/
 /.agora-models/
-/*.json
-!/package.json
-
+/Agora-*.json
+/agora.*.json
 /Tideglass-*.html

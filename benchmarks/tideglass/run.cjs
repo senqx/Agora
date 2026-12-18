@@ -3,7 +3,7 @@ const fs = require('node:fs'),
   path = require('node:path'),
   crypto = require('node:crypto'),
   { Worker } = require('node:worker_threads')
-const read = n => fs.readFileSync(path.join(__dirname, n), 'utf8').replace(/^\uFEFF/, '')
+const read = n => fs.readFileSync(path.join(__dirname, 'fixtures', n), 'utf8').replace(/^\uFEFF/, '')
 const hash = x => crypto.createHash('sha256').update(x).digest('hex')
 const label = id => (id ? 'A' + String(id).padStart(2, '0') : 'Orchestrator')
 const goal =

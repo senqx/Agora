@@ -1,31 +1,35 @@
-# Local projects, team state, model files and credentials
-/projects/
-/library/
-/.codex/
-/.agora-models/
-/.agora-runtime.lock
-/*.json
-!/package.json
-!/package-lock.json
+# Workspace data: teams, projects, library, model cache, credentials and the runtime lock
+/data/
+
+# Model weights and credentials, wherever they are placed
 .env*
 *.gguf
 *.safetensors
 *.key
-*.agora.json
 *.pem
+*.agora.json
 
 # Benchmarks, tests and packaged output
 /runs/
 /Orbit-benchmark-results/
-/Agora-artifacts/
 /benchmarks/tideglass/output/
 /benchmarks/tideglass/releases/
-/Tideglass-*.html
 /agora-test-*/
 /dist/
 /coverage/
 
+# Version 0.1 kept workspace data in the installation root. `node agora.cjs` moves it into data/.
+/projects/
+/library/
+/Agora-artifacts/
+/.agora-models/
+/.agora-runtime.lock
+/Agora-*.json
+/agora.*.json
+/Tideglass-*.html
+
 # Local development and temporary files
+/.codex/
 /CLAUDE.local.md
 /REVIEW-HANDOFF.local.md
 /*.tmp

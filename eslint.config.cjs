@@ -16,17 +16,16 @@ module.exports = [
   {
     ignores: [
       'node_modules/',
+      'data/',
       'runs/',
-      'projects/',
-      'library/',
       'agora-test-*/',
       'Orbit-benchmark-results/',
+      // Data left by version 0.1 until the first command moves it.
+      'projects/',
+      'library/',
       '.agora-models/',
       // Fixtures that are compared and patched as text.
-      'benchmarks/tideglass/bench-engine.js',
-      'benchmarks/tideglass/bench-qa.cjs',
-      'benchmarks/tideglass/browser-check.js',
-      'benchmarks/tideglass/bench-game.html',
+      'benchmarks/tideglass/fixtures/',
       'Tideglass-*.html'
     ]
   },
@@ -37,7 +36,7 @@ module.exports = [
   },
   {
     // Serialized into pages and never run in Node. See the header of each file.
-    files: ['src/browser/*.cjs'],
+    files: ['src/browser/injected/*.cjs'],
     languageOptions: {
       globals: {
         ...globals.browser,
@@ -56,7 +55,7 @@ module.exports = [
   {
     // Pages are classic scripts that share globals with the fragments appended to them and call
     // functions from inline handlers. Check syntax and real defects, not cross-file names.
-    files: ['web/*.html', 'benchmarks/tideglass/index.html'],
+    files: ['web/**/*.html', 'benchmarks/tideglass/index.html'],
     plugins: { html },
     languageOptions: { ecmaVersion: 'latest', sourceType: 'script', globals: globals.browser },
     rules: { ...rules, 'no-undef': 'off', 'no-unused-vars': 'off', 'no-redeclare': 'off' }

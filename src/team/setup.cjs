@@ -1,6 +1,6 @@
 'use strict'
 // Draft teams: the setup conversation, suggested roles and the admission check before launch.
-const { requireThat } = require('../web.cjs')
+const { requireThat } = require('../server/web.cjs')
 const { make, methods, fullGate } = require('./simulator.cjs')
 const domains = [
   [

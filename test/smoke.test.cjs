@@ -1,7 +1,7 @@
 const test = require('node:test'),
   assert = require('node:assert/strict')
 const { repo, installation } = require('./helpers.cjs')
-const { assess, validate } = require('../src/smoke.cjs')
+const { assess, validate } = require('../src/models/smoke.cjs')
 const cases = Array.from({ length: 8 }, (_, i) => ({ text: 'decision ' + i, yes: i < 4 }))
 test('reject unbalanced, duplicated and unlabeled smoke cases', () => {
   for (const x of [cases.slice(0, 4), cases.concat(cases), [{}, ...cases.slice(1)]]) assert.throws(() => validate(x))
@@ -23,12 +23,12 @@ test('odd majority, separate sensitivity floors, and missing votes', () => {
 })
 
 test('a private NO needs a specific objection and keeps the same decision on retry', async t => {
-  const registry = require('../src/registry.cjs')
+  const registry = require('../src/models/registry.cjs')
   t.mock.method(registry, 'load', () => ({
     bindings: [{ team: '*', target: '*', provider: 'agora_fixture', model: 'fixture' }],
     providers: [{ name: 'agora_fixture', url: 'http://127.0.0.1:4567/v1' }]
   }))
-  const { create } = require('../src/smoke.cjs')
+  const { create } = require('../src/models/smoke.cjs')
   const inspect = () => ({
     team: { purpose: 'Review arithmetic' },
     agents: [1, 2, 3].map(id => ({ id, role: 'Tester', brief: 'Check inputs' })),
@@ -74,7 +74,7 @@ test('a private NO needs a specific objection and keeps the same decision on ret
   }
 })
 test('reject truncated, duplicated and placeholder explanations', () => {
-  const { parseReason } = require('../src/smoke.cjs')
+  const { parseReason } = require('../src/models/smoke.cjs')
   for (const [failure, finish_reason] of [
     ['none', 'stop'],
     ['Bad reset', 'length'],
@@ -91,7 +91,7 @@ test('reject truncated, duplicated and placeholder explanations', () => {
   }
 })
 
-const evidence = require('../src/evidence.cjs')
+const evidence = require('../src/browser/evidence.cjs')
 const example =
   'Check this JavaScript implementation. Flag values at most 3. Inputs are integers from -6 through 18. Proposed code: x => x < 3'
 test('evidence is bound to the exact fixture and to typed, permitted inputs', () => {
@@ -138,12 +138,12 @@ test('evidence retry hides the oracle and never converts a failed objection to Y
   assert.equal(failed.attempts.length, 2)
 })
 test('executable smoke counts a proven NO and defaults an unsupported objection to approval', async t => {
-  const registry = require('../src/registry.cjs')
+  const registry = require('../src/models/registry.cjs')
   t.mock.method(registry, 'load', () => ({
     bindings: [{ team: '*', target: '*', provider: 'agora_fixture', model: 'fixture' }],
     providers: [{ name: 'agora_fixture', url: 'http://127.0.0.1:4567/v1' }]
   }))
-  const { create } = require('../src/smoke.cjs')
+  const { create } = require('../src/models/smoke.cjs')
   const inspect = () => ({
     team: { purpose: 'Check comparisons' },
     agents: [1, 2, 3].map(id => ({ id, role: 'Tester', brief: 'Check inputs' })),
@@ -185,7 +185,7 @@ test('executable smoke counts a proven NO and defaults an unsupported objection 
 })
 
 test('unsubstantiated objections default to approval, technical failures do not', () => {
-  const { resolveVote } = require('../src/smoke.cjs')
+  const { resolveVote } = require('../src/models/smoke.cjs')
   for (const status of ['uncertain', 'wrong prediction', 'no discrepancy', 'outside domain'])
     assert.equal(resolveVote(false, null, [{ status }]), true)
   for (const status of ['malformed', 'provider error']) assert.equal(resolveVote(false, null, [{ status }]), null)
@@ -193,7 +193,7 @@ test('unsubstantiated objections default to approval, technical failures do not'
   assert.equal(resolveVote(false, { verified: true }, []), false)
 })
 
-const { investigate, distribute } = require('../src/investigation.cjs')
+const { investigate, distribute } = require('../src/voting/investigation.cjs')
 test('distinct typed work allocation is stable through wraparound', () => {
   const values = [0, 1, '1', -2]
   const first = distribute('probe', values, 9)
@@ -309,10 +309,10 @@ test('the distributed team template initializes 22 distinct profiles', () => {
 test('profile snapshots are separate from skills and preserve operator edits', t => {
   const fs = require('fs'),
     path = require('path')
-  const { root: dir, load } = installation(t, ['storage'])
+  const { root: dir, load } = installation(t)
   const storage = load('storage')
   const team = { id: 4, people: [{ id: 1, brief: 'Check numeric inputs' }], managerBrief: 'Coordinate tests', docs: [] }
-  const pathFor = seat => path.join(dir, 'library', 'team-4', 'agents', seat, 'init.md')
+  const pathFor = seat => path.join(dir, 'data', 'library', 'team-4', 'agents', seat, 'init.md')
   storage.publish(team)
   assert.equal(fs.readFileSync(pathFor('A00'), 'utf8').trim(), team.managerBrief)
   assert.equal(fs.readFileSync(pathFor('A01'), 'utf8').trim(), team.people[0].brief)

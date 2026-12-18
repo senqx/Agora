@@ -3,9 +3,9 @@ const test = require('node:test'),
 const fs = require('node:fs'),
   path = require('node:path')
 const { repo, installation } = require('./helpers.cjs')
-const browser = require('../src/browser-review.cjs')
+const browser = require('../src/browser/review.cjs')
 test('Exploration can target unused visible controls without prescribing their outcome', () => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   const previous = JSON.stringify([
     {
       name: 'Submit',
@@ -34,7 +34,7 @@ test('Exploration can target unused visible controls without prescribing their o
   assert.equal(checks.stageTests(true, {}).json_schema.schema.properties.cases.items.properties.actions.maxItems, 12)
 })
 test('A stage with known initial state constrains fresh actions and compiles typed fixtures', () => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   const contract = { fixture: { values: 3, total: 'number' }, fixtureBefore: ['key', 'swipe'] }
   const schema = checks.stageTests(false, contract).json_schema.schema.properties.cases
   assert.equal(schema.maxItems, 2)
@@ -150,7 +150,6 @@ test('Workspace preferences tolerate blocked writes and do not restore deleted l
 })
 test('A locked team retains live controls and a failed session cannot write late events', async t => {
   const { root, load } = installation(t)
-  fs.cpSync(path.join(repo, 'src'), path.join(root, 'src'), { recursive: true })
   const hub = load('hub').createHub({ host: '127.0.0.1' })
   let admitted = true
   const people = [1, 2, 3].map(id => ({ id, role: 'Engineer', brief: 'Review the work' }))
@@ -173,7 +172,7 @@ test('A locked team retains live controls and a failed session cannot write late
   // Replace the worker only in the disposable installation. The hub and journal are real.
   load('develop')
   let worker
-  t.mock.method(require.cache[path.join(root, 'src', 'develop.cjs')], 'exports', session => {
+  t.mock.method(require.cache[path.join(root, 'src', 'workflow', 'develop.cjs')], 'exports', session => {
     const pending = Promise.withResolvers()
     worker = { ...session, ...pending }
     return pending.promise
@@ -264,9 +263,11 @@ test('The audit rejects a different test with the same label as a confirmed fail
   assert.throws(replay, /Missing operator decision/)
 })
 test('Orchestrator chat sends a pending direction to its project and request without a second approval', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
-  const panel = fs.readFileSync(path.join(repo, 'web', 'orchestrator.html'), 'utf8').split('</script>')[0] + '</script>'
+  const panel =
+    fs.readFileSync(path.join(repo, 'web', 'fragments', 'orchestrator.html'), 'utf8').split('</script>')[0] +
+    '</script>'
   const source =
     `<main id="stageShell"></main><output id="posted"></output><script>
  const spaceId=0,selectedProject=0
@@ -353,7 +354,7 @@ test('Task cards display priority and sort both sources without changing schedul
   assert.match(view.priorityLabel(items[5]), /P3 Low/)
 })
 test('Test verification separates repeatability, product failures and bad controls', async () => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   const sample = {
     name: 'Result',
     steps: [
@@ -475,7 +476,7 @@ test('Test verification separates repeatability, product failures and bad contro
   await assert.rejects(checks.verifyTests({ suite, source: 'x', run: async () => [] }), /Missing/)
 })
 test('A browser test must detect missing behavior before its approval vote', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
   const source =
     '<button id="go" onclick="document.querySelector(\'output\').textContent=1">Add</button><button id="noop">No change</button><output>0</output>'
@@ -559,7 +560,7 @@ test('each voting seat receives an independent test execution', async () => {
   assert.equal(results.get(21).name, 'One')
 })
 test('workspace shares revisions, protects ballots and routes proposals without overwrites', t => {
-  const { load } = installation(t, ['workspace', 'storage'])
+  const { load } = installation(t)
   const tree = load('workspace').open(3)
   const e = { id: 7, session: 1, actor: 2, type: 'Design', text: 'Panel layout' }
   tree.publish(e)
@@ -588,7 +589,7 @@ test('workspace shares revisions, protects ballots and routes proposals without 
   assert.equal(files.read(versions[1].key), 'Second revision')
 })
 test('HEAD marks the latest closed checkpoint across proposals and active work', () => {
-  const { chainHead } = require('../src/activity.cjs')
+  const { chainHead } = require('../src/storage/activity.cjs')
   const events = [
     { id: 1, type: 'Decision', yes: false },
     { id: 2, type: 'Feedback delivered' },
@@ -643,10 +644,10 @@ test('contract and evidence validation reject impossible selectors', () => {
   assert.match(plan.plan, /First; Second/)
 })
 test('project tree maps real files, keeps the journal private, and verifies snapshots', t => {
-  const { root: dir, load } = installation(t, ['workspace', 'storage'])
+  const { root: dir, load } = installation(t)
   const workspace = load('workspace')
   workspace.open(1).publish({ type: 'Design', session: 1, id: 12, actor: 4, text: 'style' })
-  const root = path.join(dir, 'projects', '1')
+  const root = path.join(dir, 'data', 'projects', '1')
   fs.mkdirSync(path.join(root, 'src'))
   fs.writeFileSync(path.join(root, 'src', 'entry.js'), 'hello')
   fs.writeFileSync(path.join(root, 'journal.json'), 'secret')
@@ -759,7 +760,7 @@ test('state comparisons require a matching observation before action', () => {
     ['unchanged', '#value', 'text']
   ])
   assert.throws(
-    () => require('../src/checks.cjs').parse(JSON.stringify([{ name: c.name, steps: c.steps.slice(1) }])),
+    () => require('../src/browser/checks.cjs').parse(JSON.stringify([{ name: c.name, steps: c.steps.slice(1) }])),
     /baseline/
   )
 })
@@ -784,7 +785,7 @@ test('section extraction prevents nested page scripts in the markup section', ()
   assert.equal(browser.extractSection('<html><head><style>body{}</style></head></html>', 'body'), '')
 })
 test('implementation routing keeps every private ballot and review on the original model', () => {
-  const route = require('../src/develop.cjs').selectRuntime
+  const route = require('../src/workflow/develop.cjs').selectRuntime
   const session = { implementation: { model: 'coder' }, assignments: [{ actor: 1, model: 'small' }] }
   for (const type of ['Implementation', 'Contribution', 'Acceptance scenarios']) {
     assert.equal(route(session, 1, false, type).model, 'coder')
@@ -792,7 +793,7 @@ test('implementation routing keeps every private ballot and review on the origin
   }
   for (const type of ['Proposal', 'Design', 'Review', undefined])
     assert.equal(route(session, 1, false, type).model, 'small')
-  const { eventModel } = require('../src/develop.cjs')
+  const { eventModel } = require('../src/workflow/develop.cjs')
   for (const type of ['Read-back', 'Read-back result', 'Preparing', 'Queued', 'Generating', 'Draft retry'])
     assert.equal(
       eventModel(session, { actor: 1, type, stage: 'Smoke tests', workType: 'Acceptance scenarios' }),
@@ -808,7 +809,7 @@ test('implementation routing keeps every private ballot and review on the origin
 })
 
 test('proposals compare real revisions and distinguish planning from source', () => {
-  const { changeSet, codeSubmission } = require('../src/develop.cjs')
+  const { changeSet, codeSubmission } = require('../src/workflow/develop.cjs')
   assert.equal(codeSubmission('This implements everything in the plan.'), false)
   assert.equal(codeSubmission('function useful(){return true}'), true)
   const [f] = changeSet('Correct output', 'Check changed line', [
@@ -823,7 +824,7 @@ test('proposals compare real revisions and distinguish planning from source', ()
 })
 
 test('history binds instructions, proposals and ordered activity to a verifiable head', () => {
-  const { ledger, verify } = require('../src/storage.cjs')
+  const { ledger, verify } = require('../src/storage/storage.cjs')
   const p = { id: 4, name: 'Sample', brief: 'Build', team: 2 }
   const r = { events: [{ id: 1, type: 'Voting', proposal: { summary: 'Design' } }] }
   const chain = ledger(p, r)
@@ -845,7 +846,7 @@ test('history binds instructions, proposals and ordered activity to a verifiable
 
 test('mid-project clarification accepts variable suggestions and custom answers', async () => {
   const r = { events: [] }
-  const q = require('../src/activity.cjs').inputQueue(new AbortController().signal, () => {}, r)
+  const q = require('../src/storage/activity.cjs').inputQueue(new AbortController().signal, () => {}, r)
   for (const options of [[], ['A', 'B'], ['A', 'B', 'C'], ['A', 'B', 'C', 'D']]) {
     const pending = q.ask(3, ['Which layout?', ...options].join(' | '))
     assert.deepEqual(r.questions[0].options, options)
@@ -856,7 +857,7 @@ test('mid-project clarification accepts variable suggestions and custom answers'
 })
 
 test('pilot suites require a final assertion distinct from actions', () => {
-  const { compile, format } = require('../src/checks.cjs')
+  const { compile, format } = require('../src/browser/checks.cjs')
   assert(format.json_schema.schema.properties.cases.items.required.includes('assertion'))
   const run = obj => compile(JSON.stringify({ cases: [obj] }))
   const c = {
@@ -882,7 +883,7 @@ test('pilot suites require a final assertion distinct from actions', () => {
 })
 
 test('multiple errors in one case count once and independent failures still block', () => {
-  const { failedCases } = require('../src/checks.cjs')
+  const { failedCases } = require('../src/browser/checks.cjs')
   const pass = { name: 'test', passed: true },
     a = { name: 'test', passed: false, error: 'x' },
     b = { ...a, error: 'y' }
@@ -892,7 +893,7 @@ test('multiple errors in one case count once and independent failures still bloc
 
 test('utilization uses elapsed time, unions parallel work, and separates queue and pause', () => {
   let time = 0
-  const meter = require('../src/activity.cjs').utilization([0, 1, 2], () => time)
+  const meter = require('../src/storage/activity.cjs').utilization([0, 1, 2], () => time)
   const leave = meter.begin('queue')
   time = 10
   leave()
@@ -923,7 +924,7 @@ test('utilization uses elapsed time, unions parallel work, and separates queue a
 })
 test('pause retains work until resume and abort releases every waiter', async () => {
   const c = new AbortController(),
-    g = require('../src/activity.cjs').pauseGate(c.signal)
+    g = require('../src/storage/activity.cjs').pauseGate(c.signal)
   g.pause()
   let advanced = 0
   const tasks = [1, 2].map(async () => {
@@ -942,7 +943,7 @@ test('pause retains work until resume and abort releases every waiter', async ()
 })
 
 test('only a single complete document can be extracted from a model response', () => {
-  const { submittedDocument } = require('../src/develop.cjs')
+  const { submittedDocument } = require('../src/workflow/develop.cjs')
   const html = '<!doctype html>\n<html><body>ok</body></html>'
   assert.equal(submittedDocument('Notes\n```html\n' + html + '\n```\nNotes'), html)
   assert.equal(submittedDocument(html + html), html + html)
@@ -950,7 +951,7 @@ test('only a single complete document can be extracted from a model response', (
 })
 
 test('interruption advances the ledger once and retains incomplete votes', () => {
-  const storage = require('../src/storage.cjs'),
+  const storage = require('../src/storage/storage.cjs'),
     p = { id: 7, name: 'Sample', team: 0 }
   const r = {
     running: true,
@@ -975,9 +976,9 @@ test('interruption advances the ledger once and retains incomplete votes', () =>
 })
 
 test('a scoped helper must return the expected value in the isolated browser', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a browser for the isolated execution checks.')
-  const { checkComponent } = require('../src/plan.cjs')
+  const { checkComponent } = require('../src/workflow/plan.cjs')
   const task = { fn: 'sizeOf', signature: 'sizeOf(values)', exampleArgs: '[[1,2]]', expected: '2' }
   await checkComponent(task, 'function sizeOf(values){return values.length}', checks.run)
   await assert.rejects(
@@ -988,8 +989,8 @@ test('a scoped helper must return the expected value in the isolated browser', a
 })
 
 test('team guidance follows assigned identities and overrides duplicate project advice', () => {
-  const { teamSkills } = require('../src/assignments.cjs'),
-    { guidance } = require('../src/plan.cjs')
+  const { teamSkills } = require('../src/team/assignments.cjs'),
+    { guidance } = require('../src/workflow/plan.cjs')
   const doc = {
     name: 'Check.md',
     kind: 'skill',
@@ -1009,7 +1010,7 @@ test('team guidance follows assigned identities and overrides duplicate project 
 })
 
 test('new action checks must inspect more than the presence of a fixed ID', () => {
-  const { compile } = require('../src/checks.cjs')
+  const { compile } = require('../src/browser/checks.cjs')
   const suite = selector =>
     JSON.stringify({
       cases: [
@@ -1026,7 +1027,7 @@ test('new action checks must inspect more than the presence of a fixed ID', () =
 })
 
 test('a visible element cannot mask a startup or interaction exception on a revision', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
   const steps = [['count', '#score', 1]]
   const suite = JSON.stringify([
@@ -1045,7 +1046,7 @@ test('a visible element cannot mask a startup or interaction exception on a revi
 })
 
 test('repair progress requires a strict gain without any lost checks', () => {
-  const { compare, outcomes } = require('../src/checks.cjs')
+  const { compare, outcomes } = require('../src/browser/checks.cjs')
   const suite = (...flags) => flags.map((passed, i) => ({ name: 'Case ' + i, passed }))
   const base = suite(true, false, false)
   assert.deepEqual(compare(base, suite(true, true, false)), { fixed: ['Case 1'], regressed: [], improved: true })
@@ -1061,7 +1062,7 @@ test('repair progress requires a strict gain without any lost checks', () => {
   assert.equal(compare(base, conflict).improved, false)
 })
 test('QA can distinguish visibility from presence and cannot bypass checks with step arrays', () => {
-  const { compile, parse } = require('../src/checks.cjs')
+  const { compile, parse } = require('../src/browser/checks.cjs')
   const observed = [{ selector: '#panel', visible: false, count: 1 }]
   const proposal = (kind, expected) =>
     JSON.stringify({
@@ -1091,7 +1092,7 @@ test('QA can distinguish visibility from presence and cannot bypass checks with 
   }
 })
 test('visible checks verify a state transition, including ancestor opacity', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
   const html =
     '<button onclick="document.querySelector(\'div\').style.opacity=0">Hide</button><div><span id="notice">Notice</span></div>'

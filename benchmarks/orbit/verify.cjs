@@ -2,8 +2,8 @@
 // Withheld, black-box checks for the optional Orbit interface. This file never
 // runs inside the product and is not a team prompt or part of its test suite.
 const { readFileSync } = require('node:fs')
-const checks = require('../../src/checks.cjs')
-const storage = require('../../src/storage.cjs')
+const checks = require('../../src/browser/checks.cjs')
+const storage = require('../../src/storage/storage.cjs')
 function cases() {
   const fixture = (data, score = 0) => [
     'fixture',

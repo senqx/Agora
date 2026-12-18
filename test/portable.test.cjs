@@ -76,8 +76,8 @@ test('CLI help and the published reference agree on every command and alias', as
   assert.deepEqual((await help('help', 'save-activity', '--json')).commands, [commands.find(x => x.name === 'export')])
 })
 test('Dispute counts separate independent evidence, ratified proposals, user directions and open cases', () => {
-  const { disputeReport } = require('../src/cli.cjs')
-  const { summary } = require('../src/voting.cjs')
+  const { disputeReport } = require('../src/cli/cli.cjs')
+  const { summary } = require('../src/voting/voting.cjs')
   const events = ['checks', 'evidence', 'team', 'operator', null].flatMap((source, i) => {
     const sourceDecision = i + 1
     const opened = { type: 'Disputed', sourceDecision, text: 'Proceed with change ' + sourceDecision + '?' }
@@ -104,7 +104,7 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 
       })
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
   })
-  for (const f of [...require('../src/registry.cjs').runtime, 'benchmarks/orbit', 'benchmarks/tideglass'])
+  for (const f of [...require('../src/models/registry.cjs').runtime, 'benchmarks/orbit', 'benchmarks/tideglass'])
     fs.cpSync(path.join(repo, f), path.join(root, f), {
       recursive: true,
       filter: src => !['output', 'releases'].includes(path.basename(src))
@@ -132,7 +132,7 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 
   await assert.rejects(cli('teams'), /Start this workspace/)
   await assert.rejects(cli('run', '1', '--distributd'), /Invalid run options/)
   await assert.rejects(cli('team-new', 'missing.json', '--draf'), /--draft/)
-  const registry = path.join(root, 'agora.models.json')
+  const registry = path.join(root, 'data', 'agora.models.json')
   const provider = { name: 'fixture', url: 'http://127.0.0.1:1234/v1', managed: 'fixture', disabled: true }
   fs.writeFileSync(registry, JSON.stringify({ providers: [provider], bindings: [] }))
   await cli('add', provider.name, provider.url)
@@ -163,7 +163,7 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 
   assert.equal(other.status, 400)
   assert.match((await other.json()).error, /Wrong Agora workspace/)
   assert.deepEqual(await (await fetch(url + '/teams')).json(), [])
-  assert(!fs.existsSync(path.join(root, 'Agora-teams.json')))
+  assert(!fs.existsSync(path.join(root, 'data', 'Agora-teams.json')))
   await orbit('setup')
   const teams = async () => await (await fetch(url + '/teams')).json()
   const [team] = await teams()
@@ -192,7 +192,7 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 
 })
 test('Fresh portable instance with two fixture models, all ballots and comparison', { timeout: 360000 }, async t => {
   // The run ends with real browser checks. Without a browser the project blocks by design.
-  if (!require('../src/checks.cjs').browser()) return t.skip('Install a supported browser')
+  if (!require('../src/browser/checks.cjs').browser()) return t.skip('Install a supported browser')
   const root = fs.mkdtempSync(path.join(repo, 'agora-test-'))
   const dir = path.join(root, 'runs', 'trial')
   const hits = new Map(),
@@ -312,7 +312,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
     port = await listen(reserved)
   await new Promise(done => reserved.close(done))
   const env = fixtureEnv(port)
-  for (const f of [...require('../src/registry.cjs').runtime, 'benchmarks/estuary', 'benchmarks/tideglass'])
+  for (const f of [...require('../src/models/registry.cjs').runtime, 'benchmarks/estuary', 'benchmarks/tideglass'])
     fs.cpSync(path.join(repo, f), path.join(root, f), { recursive: true })
   const node = async (cwd, ...args) => (await run(process.execPath, args, { cwd, env, windowsHide: true })).stdout
   const privateDir = path.join(root, 'benchmarks', 'tideglass', 'output')
@@ -382,7 +382,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const action = { op: 'reject', id: first.rows.at(-1).proposal.id }
   assert.equal((await chat(action)).status, 200)
   assert.equal((await chat({ ...action, op: 'apply' })).status, 400)
-  assert(!fs.existsSync(path.join(dir, 'projects', '1', 'journal.json')))
+  assert(!fs.existsSync(path.join(dir, 'data', 'projects', '1', 'journal.json')))
   assert.equal((await (await chat(null, 0)).json()).rows.length, 0)
   const message = async text => (await (await chat({ op: 'send', text }, 0)).json()).rows.at(-1)
   const health = await message('Do a quick check to each agent. Are they available?')
@@ -429,7 +429,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.equal(usage.total, usage.calls * 12)
   assert.equal(usage.activities.Voting.calls, 105)
   assert.equal(usage.missing, 0)
-  const voter = path.join(dir, 'src', 'voting.cjs'),
+  const voter = path.join(dir, 'src', 'voting', 'voting.cjs'),
     source = fs.readFileSync(voter, 'utf8')
   fs.appendFileSync(voter, '\n// Different runtime\n')
   await node(root, 'benchmarks/estuary/benchmark.cjs', 'compare', 'trial')
@@ -445,12 +445,12 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.equal(authority.authority.question, vote.id)
   assert.equal(authority.suiteHash, proof.proof.suiteHash)
   // Exercise the auditor against a separate copy, leaving the running service intact.
-  const copy = path.join(root, 'projects', '1')
-  fs.cpSync(path.join(dir, 'projects', '1'), copy, { recursive: true })
+  const copy = path.join(root, 'data', 'projects', '1')
+  fs.cpSync(path.join(dir, 'data', 'projects', '1'), copy, { recursive: true })
   const broken = JSON.parse(fs.readFileSync(path.join(copy, 'journal.json'), 'utf8'))
   delete broken.events[authority.id - 1].authority
   fs.writeFileSync(path.join(copy, 'journal.json'), JSON.stringify(broken))
-  await assert.rejects(node(root, 'src/audit.cjs', '1'), /Missing test approval record/)
+  await assert.rejects(node(root, 'src/storage/audit.cjs', '1'), /Missing test approval record/)
   assert.equal(journal.events.filter(e => e.type === 'Assessment').length, 0)
   assert.equal(journal.events.filter(e => e.type === 'Initial ballot').length, 105)
   for (const d of report.audit.sessions[0].decisions) {
@@ -507,9 +507,9 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.equal((await (await fetch(url + '/team/1/state')).json()).development.id, 1)
   assert.equal((await change(remove)).status, 400)
   assert.equal((await (await fetch(url + '/projects')).json()).length, 1)
-  assert(!fs.existsSync(path.join(dir, 'projects', '2', 'journal.json')))
-  assert(!fs.existsSync(path.join(dir, 'projects', '2')))
-  assert(fs.existsSync(path.join(dir, 'projects', '1', 'artifacts')))
+  assert(!fs.existsSync(path.join(dir, 'data', 'projects', '2', 'journal.json')))
+  assert(!fs.existsSync(path.join(dir, 'data', 'projects', '2')))
+  assert(fs.existsSync(path.join(dir, 'data', 'projects', '1', 'artifacts')))
   const extra = await (await change({ action: 'create', name: 'Second', brief: 'Separate example' })).json()
   assert.equal(extra.id, 3)
   assert.equal((await change({ action: 'delete', id: 3, revision: extra.revision, confirm: 'Second' })).status, 200)
@@ -557,7 +557,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   fs.writeFileSync(path.join(dir, 'review.md'), '# Example')
   await cli('publish', '0', 'review.md', 'skill')
   await cli('assign-skill', '0', 'review.md', JSON.stringify({ agents: [1], groups: [], roles: [] }))
-  const files = JSON.parse(fs.readFileSync(path.join(dir, 'library', 'team-0', 'agents', 'A01', 'skills.json')))
+  const files = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'library', 'team-0', 'agents', 'A01', 'skills.json')))
   assert.equal(files[0].name, 'review.md')
   const binding = (who, body) =>
     fetch(
@@ -632,10 +632,10 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.equal(latest.sessions.length, waiting.sessions.length)
   assert.ok(latest.sessions.at(-1).utilization.pausedMs >= 200)
   assert.ok(latest.sessions.at(-1).utilization.activeMs > 0)
-  const delivery = path.join(dir, 'projects', String(project.id), 'artifacts', '1')
+  const delivery = path.join(dir, 'data', 'projects', String(project.id), 'artifacts', '1')
   const readme = fs.readFileSync(path.join(delivery, 'README.md'), 'utf8')
   assert.match(readme, /Open v[0-9]+\.html in a modern browser/)
-  const chatLog = JSON.parse(fs.readFileSync(path.join(dir, 'Agora-chat-0.json'), 'utf8'))
+  const chatLog = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'Agora-chat-0.json'), 'utf8'))
   assert.ok(chatLog[project.id].at(-1).text.includes('projects/' + project.id + '/artifacts/1/'))
   assert.match(chatLog[project.id].at(-1).text, /README\.md/)
   assert.equal(chatLog[project.id].at(-1).role, 'assistant')
@@ -668,7 +668,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   await cli('continue', String(project.id))
   assert.equal(JSON.parse(await cli('history', String(project.id))).length, 3)
   await cli('delete-project', String(project.id), 'Notes')
-  assert(!fs.existsSync(path.join(dir, 'projects', String(project.id))))
+  assert(!fs.existsSync(path.join(dir, 'data', 'projects', String(project.id))))
   // A rejected plan cannot cancel the goal or force a fresh project.
   disputed = true
   const stalled = JSON.parse(await cli('project-new', '0', 'Direction', 'Output must be 1.', 'Use a single panel'))
@@ -684,7 +684,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const question = pending.questions[0]
   assert.equal(question.actor, 0)
   assert.equal(question.kind, 'direction')
-  const { proceed, revise } = require('../src/disputes.cjs')
+  const { proceed, revise } = require('../src/voting/disputes.cjs')
   assert.deepEqual(question.options, [proceed, revise])
   assert.ok(Object.values(pending.states).every(x => x.waitingFor.includes('user')))
   assert.equal(pending.events.filter(e => e.type === 'Disputed').length, 1)
@@ -713,10 +713,10 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.ok(!after.some(e => e.type === 'Voting' && e.cards.E1.includes(direction)))
   assert.ok(!after.some(e => e.type === 'Voting' && e.question.includes(direction)))
   assert.ok(after.some(e => e.type === 'Test results'))
-  const thread = JSON.parse(fs.readFileSync(path.join(dir, 'Agora-chat-0.json')))[projectId]
+  const thread = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'Agora-chat-0.json')))[projectId]
   assert.ok(thread.some(x => x.role === 'user' && x.text === direction))
   assert.ok(thread.some(x => x.role === 'assistant' && x.text === question.text))
-  const audited = JSON.parse(await node(dir, 'src/audit.cjs', projectId))
+  const audited = JSON.parse(await node(dir, 'src/storage/audit.cjs', projectId))
   assert.equal(audited.incomplete.length, 0)
   assert.equal(audited.completed, completed.events.filter(e => e.type === 'Voting').length)
   const checklist = path.join(dir, 'checks.json')
@@ -731,7 +731,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
 })
 
 test('Untrusted model text cannot authorize or execute work', () => {
-  const { parsePlan } = require('../src/chat.cjs')
+  const { parsePlan } = require('../src/chat/chat.cjs')
   const choice = v => ({ message: { content: JSON.stringify(v) } })
   for (const action of ['apply', 'delete', 'start', 'exec', 'repair'])
     assert.throws(() => parsePlan(choice({ action }), ['create', 'reply']))
@@ -772,7 +772,7 @@ test('Pan limits keep the visible graph reachable at any zoom', () => {
 test('Cancelling a question clears pending state and rejects stale replies', async () => {
   const controller = new AbortController(),
     r = { events: [] }
-  const { inputQueue } = require('../src/activity.cjs')
+  const { inputQueue } = require('../src/storage/activity.cjs')
   const queue = inputQueue(controller.signal, () => {}, r)
   const waiting = queue.ask(1, 'Which view?')
   controller.abort()
@@ -781,23 +781,49 @@ test('Cancelling a question clears pending state and rejects stale replies', asy
   assert.throws(() => queue.answer(1, 'First'))
 })
 
+test('Data from the 0.1 layout moves into data/ once and never overwrites a copy', t => {
+  const { root, load } = installation(t)
+  const { moveLegacyData } = load('layout')
+  fs.mkdirSync(path.join(root, 'projects', '1'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'projects', '1', 'journal.json'), '{"project":1}')
+  fs.writeFileSync(path.join(root, 'Agora-teams.json'), '[]')
+  fs.writeFileSync(path.join(root, 'agora.models.json'), '{}')
+  fs.writeFileSync(path.join(root, 'notes.json'), 'unrelated')
+  // A service from the old layout still holds the workspace.
+  fs.writeFileSync(path.join(root, '.agora-runtime.lock'), JSON.stringify({ pid: process.pid }))
+  assert.throws(moveLegacyData, /Stop the running Agora service/)
+  assert(fs.existsSync(path.join(root, 'Agora-teams.json')))
+  // The old service stopped without removing its lock.
+  fs.writeFileSync(path.join(root, '.agora-runtime.lock'), JSON.stringify({ pid: 2 ** 30 }))
+  moveLegacyData()
+  moveLegacyData()
+  assert.equal(fs.readFileSync(path.join(root, 'data', 'projects', '1', 'journal.json'), 'utf8'), '{"project":1}')
+  assert(fs.existsSync(path.join(root, 'data', 'Agora-teams.json')))
+  assert(fs.existsSync(path.join(root, 'data', 'agora.models.json')))
+  assert(fs.existsSync(path.join(root, 'notes.json')))
+  assert(!fs.existsSync(path.join(root, '.agora-runtime.lock')))
+  fs.writeFileSync(path.join(root, 'Agora-teams.json'), '[]')
+  assert.throws(moveLegacyData, /Both Agora-teams.json and data\/Agora-teams.json exist/)
+  assert(fs.existsSync(path.join(root, 'Agora-teams.json')))
+})
 test('Legacy projects migrate once without overwriting unrelated files', t => {
-  const { root, load } = installation(t, ['storage'])
+  const { root, load } = installation(t)
   const storage = load('storage')
-  fs.writeFileSync(path.join(root, 'Agora-projects.json'), '[{"id":1}]')
-  fs.writeFileSync(path.join(root, 'Agora-project-1.json'), '{"project":1}')
-  fs.mkdirSync(path.join(root, 'Agora-artifacts', '1', '1'), { recursive: true })
-  fs.writeFileSync(path.join(root, 'Agora-artifacts', '1', '1', 'v1.html'), 'example')
+  fs.mkdirSync(path.join(root, 'data'))
+  fs.writeFileSync(path.join(root, 'data', 'Agora-projects.json'), '[{"id":1}]')
+  fs.writeFileSync(path.join(root, 'data', 'Agora-project-1.json'), '{"project":1}')
+  fs.mkdirSync(path.join(root, 'data', 'Agora-artifacts', '1', '1'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'data', 'Agora-artifacts', '1', '1', 'v1.html'), 'example')
   storage.migrate()
   storage.migrate()
   assert.equal(JSON.parse(fs.readFileSync(storage.journal(1))).project, 1)
   assert.equal(fs.readFileSync(storage.artifact(1, 1, 1), 'utf8'), 'example')
-  fs.writeFileSync(path.join(root, 'Agora-project-1.json'), 'conflict')
+  fs.writeFileSync(path.join(root, 'data', 'Agora-project-1.json'), 'conflict')
   assert.throws(() => storage.migrate(), /Conflicting/)
   assert.equal(JSON.parse(fs.readFileSync(storage.journal(1))).project, 1)
 })
 test('Quoted prose is never read as an option', () => {
-  const { parse } = require('../src/commands.cjs')
+  const { parse } = require('../src/cli/commands.cjs')
   assert.deepEqual(parse(['answer', '1', '2', '-h']).values, ['1', '2', '-h'])
   assert.deepEqual(parse(['chat', '0', '--verbose please']).values, ['0', '--verbose please'])
   assert.deepEqual(parse(['repair', '1', '--help']).values, ['1', '--help'])

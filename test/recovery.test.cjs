@@ -5,9 +5,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const http = require('node:http')
 const { installation, repo } = require('./helpers.cjs')
-const voting = require('../src/voting.cjs')
-const disputes = require('../src/disputes.cjs')
-const activity = require('../src/activity.cjs')
+const voting = require('../src/voting/voting.cjs')
+const disputes = require('../src/voting/disputes.cjs')
+const activity = require('../src/storage/activity.cjs')
 const yes = { vote: 'YES', kind: 'approve', reason: 'The widget is visible.', evidence: 'E2', correction: '' }
 const no = {
   vote: 'NO',
@@ -51,7 +51,7 @@ test('Workflow projects durable states and counts a partial vote through restart
   assert.equal(update('Ready for inspection'), 'Ready for inspection')
 })
 test('Recovery replays parallel browser responses in completion order and refuses changed inputs', async () => {
-  const replay = require('../src/recovery.cjs')
+  const replay = require('../src/storage/recovery.cjs')
   const r = { actors: [], tickets: [], events: [] }
   replay.checkpoint(r, { id: 1 }, {}, {})
   const signal = new AbortController().signal
@@ -83,7 +83,7 @@ test('Recovery replays parallel browser responses in completion order and refuse
 })
 
 test('A previously refused workspace request keeps its place even if the file now exists', async () => {
-  const replay = require('../src/recovery.cjs')
+  const replay = require('../src/storage/recovery.cjs')
   const r = { tickets: [], events: [] }
   replay.checkpoint(r, { id: 1 }, {}, {})
   const signal = new AbortController().signal
@@ -899,7 +899,7 @@ test('consensus-v4 effective consent preserves original NOs for audit, statistic
     }
     const d = log.find(e => e.type === 'Decision')
     assert.equal(d.ballots.filter(b => b.originalVote === 'NO').length, 5 - first)
-    assert.equal(require('../src/activity.cjs').voteScore(log, 5).matches, first === 5 ? 1 : 0)
+    assert.equal(require('../src/storage/activity.cjs').voteScore(log, 5).matches, first === 5 ? 1 : 0)
     const time = new Date().toISOString()
     fs.writeFileSync(
       file,
@@ -1044,7 +1044,7 @@ test('Consensus polls everyone once and escalates a persistent lone objection af
 })
 
 test('Token report counts retries and distinguishes unavailable usage from zero', () => {
-  const { tokens, report } = require('../src/usage.cjs')
+  const { tokens, report } = require('../src/models/usage.cjs')
   const request = { model: 'local', activity: 'Voting' }
   const summary = report([
     { ...request, ...tokens({ prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 }) },

@@ -5,7 +5,8 @@ const fs = require('node:fs'),
   crypto = require('node:crypto'),
   assert = require('node:assert/strict')
 const id = workerData.id
-const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8')
+// Fixture inputs and the original authors' handoff notes live in fixtures/.
+const read = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8')
 const digest = s => crypto.createHash('sha256').update(s).digest('hex')
 const script = '<script src="bench-engine.js"></script>'
 let assigned,
@@ -38,7 +39,7 @@ function browser(html) {
     // Use the same detection as the rest of Agora. AGORA_CHROME is the older name for AGORA_BROWSER.
     const legacy = process.env.AGORA_CHROME
     const exe =
-      require('../../src/checks.cjs').browser() ||
+      require('../../src/browser/checks.cjs').browser() ||
       (legacy && path.isAbsolute(legacy) && fs.existsSync(legacy) ? legacy : null)
     if (!exe) throw Error('Set AGORA_BROWSER to the absolute path of Chrome, Chromium or Edge.')
     const file = path.join(dir, 'trial.html')

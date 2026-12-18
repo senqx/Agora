@@ -10,7 +10,7 @@ const read = f => JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''))
 const save = (f, x) => fs.writeFileSync(f, JSON.stringify(x, null, 2) + '\n')
 const seed = read(path.join(__dirname, 'Estuary.json'))
 const base = read(path.join(__dirname, 'Historical.json'))
-const { runtime } = require('../../src/registry.cjs')
+const { runtime } = require('../../src/models/registry.cjs')
 function folder(name) {
   assert(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(name || ''), 'Choose a short run name using letters, digits, _ and -')
   return path.join(root, 'runs', name)
@@ -25,15 +25,15 @@ function create(name) {
     fs.copyFileSync(path.join(root, relative), path.join(d, relative))
   }
   // Fixture sources and their handoff notes. Generated output and releases stay behind.
-  const fixture = 'benchmarks/tideglass'
-  for (const entry of fs.readdirSync(path.join(root, fixture), { withFileTypes: true })) {
-    if (entry.isFile() && /\.(?:js|cjs|html|md|txt|json)$/.test(entry.name)) copy(fixture + '/' + entry.name)
-  }
+  for (const fixture of ['benchmarks/tideglass', 'benchmarks/tideglass/fixtures'])
+    for (const entry of fs.readdirSync(path.join(root, fixture), { withFileTypes: true }))
+      if (entry.isFile() && /\.(?:js|cjs|html|md|txt|json)$/.test(entry.name)) copy(fixture + '/' + entry.name)
+  fs.mkdirSync(path.join(d, 'data'))
   for (const f of [...runtime, 'benchmarks/estuary/Estuary.json', 'benchmarks/estuary/preflight.cjs']) copy(f)
-  save(path.join(d, 'Agora-teams.json'), [seed.team])
-  save(path.join(d, 'Agora-team-1.json'), seed.state)
+  save(path.join(d, 'data', 'Agora-teams.json'), [seed.team])
+  save(path.join(d, 'data', 'Agora-team-1.json'), seed.state)
   seed.project.history = [{ time: new Date().toISOString(), text: 'Estuary benchmark initialized from v0.1.0' }]
-  save(path.join(d, 'Agora-projects.json'), [seed.project])
+  save(path.join(d, 'data', 'Agora-projects.json'), [seed.project])
   save(path.join(d, 'checks.json'), {
     notes: '',
     checks: base.checks.map(c => ({ test: c.test, passed: null, seen: '' }))
@@ -43,11 +43,11 @@ function create(name) {
 function report(name) {
   const d = folder(name),
     file = f => path.join(d, f)
-  assert(fs.existsSync(file('projects/1/journal.json')), 'Start project 1 in ' + name + ' first')
-  const journal = read(file('projects/1/journal.json'))
+  assert(fs.existsSync(file('data/projects/1/journal.json')), 'Start project 1 in ' + name + ' first')
+  const journal = read(file('data/projects/1/journal.json'))
   assert(!journal.running, 'Wait for the run to stop before reporting')
   const audit = JSON.parse(
-    execFileSync(process.execPath, [file('src/audit.cjs'), '1'], {
+    execFileSync(process.execPath, [file('src/storage/audit.cjs'), '1'], {
       encoding: 'utf8',
       maxBuffer: 32 * 1024 * 1024,
       windowsHide: true
@@ -75,7 +75,7 @@ function report(name) {
     save(file('checks.json'), observations)
   }
   const actors = seed.state.s.agents.map(a => ({ id: a.id, role: seed.state.s.roles[a.role], brief: a.brief }))
-  const project = read(file('projects/index.json')).find(p => p.id === 1)
+  const project = read(file('data/projects/index.json')).find(p => p.id === 1)
   const inputMatches =
     project?.brief === seed.project.brief &&
     project?.criteria === seed.project.criteria &&

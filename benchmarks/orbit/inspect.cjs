@@ -2,10 +2,10 @@
 const fs = require('fs'),
   path = require('path')
 const { root } = require('../../src/paths.cjs')
-const develop = require('../../src/develop.cjs'),
-  plan = require('../../src/plan.cjs'),
-  checks = require('../../src/checks.cjs'),
-  changes = require('../../src/changes.cjs')
+const develop = require('../../src/workflow/develop.cjs'),
+  plan = require('../../src/workflow/plan.cjs'),
+  checks = require('../../src/browser/checks.cjs'),
+  changes = require('../../src/workflow/changes.cjs')
 const { edges, cases } = require('./verify.cjs')
 const id = Number(process.argv[2]),
   tag = Number(process.argv[3])
@@ -20,7 +20,7 @@ if (
   throw Error('Usage: node benchmarks/orbit/inspect.cjs PROJECT INSPECTION --verify|--repair')
 const results = path.join(root, 'Orbit-benchmark-results'),
   base = path.join(results, 'Alpha-' + id + '-backup')
-const dir = fs.existsSync(base) ? base : path.join(root, 'projects', String(id))
+const dir = fs.existsSync(base) ? base : path.join(root, 'data', 'projects', String(id))
 const read = f => JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''))
 const original = read(path.join(dir, 'journal.json')),
   approved = original.events.findLast(e => e.type === 'Approved')
@@ -37,7 +37,7 @@ const session = {
   id: prev.id + 1,
   start: new Date().toISOString(),
   inference: [],
-  votingProtocol: require('../../src/voting.cjs').protocol
+  votingProtocol: require('../../src/voting/voting.cjs').protocol
 }
 const r = { events: [], sessions: [session], tickets: [] },
   emit = (type, text, data) => {

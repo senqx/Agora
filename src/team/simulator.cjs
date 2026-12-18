@@ -1,8 +1,8 @@
 'use strict'
 // Voting model: panel accuracy under shared errors, repair paths, admission gate and group routing.
 // Pure calculations on plain data. Nothing here reads files or calls a model.
-const { requireThat } = require('../web.cjs')
-const { route } = require('../activity.cjs')
+const { requireThat } = require('../server/web.cjs')
+const { route } = require('../storage/activity.cjs')
 const roles = ['Software engineer', 'Tester', 'Bug hunter', 'Security specialist', 'Designer', 'Manager']
 const colors = ['#428cf5', '#a478ff', '#ed8645', '#16b49a', '#e36093', '#c6a139']
 const tasks = ['Implementation', 'Quality review', 'Debugging', 'Security', 'Design']

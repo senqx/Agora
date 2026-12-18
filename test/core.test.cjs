@@ -3,10 +3,10 @@ const assert = require('node:assert/strict'),
   test = require('node:test'),
   fs = require('node:fs'),
   http = require('node:http')
-const { resolve, local } = require('../src/registry.cjs')
-const workflow = require('../src/develop.cjs')
+const { resolve, local } = require('../src/models/registry.cjs')
+const workflow = require('../src/workflow/develop.cjs')
 const { installation } = require('./helpers.cjs')
-const deliberation = require('../src/voting.cjs')
+const deliberation = require('../src/voting/voting.cjs')
 function privatePanel(call, events) {
   const actors = [1, 2, 3].map(id => ({ id, role: 'Engineer' }))
   return deliberation.deliberate({
@@ -70,7 +70,7 @@ test('One anonymous exchange, a sealed revote and a correction to the owner', as
   assert.equal(deliberation.summary(events).changed, 1)
 })
 test('Three missed read-backs keep the same assignment runnable with a review warning', async () => {
-  const plan = require('../src/plan.cjs'),
+  const plan = require('../src/workflow/plan.cjs'),
     events = [],
     actor = { id: 2 },
     item = {
@@ -651,7 +651,7 @@ async function contract(mode, project, operator) {
       })
   }
   if (mode === 'stageInterfaces' || mode === 'stageRouting' || ['stageConsensus', 'stageChallenge'].includes(mode))
-    session.interfaces = require('../src/plan.cjs').interfaces(
+    session.interfaces = require('../src/workflow/plan.cjs').interfaces(
       {
         ...(mode === 'stageRouting' ? { fixture: { value: 'number' }, fixtureBefore: ['click'] } : {}),
         pilot: 'Add one',
@@ -807,7 +807,7 @@ async function contract(mode, project, operator) {
               src: '<html>\nbroken\n</html>',
               session: 0,
               version: 2,
-              digest: require('../src/checks.cjs').hash('<html>broken</html>'),
+              digest: require('../src/browser/checks.cjs').hash('<html>broken</html>'),
               feedback: 'Check widget',
               suite: JSON.stringify([{ name: 'Load', steps: [['count', 'body', 1]] }])
             }
@@ -848,7 +848,7 @@ async function contract(mode, project, operator) {
   }
 }
 test('A reservation pins file, base, actor and disjoint ranges', () => {
-  const edits = require('../src/changes.cjs')
+  const edits = require('../src/workflow/changes.cjs')
   const source = '<html>\nfirst label\nnext label\n</html>'
   const file = 'index.html',
     left = { start: 2, end: 2, owner: 1 },
@@ -880,8 +880,8 @@ test('A reservation pins file, base, actor and disjoint ranges', () => {
   assert.throws(() => edits.permits(grant, 'other.js', source, 1, 2, 2), /File/)
 })
 test('Pilot helper contracts reject duplicate scopes, classes and copied module definitions', () => {
-  const plan = require('../src/plan.cjs'),
-    changes = require('../src/changes.cjs')
+  const plan = require('../src/workflow/plan.cjs'),
+    changes = require('../src/workflow/changes.cjs')
   const task = {
     title: 'Increase',
     owner: 2,
@@ -943,7 +943,7 @@ test('Pilot helper contracts reject duplicate scopes, classes and copied module 
 test('Local Git keeps candidates off main and refuses a stale writer', t => {
   const path = require('node:path'),
     cp = require('node:child_process')
-  const { root, load } = installation(t, ['changes', 'storage', 'checks', 'workspace'])
+  const { root, load } = installation(t)
   const changes = load('changes')
   const open = () => changes.repository(1, 1)
   const repo = open()
@@ -951,7 +951,7 @@ test('Local Git keeps candidates off main and refuses a stale writer', t => {
   const stale = open()
   const git = (...args) =>
     cp
-      .execFileSync('git', ['--git-dir=' + path.join(root, 'projects/1/history/changes.git'), ...args], {
+      .execFileSync('git', ['--git-dir=' + path.join(root, 'data', 'projects/1/history/changes.git'), ...args], {
         windowsHide: true,
         encoding: 'utf8'
       })
@@ -993,22 +993,10 @@ test('Local Git keeps candidates off main and refuses a stale writer', t => {
 })
 test('Versioned workflow promotes only accepted source, keeps candidate diffs and module ownership', async t => {
   const path = require('node:path')
-  const { root, load } = installation(t, [
-    'changes',
-    'develop',
-    'usage',
-    'checks',
-    'plan',
-    'workspace',
-    'storage',
-    'browser-review',
-    'voting',
-    'ballot-prompts',
-    'disputes'
-  ])
+  const { root, load } = installation(t)
   const develop = load('develop'),
     workspace = load('workspace').open(1)
-  const artifacts = path.join(root, 'projects/1/artifacts/1')
+  const artifacts = path.join(root, 'data', 'projects/1/artifacts/1')
   fs.mkdirSync(artifacts, { recursive: true })
   const { events, error } = await contract('stageRecovery', {
     id: 1,
@@ -1027,7 +1015,7 @@ test('Versioned workflow promotes only accepted source, keeps candidate diffs an
   assert(!events.some(e => e.type === 'Voting' && e.question.startsWith('Does version') && !e.proposal.files.length))
 })
 test('Fixed milestones use an actual pilot check and preserve the dependencies', () => {
-  const review = require('../src/plan.cjs').pilotReview({
+  const review = require('../src/workflow/plan.cjs').pilotReview({
     pilot: 'Add',
     gates: { pilot: [{ name: 'Sum' }] },
     tasks: [
@@ -1040,7 +1028,7 @@ test('Fixed milestones use an actual pilot check and preserve the dependencies',
   assert.equal(review.parse('{"checkpoint":"Sum","handoff":"Verify the integrated page."}').checkpoint, 'Sum')
 })
 test('Stage plans need concrete scopes and a complete example before voting', () => {
-  const { stages, pilotTasks } = require('../src/plan.cjs')
+  const { stages, pilotTasks } = require('../src/workflow/plan.cjs')
   const task = {
     owner: 1,
     after: [],
@@ -1066,7 +1054,7 @@ test('Stage plans need concrete scopes and a complete example before voting', ()
   assert.deepEqual(stages(JSON.stringify(fields)), fields)
 })
 test('Collective scope inspection distributes reviews and rechecks changed dependencies only', async () => {
-  const { inspectPlan } = require('../src/plan.cjs')
+  const { inspectPlan } = require('../src/workflow/plan.cjs')
   const actors = Array.from({ length: 6 }, (_, i) => ({ id: i + 1 }))
   const tasks = ['Read numbers', 'Compute mean', 'Draw chart'].map((work, i) => ({
     owner: i + 1,
@@ -1162,8 +1150,7 @@ const extraCase = {
 test('Executable challenge blocks a passing handoff and remains in the repaired and updated suites', async t => {
   const { root, load } = installation(t)
   const path = require('node:path')
-  fs.cpSync(path.join(__dirname, '../src'), path.join(root, 'src'), { recursive: true })
-  const folder = path.join(root, 'projects/1/artifacts/1')
+  const folder = path.join(root, 'data', 'projects/1/artifacts/1')
   fs.mkdirSync(folder, { recursive: true })
   const { events, error, session } = await contract('stageChallenge', {
     id: 1,
@@ -1216,9 +1203,9 @@ test('Executable challenge blocks a passing handoff and remains in the repaired 
 })
 
 test('Executable challenge uses real browser evidence before blind review and drops false predictions', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Browser unavailable')
-  const { examine } = require('../src/challenges.cjs')
+  const { examine } = require('../src/browser/challenges.cjs')
   const actors = Array.from({ length: 6 }, (_, i) => ({ id: i + 1 }))
   const ballots = actors.map(a => ({ actor: a.id, model: 'model' + a.id }))
   const suite = JSON.stringify([
@@ -1279,8 +1266,8 @@ test('Executable challenge uses real browser evidence before blind review and dr
   assert.equal(reviewers.length, 2)
 })
 test('Executable challenge stops at the first dissent and never asks peers about setup failures or flakes', async () => {
-  const { examine } = require('../src/challenges.cjs')
-  const checks = require('../src/checks.cjs')
+  const { examine } = require('../src/browser/challenges.cjs')
+  const checks = require('../src/browser/checks.cjs')
   const actors = [1, 2, 3, 4].map(id => ({ id }))
   for (const mode of ['dissent', 'setup', 'flaky']) {
     let calls = 0,
@@ -1362,7 +1349,7 @@ test('Data-only interface contracts separate layout, behavior and integration wi
   )
   assert(c.events.some(e => e.type === 'Approved' && e.version === 2))
   assert(!c.messages.some(m => m.includes('Return only a complete standalone')))
-  const plan = require('../src/plan.cjs')
+  const plan = require('../src/workflow/plan.cjs')
   const spec = require('../benchmarks/orbit/interfaces.json')
   const actors = Array.from({ length: 5 }, (_, i) => ({ id: i + 2 }))
   const contractData = plan.interfaces(spec, actors)
@@ -1387,7 +1374,7 @@ test('Data-only interface contracts separate layout, behavior and integration wi
       ),
     /static elements/
   )
-  const { validateFixtures } = require('../src/checks.cjs')
+  const { validateFixtures } = require('../src/browser/checks.cjs')
   const random = [
     {
       name: 'Keyboard merge horizontal',
@@ -1439,7 +1426,7 @@ test('Data-only interface contracts separate layout, behavior and integration wi
   )
 })
 test('Agent browser cases can address document or window key handlers without creating fake DOM elements', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
   const page =
     '<output>untouched</output><script>for(const t of [window,document])t.addEventListener("keydown",e=>{if(e.target===t)document.querySelector("output").textContent=e.key})</script>'
@@ -1458,7 +1445,7 @@ test('Agent browser cases can address document or window key handlers without cr
   assert.match(result[2].error, /Missing/)
 })
 test('A page cannot skip or falsify its own browser assertions by replacing built-ins', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
   const tests = [
     {
@@ -1520,9 +1507,9 @@ test('Orbit boundary suite covers every on-board edge exactly once', () => {
   assert.equal(pairs.size, 24)
 })
 test('Composed modules call approved prerequisites inside the isolated browser', async t => {
-  const plan = require('../src/plan.cjs'),
-    checks = require('../src/checks.cjs'),
-    changes = require('../src/changes.cjs')
+  const plan = require('../src/workflow/plan.cjs'),
+    checks = require('../src/browser/checks.cjs'),
+    changes = require('../src/workflow/changes.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
   const parent = { fn: 'double', signature: 'double(x)', file: 'double.js', source: 'function double(x){return 2*x}' }
   const child = {
@@ -1635,7 +1622,7 @@ test('A broken pilot stops after three attempts without assigning updates or rel
   assert(!events.some(e => e.milestone === 2 || ['Stage approved', 'Approved'].includes(e.type)))
 })
 test('Identical actions cannot demand contradictory outcomes in one ballot or across stages', () => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   const theme = value => ({
     name: value,
     steps: [
@@ -1666,7 +1653,7 @@ test('Identical actions cannot demand contradictory outcomes in one ballot or ac
   assert.equal(checks.compile(JSON.stringify([dark, light])).length, 2)
 })
 test('Staged checks require distinct interactive cases, bounded data fixtures and a final assertion', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   const fixture = ['fixture', 'body', '{"value":7}']
   const c = { name: 'increment', steps: [fixture, ['click', 'button'], ['text', 'output', '8']] }
   const gesture = {
@@ -1950,7 +1937,7 @@ test('A stalled response body cancels the round without dispatching the remainin
 })
 
 test('A suspended host does not consume a model deadline on resume', t => {
-  const code = fs.readFileSync(require.resolve('../src/develop.cjs'), 'utf8')
+  const code = fs.readFileSync(require.resolve('../src/workflow/develop.cjs'), 'utf8')
   const start = code.indexOf('function activeDeadline')
   const create = Function(code.slice(start, code.indexOf('function exchange', start)) + ';return activeDeadline')()
   let now = 0,
@@ -1996,7 +1983,7 @@ test('A tester can maintain a failing test and the operator decides whether the 
   assert.match(invalid[0].text, /submit that case again unchanged/)
   const proof = kept.events.findLast(e => e.type === 'Test verification').proof
   assert.ok(proof.eligible && proof.cases[0].productFailure && proof.cases[0].basis === 'operator')
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   const approved = kept.events.findLast(e => e.type === 'Test verification')
   const steps = checks.parse(approved.source)[0].steps
   const key = checks.caseKey(proof.digest, steps)
@@ -2041,7 +2028,7 @@ test('A tester can maintain a failing test and the operator decides whether the 
   )
 })
 test('Agreement counts closed yes and no outcomes once, including minority ballots', () => {
-  const { voteScore, chainHead } = require('../src/activity.cjs')
+  const { voteScore, chainHead } = require('../src/storage/activity.cjs')
   const events = Array.from({ length: 10 }, (_, i) => ({
     id: i + 1,
     type: 'Decision',
@@ -2092,7 +2079,7 @@ test('One worker waiting for input yields to productive work and the private vot
   assert.equal(c.r.tickets.filter(t => t.done).length, 4)
 })
 test('Planner cannot assign an outsider or create circular prerequisites', () => {
-  const { parse } = require('../src/plan.cjs')
+  const { parse } = require('../src/workflow/plan.cjs')
   for (const [owner, after] of [
     [0, []],
     [99, []],
@@ -2103,13 +2090,13 @@ test('Planner cannot assign an outsider or create circular prerequisites', () =>
       parse(JSON.stringify({ plan: 'build', tasks: [{ owner, after, title: 'a', work: 'b' }] }), [{ id: 1 }])
     )
   }
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   for (const steps of [[['click', 'a']], [['shell', 'cmd']], [['text', 'body']]])
     assert.throws(() => checks.parse(JSON.stringify([{ name: 'test', steps }])))
 })
 
 test('Connections use intragroup links, authorized lead relays and the orchestrator', () => {
-  const { route } = require('../src/activity.cjs')
+  const { route } = require('../src/storage/activity.cjs')
   const mesh = {
     groups: [
       { id: 8, members: [1, 2], lead: 1 },
@@ -2128,7 +2115,7 @@ test('Connections use intragroup links, authorized lead relays and the orchestra
   assert.deepEqual(route(mesh, 4, 2), [4, 2])
 })
 test('Optional channels are disabled by default, filter and deduplicate inbound messages, and disconnect', async () => {
-  const { create } = require('../src/plugins.cjs')
+  const { create } = require('../src/chat/plugins.cjs')
   const sent = [],
     requests = [],
     inbox = [],
@@ -2184,7 +2171,7 @@ test('Optional channels are disabled by default, filter and deduplicate inbound 
   assert.equal(sent.length, 2)
 })
 test('Remote answers require opt-in, a current channel code and an explicit reply', async () => {
-  const { create } = require('../src/plugins.cjs')
+  const { create } = require('../src/chat/plugins.cjs')
   const sent = [],
     inbox = [],
     replies = [],
@@ -2250,7 +2237,7 @@ test('Remote answers require opt-in, a current channel code and an explicit repl
   assert.deepEqual(replies, ['What is happening?'])
 })
 test('Approval buttons bind to the private operator and current proposal across three transports', async t => {
-  const { create } = require('../src/plugins.cjs')
+  const { create } = require('../src/chat/plugins.cjs')
   const decisions = [],
     sent = [],
     acks = []
@@ -2427,7 +2414,7 @@ test('Approval buttons bind to the private operator and current proposal across 
   service.remove(0)
 })
 test('Teams self-chat verifies sole membership and ignores personal notes and labeled echoes', async t => {
-  const teams = require('../src/plugins.cjs').builtins.find(p => p.id === 'teams')
+  const teams = require('../src/chat/plugins.cjs').builtins.find(p => p.id === 'teams')
   const config = { USER: 'me', CHAT: 'notes', TOKEN: 'mock', SELF: true }
   const signal = new AbortController().signal
   let members = [{ userId: 'me' }],
@@ -2458,7 +2445,7 @@ test('Teams self-chat verifies sole membership and ignores personal notes and la
   await assert.rejects(teams.verify(config, signal), /self-chat/)
 })
 test('Teams, Outlook, Telegram and Slack use only the configured recipient and sender', async t => {
-  const { builtins } = require('../src/plugins.cjs')
+  const { builtins } = require('../src/chat/plugins.cjs')
   const calls = [],
     c = { CHAT: '42', USER: 'u', EMAIL: 'operator@example.invalid', TOKEN: 'fixture' },
     signal = new AbortController().signal
@@ -2539,7 +2526,8 @@ test('unsupported rejections become approvals before the tally and author feedba
   assert(!events.some(e => e.type === 'Feedback delivered'))
 })
 test('evidence policy distinguishes an unsupported NO from unavailable votes', () => {
-  const check = text => require('../src/develop.cjs').evaluateBallot(text, 'Reset button hidden', 'Keyboard required')
+  const check = text =>
+    require('../src/workflow/develop.cjs').evaluateBallot(text, 'Reset button hidden', 'Keyboard required')
   for (const raw of [
     'NO',
     'NO. Missing control',
@@ -2599,7 +2587,7 @@ test('orchestrator handles every suggestion and stops after round three', async 
     assert.match(reason, /Expose data/)
     assert.equal(drafts, 3)
   }
-  const out = await require('../src/plan.cjs').consult({
+  const out = await require('../src/workflow/plan.cjs').consult({
     actors,
     ask,
     manager: { id: 0 },
@@ -2626,7 +2614,7 @@ test('repairs overlap in time, then pass separate votes before integration and r
   assert.equal(c.events.find(e => e.type === 'Approved').version, 2)
 })
 test('parallel edits cannot overlap, change owners, or target stale text', () => {
-  const { mergeRepairs } = require('../src/plan.cjs')
+  const { mergeRepairs } = require('../src/workflow/plan.cjs')
   const actors = [{ id: 1 }, { id: 2 }]
   const a = {
     title: 'Heading',
@@ -2654,7 +2642,7 @@ test('scoped engineering retries only the incomplete function and preserves acce
   assert.ok(!c.events.some(e => e.text.includes('PARTIAL')))
 })
 test('component contracts require unique owners and separately parseable function bodies', () => {
-  const { contracts, componentSource } = require('../src/plan.cjs')
+  const { contracts, componentSource } = require('../src/workflow/plan.cjs')
   const a = {
     fn: 'measure',
     exampleArgs: '["hi"]',
@@ -2748,7 +2736,7 @@ test('a patch that fixes no checks can use a tested alternative and still needs 
   assert.equal(c.events.find(e => e.type === 'Approved').version, 2)
 })
 test('local candidate selection refuses regressions, duplicate changes and invalid ranges', async () => {
-  const { evaluateAlternatives } = require('../src/plan.cjs')
+  const { evaluateAlternatives } = require('../src/workflow/plan.cjs')
   const source = 'old\nfooter'
   const row = (replacement, start = 1) => ({ replacement, start, end: start, defect: 'Change' })
   const run = (...alternatives) =>
@@ -2773,7 +2761,7 @@ test('local candidate selection refuses regressions, duplicate changes and inval
 })
 
 test('A page that patches built-ins cannot read expected values or forge a browser result', async t => {
-  const checks = require('../src/checks.cjs')
+  const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
   const token = 'tok-' + require('node:crypto').randomBytes(6).toString('hex')
   const suite = JSON.stringify([

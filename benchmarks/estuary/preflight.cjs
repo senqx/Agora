@@ -1,5 +1,5 @@
 'use strict'
-const cfg = require('../../src/registry.cjs'),
+const cfg = require('../../src/models/registry.cjs'),
   { team } = require('./Estuary.json')
 async function main() {
   const settings = cfg.load(),
