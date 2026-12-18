@@ -8,6 +8,6 @@ if (Number(process.versions.node.split('.')[0]) < 24) {
 require('./src/cli.cjs')
   .main(process.argv.slice(2))
   .catch(e => {
-    console.error(e.cause?.code || e.message)
-    process.exitCode = 1
+    console.error('Agora: ' + require('./src/commands.cjs').line(e.cause?.code || e.message))
+    process.exitCode = e.exitCode || 1
   })

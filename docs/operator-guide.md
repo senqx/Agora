@@ -51,6 +51,10 @@ The roster is supplied by the team. A provider advertises **model IDs**, never t
 
 Run commands from the directory containing agora.cjs. A terminal from Codex, Claude or another host can run these commands when it has Node, the same directory and permission to access localhost. This is not a way to reuse a host's desktop sign-in, subscription, memory, tools or credentials. A terminal host without the required inference endpoint can still manage a running Agora installation.
 
+Use `node agora.cjs help` to browse commands, `node agora.cjs help run` or `node agora.cjs run --help` to check one command, and `node agora.cjs --version` to identify the installed release. Help works with the service offline.
+
+Append `--json` to `teams`, `agents`, `models`, `projects`, `status`, `watch` or `disputes` for scripts. Status also returns JSON when piped. Watch prints one JSON object per changed snapshot in this mode. Ctrl+C stops the watcher and leaves development running. Usage errors exit with code 2. Operational failures exit with code 1. Diagnostics go to standard error.
+
 | Command after node agora.cjs | Behavior |
 |---|---|
 | serve | Starts the hub, API, workspace and task service in the foreground. Ctrl+C stops this instance. |
@@ -69,12 +73,14 @@ Run commands from the directory containing agora.cjs. A terminal from Codex, Cla
 | agents TEAM | Shows the roster and resolved provider, endpoint and model. Unassigned means no binding. Use models to check reachability. |
 | projects | Lists project IDs, states and assigned teams. |
 | run PROJECT | Starts one real session. The acknowledgement means the request was accepted. Follow status for the actual result. |
-| status PROJECT | Prints current status and the last journal event once. |
+| status PROJECT | Show current progress, dispute counts and pending questions. Use --json for the full snapshot. |
+| watch PROJECT | Follow the current checkpoint, work, questions and voting progress. |
+| disputes PROJECT | Show the project’s disputes. Independent counts mandatory check outcomes and investigator-confirmed evidence. Orchestrator counts proposals approved by the team. User counts binding replies to disputes. Pending counts unresolved cases. |
 | stop PROJECT | Cancel the current session. An inference server may still finish an outstanding request. |
 | suspend PROJECT | Interrupt the current session and keep its recovery checkpoint. |
 | recover PROJECT | Verify and continue the interrupted activity. |
-| save-activity PROJECT FILE.agora.json | Save a private copy of an active or interrupted session. |
-| open-activity FILE.agora.json [--team NAME] | Preview a saved team or restore it to a new team and project. |
+| export PROJECT FILE.agora.json | Save a private copy of an active or interrupted session. Also available as save-activity. |
+| import FILE.agora.json [--team NAME] | Preview a saved team or restore it to a new team and project. Also available as open-activity. |
 | bridge MODULE PORT | Runs a trusted CommonJS adapter on a separate loopback port. Keep this process running while using it. |
 
 The default port is 4317. Set AGORA_PORT in all relevant terminals before starting the service or querying it. Use `$env:AGORA_PORT='4320'` in PowerShell or `export AGORA_PORT=4320` on Linux. Adjust browser URLs accordingly. Run each workspace command from the installation that owns the server. The CLI checks `.agora-runtime.lock` and sends the expected instance ID with each request to guard against using the wrong copy. The ID is a routing check. It provides no account authentication.

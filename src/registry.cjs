@@ -64,6 +64,7 @@ async function models(p) {
 // Every file a portable copy of the installation needs, relative to the installation root.
 const runtime = [
   'agora.cjs',
+  'package.json',
   ...[
     'activity',
     'assignments',
@@ -74,6 +75,7 @@ const runtime = [
     'chat',
     'checks',
     'cli',
+    'commands',
     'develop',
     'disputes',
     'engine',

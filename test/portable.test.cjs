@@ -51,6 +51,19 @@ async function listen(server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   return server.address().port
 }
+test('Dispute counts separate independent evidence, ratified proposals, user directions and open cases', () => {
+  const { disputeReport } = require('../src/cli.cjs')
+  const { summary } = require('../src/voting.cjs')
+  const events = ['checks', 'evidence', 'team', 'operator', null].flatMap((source, i) => {
+    const sourceDecision = i + 1
+    const opened = { type: 'Disputed', sourceDecision, text: 'Proceed with change ' + sourceDecision + '?' }
+    return source ? [opened, { type: 'Dispute resolved', sourceDecision, source, action: 'revise' }] : [opened]
+  })
+  const { decisions, ...totals } = disputeReport(events, summary(events))
+  assert.deepEqual(totals, { opened: 5, independent: 2, orchestrator: 1, user: 1, pending: 1 })
+  assert.equal(decisions.at(-1).source, 'pending')
+  assert.equal(decisions[2].id, 3)
+})
 test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 120000 }, async t => {
   const root = fs.mkdtempSync(path.join(repo, 'agora-test-'))
   const reserved = http.createServer(),
@@ -75,6 +88,23 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 
   const node = async (...args) => (await run(process.execPath, args, { cwd: root, env, windowsHide: true })).stdout
   const cli = (...args) => node('agora.cjs', ...args)
   const orbit = (...args) => node('benchmarks/orbit/fresh.cjs', ...args)
+  assert.equal((await cli('--version')).trim(), require('../package.json').version)
+  assert.match(await cli('help', 'watch'), /Ctrl\+C/)
+  assert.match(await cli('import', '--help'), /Preview/)
+  assert.equal(await cli('help', 'export'), await cli('save-activity', '-h'))
+  assert.equal(await cli('help', 'import'), await cli('open-activity', '--help'))
+  assert.match(await cli('serve', '--help'), /Usage/)
+  for (const args of [
+    ['run', '0'],
+    ['watch', '1.5'],
+    ['stop', '1', '--typo'],
+    ['launch', '0', '--review'],
+    ['answer', '1', '2', 'yes', 'extra'],
+    ['import', 'x', '--team'],
+    ['__proto__']
+  ]) {
+    await assert.rejects(cli(...args), e => e.code === 2 && !e.stdout && /Agora:/.test(e.stderr))
+  }
   await assert.rejects(cli('teams'), /Start this workspace/)
   await assert.rejects(cli('run', '1', '--distributd'), /Invalid run options/)
   await assert.rejects(cli('team-new', 'missing.json', '--draf'), /--draft/)
@@ -117,6 +147,13 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 
   assert.equal(team.overview.agents, 15)
   const roster = await cli('teams')
   assert.match(roster, /agents/)
+  assert.equal(JSON.parse(await cli('teams', '--json'))[0].agents, 15)
+  assert.equal(JSON.parse(await cli('agents', '0', '--json')).length, 16)
+  assert.equal(JSON.parse(await cli('projects', '--json'))[0].name, 'Orbit Lab')
+  assert.equal(JSON.parse(await cli('disputes', '1', '--json')).opened, 0)
+  assert.equal(JSON.parse(await cli('watch', '1', '--json')).state, 'Idle')
+  assert.match(await cli('disputes', '1'), /independent 0.*orchestrator 0.*user 0.*pending 0/)
+  await assert.rejects(cli('watch', '999'), /Unknown project/)
   assert.match(roster, /\b15\b/)
   assert.doesNotMatch(roster, /undefined/)
   const projects = await cli('projects')

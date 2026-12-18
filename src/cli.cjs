@@ -4,9 +4,17 @@ const fs = require('node:fs'),
   path = require('node:path')
 const { root } = require('./paths.cjs')
 const { connect, runtime, resolve, load, local, models, save, dashboardPort } = require('./registry.cjs')
-async function main(args) {
-  const [op, a, b, c, d] = args
-  if (!op || ['help', '-h', '--help'].includes(op)) return help()
+const { parse, help, line } = require('./commands.cjs')
+const out = data => console.log(JSON.stringify(data, null, 2))
+async function main(argv) {
+  const command = parse(argv)
+  if (!command) return
+  const {
+    op,
+    values: [a, b, c, d],
+    json
+  } = command
+  const table = json ? out : rows => console.table(rows)
   if (op === 'doctor') {
     const absent = runtime.filter(file => !fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile())
     if (absent.length) throw Error('Incomplete installation. Missing ' + absent.join(', '))
@@ -57,18 +65,24 @@ async function main(args) {
           { name: 'ollama', url: 'http://127.0.0.1:11434/v1' },
           { name: 'studio', url: 'http://127.0.0.1:1234/v1' }
         ]
-    await Promise.all(
+    const result = await Promise.all(
       choices.map(async p => {
+        const item = { name: p.name, url: p.url }
         try {
           const ids = await models(p)
-          console.log(p.name, p.url, JSON.stringify(ids))
           if (!ids.length) process.exitCode = 1
+          return { ...item, models: ids }
         } catch (e) {
-          console.error(p.name, p.url, e.cause?.code || e.message)
           process.exitCode = 1
+          return { ...item, error: e.cause?.code || e.message }
         }
       })
     )
+    if (json) return out(result)
+    for (const item of result) {
+      if (item.error) console.error(line(item.name), line(item.url), line(item.error))
+      else console.log(line(item.name), line(item.url), JSON.stringify(item.models))
+    }
     return
   }
   if (op === 'unbind') {
@@ -98,7 +112,7 @@ async function main(args) {
     return console.log('Saved', team, target, a, b)
   }
   if (op === 'teams')
-    return console.table(
+    return table(
       (await service('/teams')).map(({ id, name, status, state, overview }) => ({
         id,
         name,
@@ -108,18 +122,19 @@ async function main(args) {
       }))
     )
   if (op === 'projects')
-    return console.table(
-      (await service('/projects')).map(({ id, name, status, team }) => ({
+    return table(
+      (await service('/projects')).map(({ id, name, status, team, workflow }) => ({
         id,
         name,
         status,
+        state: workflow?.state ?? status,
         team: team ?? 'Unassigned'
       }))
     )
   if (op === 'agents') {
     const state = await service('/team/' + Number(a) + '/state'),
       t = state.model.t
-    return console.table(
+    return table(
       [null, ...t.agents.map(x => ({ id: x.id, role: t.roles[x.role] }))].map(x => {
         const item = { id: x?.id || 0, role: x?.role || 'Orchestrator' }
         try {
@@ -130,10 +145,8 @@ async function main(args) {
       })
     )
   }
-  const out = data => console.log(JSON.stringify(data, null, 2))
   if (op === 'public') {
     if (!a) return out(await service('/public-models'))
-    if (!['start', 'stop'].includes(a) || !b) throw Error('Use public start MODEL or public stop MODEL.')
     return out(await service('/public-models', { op: a, id: b }))
   }
   if (op === 'smoke') {
@@ -146,7 +159,6 @@ async function main(args) {
       request.model = d
     }
     if (b === 'run' && d) {
-      if (!['--distributed', '--individual'].includes(d)) throw Error('Use --distributed or --individual.')
       request.distributed = d === '--distributed'
     }
     if (b === 'run') request.cases = JSON.parse(fs.readFileSync(c, 'utf8').replace(/^\uFEFF/, ''))
@@ -159,7 +171,6 @@ async function main(args) {
     return out({ id: t.id, status: 'live' })
   }
   if (op === 'team-new') {
-    if (!a || args.length > 3 || (b && b !== '--draft')) throw Error('Use team-new FILE.json [--draft].')
     const spec = JSON.parse(fs.readFileSync(a, 'utf8').replace(/^\uFEFF/, ''))
     if (!Array.isArray(spec.agents)) throw Error('Supply an agent list.')
     const init = file => {
@@ -241,16 +252,21 @@ async function main(args) {
       })
     )
   }
-  if (op === 'save-activity') {
-    if (!b || args.length !== 3) throw Error('Use save-activity PROJECT FILE.agora.json')
+  if (op === 'export') {
     const bundle = await service('/activity/' + Number(a))
     fs.writeFileSync(b, JSON.stringify(bundle), { flag: 'wx', mode: 0o600 })
     return out({ file: b, head: bundle.data.journal.chain.head, private: true })
   }
-  if (op === 'open-activity') {
-    if (!a || (args.length !== 2 && (args.length !== 4 || b !== '--team' || !c)))
-      throw Error('Use open-activity FILE.agora.json [--team NAME]')
-    const bundle = JSON.parse(fs.readFileSync(a, 'utf8').replace(/^\uFEFF/, ''))
+  if (op === 'import') {
+    const file = fs.statSync(a)
+    if (!file.isFile() || file.size > 64 * 1024 * 1024) throw Error('Choose an activity file up to 64 MiB.')
+    const contents = fs.readFileSync(a, 'utf8').replace(/^\uFEFF/, '')
+    let bundle
+    try {
+      bundle = JSON.parse(contents)
+    } catch {
+      throw Error('Invalid activity JSON. Choose a file created by export.')
+    }
     return out(await service('/activity', { bundle, name: c }))
   }
   if (op === 'chain') return out(await service('/chain/' + Number(a)))
@@ -272,20 +288,9 @@ async function main(args) {
     return out({ revision: result.revision, documents: result.docs.length })
   }
   if (op === 'repair') {
-    if (!b?.trim()) throw Error('Supply one quoted bug report.')
-    return console.log(await service('/local', { op: 'repair', registry: true, project: Number(a), feedback: b }))
+    return out(await service('/local', { op: 'repair', registry: true, project: Number(a), feedback: b }))
   }
   if (op === 'run' || op === 'stop') {
-    if (!Number.isSafeInteger(+a) || +a < 1) throw Error('Specify a project ID.')
-    const options = args.slice(2)
-    if (options.length) {
-      const allowed =
-        b === '--distributed' &&
-        (options.length === 1 ||
-          (options.length === 2 && ['--resume', '--audit-grid'].includes(c)) ||
-          (options.length === 3 && ((c === '--interfaces' && !!d) || (c === '--resume' && d === '--audit-grid'))))
-      if (op === 'stop' || !allowed) throw Error('Invalid ' + op + ' options. Run node agora.cjs help for usage.')
-    }
     const interfaces = c === '--interfaces' ? JSON.parse(fs.readFileSync(d, 'utf8').replace(/^\uFEFF/, '')) : undefined
     return out(
       await service('/local', {
@@ -325,113 +330,117 @@ async function main(args) {
   if (op === 'plugins') {
     const route = '/teams/' + Number(a) + '/plugins'
     if (!b) return out(await service(route))
-    if (!['off', 'notify', 'chat'].includes(c)) throw Error('Choose off, notify or chat.')
     return out(await service(route, { id: b, enabled: c !== 'off', inbound: c === 'chat' }))
   }
   if (['pause', 'resume', 'recover', 'suspend'].includes(op)) {
     const project = Number(a)
-    if (!Number.isSafeInteger(project) || project < 1) throw Error('Specify a project ID.')
     const r = await service('/journal/' + project)
     if (op === 'recover' ? !r.workflow?.actions.includes('recover') : !r.running)
       throw Error('This session cannot ' + op + '.')
     return out(await service('/local', { op, project, registry: true, session: r.sessions.at(-1).id }))
   }
-  if (op === 'watch') {
-    const { chainHead } = require('./activity.cjs')
-    let last = ''
-    while (true) {
-      const r = await service('/journal/' + Number(a))
-      const chain = chainHead(r.events || [], r.running)
-      const line = r.paused
-        ? 'Paused · ' + chain.head
-        : chain.checkpoints
-            .slice(-4, -1)
-            .map(c => c.title + ' → ')
-            .join('') +
-          '[HEAD · ' +
-          chain.head +
-          ']' +
-          (chain.working ? ' → [NOW · ' + chain.working + ']' : ' · ' + r.status)
-      if (line !== last) console.log(line.replace(/[\x00-\x1f\x7f-\x9f]/g, ' '))
-      last = line
-      if (!r.running) return
-      await new Promise(done => setTimeout(done, 1200))
+  if (['status', 'watch', 'disputes'].includes(op)) return monitor(service, op, Number(a), json)
+  throw Error('Unimplemented command.')
+}
+function disputeReport(events, summary) {
+  const results = new Map(events.filter(e => e.type === 'Dispute resolved').map(e => [e.sourceDecision, e]))
+  const counts = summary.disputes
+  return {
+    opened: counts.opened,
+    independent: counts.evidence + counts.checks,
+    orchestrator: counts.team,
+    user: counts.operator,
+    pending: counts.pending,
+    decisions: events
+      .filter(e => e.type === 'Disputed')
+      .map(e => {
+        const result = results.get(e.sourceDecision)
+        return {
+          id: e.sourceDecision,
+          question: e.text,
+          source: result?.source ?? 'pending',
+          action: result?.action ?? null,
+          resolutionVote: result?.resolutionVote ?? null
+        }
+      })
+  }
+}
+function totals(d) {
+  return (
+    'Disputes ' +
+    d.opened +
+    ' · independent ' +
+    d.independent +
+    ' · orchestrator ' +
+    d.orchestrator +
+    ' · user ' +
+    d.user +
+    ' · pending ' +
+    d.pending
+  )
+}
+async function monitor(service, op, project, json) {
+  const activity = require('./activity.cjs')
+  let last
+  while (true) {
+    const r = await service('/journal/' + project)
+    if (!r.events && !(await service('/projects')).some(p => p.id === project)) throw Error('Unknown project.')
+    const events = r.events || []
+    const discussion = require('./voting.cjs').summary(events)
+    const disputes = disputeReport(events, discussion)
+    if (op === 'disputes') {
+      if (json) return out(disputes)
+      console.log(totals(disputes))
+      for (const row of disputes.decisions)
+        console.log(
+          '#' + row.id + ' · ' + row.source + (row.action ? ' · ' + row.action : '') + ' · ' + line(row.question)
+        )
+      return
     }
+    const chain = activity.chainHead(events, r.running)
+    if (op === 'status' && (json || !process.stdout.isTTY)) {
+      return out({
+        status: r.paused ? 'Paused' : r.status || 'Idle',
+        workflow: r.workflow ?? activity.workflow(r),
+        utilization: r.sessions?.at(-1)?.utilization,
+        discussion,
+        activity: chain,
+        scores: (r.actors || []).map(a => ({ actor: a.id, ...activity.voteScore(events, a.id) })),
+        agents: r.states,
+        questions: r.questions,
+        latest: events.at(-1)
+      })
+    }
+    const { decisions, ...counts } = disputes
+    const frame = {
+      project,
+      state: r.workflow?.state ?? activity.workflow(r).state,
+      head: chain.head,
+      checkpoint: chain.checkpoints.length,
+      working: r.paused ? null : chain.working,
+      disputes: counts,
+      lastDispute: decisions.at(-1),
+      questions: r.questions || []
+    }
+    const update = JSON.stringify(frame)
+    if (last?.update !== update) {
+      if (json) console.log(update)
+      else {
+        const now = frame.working ? ' → [NOW · ' + frame.working + ']' : ''
+        console.log(line(frame.state + ' · [HEAD #' + frame.checkpoint + ' · ' + frame.head + ']' + now))
+        if (!last || last.disputes.opened !== counts.opened || last.disputes.pending !== counts.pending)
+          console.log(totals(counts))
+        for (const q of frame.questions) {
+          if (last?.questions.some(old => old.id === q.id)) continue
+          console.log('Request ' + q.id + ' · ' + line(q.text))
+          for (const option of q.options || []) console.log('  ' + line(option))
+          console.log('  node agora.cjs answer ' + project + ' ' + q.id + ' "Your reply"')
+        }
+      }
+      last = { ...frame, update }
+    }
+    if (op === 'status' || !r.running) return
+    await new Promise(done => setTimeout(done, 1200))
   }
-  if (op === 'status') {
-    const r = await service('/journal/' + Number(a))
-    console.log(
-      JSON.stringify(
-        {
-          status: r.paused ? 'Paused' : r.status,
-          workflow: r.workflow,
-          utilization: r.sessions?.at(-1)?.utilization,
-          discussion: require('./voting.cjs').summary(r.events || []),
-          activity: require('./activity.cjs').chainHead(r.events || [], r.running),
-          scores: (r.actors || []).map(a => ({ actor: a.id, ...require('./activity.cjs').voteScore(r.events, a.id) })),
-          agents: r.states,
-          questions: r.questions,
-          latest: r.events?.at(-1)
-        },
-        null,
-        2
-      )
-    )
-    return
-  }
-  throw Error('Unknown command. Run node agora.cjs help for usage.')
 }
-function help() {
-  console.log(`Agora  ·  node agora.cjs COMMAND
-
-Start here
-  doctor                         Check this installation
-  serve                          Start Team Hub and the local API
-  models                         Discover models on local providers
-  add NAME URL                   Register a loopback /v1 endpoint
-  bind NAME MODEL [TEAM [ROLE_OR_A01]]
-  unbind [TEAM [TARGET]]         Remove a model assignment
-  remove NAME                    Remove an unused provider
-  bridge ADAPTER [PORT]          Run a trusted local adapter
-
-With the server running in this workspace
-  public [start|stop ID]         Manage built-in models
-  teams                          List teams
-  agents TEAM                    Show roles and model assignments
-  team-new FILE.json [--draft]   Import roles and agent instructions
-  smoke TEAM [suggest|run CASES.json [--distributed|--individual]|assign PROVIDER MODEL|stop]
-  launch TEAM [--reviewed]
-  projects                       List projects and team IDs
-  project-new TEAM NAME BRIEF CRITERIA
-  chat TEAM TEXT [PROJECT]
-  apply TEAM TOKEN [PROJECT]     Approve a proposed action
-  reject TEAM TOKEN [PROJECT]    Decline a proposed action
-  answer PROJECT REQUEST TEXT
-
-Development
-  run PROJECT [--distributed]
-  run PROJECT --distributed --interfaces FILE.json
-  run PROJECT --distributed [--resume] [--audit-grid]
-  status PROJECT                 Show a snapshot
-  watch PROJECT                  Follow the activity chain
-  pause PROJECT | resume PROJECT | stop PROJECT
-  suspend PROJECT | recover PROJECT   Save and restore an interrupted session
-  save-activity PROJECT FILE.agora.json   Private restart data, including ballots
-  open-activity FILE.agora.json [--team NAME]   Preview or restore with a new team
-  repair PROJECT "BUG REPORT"
-  chain PROJECT | history PROJECT [KEY]
-  finish PROJECT | archive PROJECT | continue PROJECT
-  delete-project PROJECT NAME
-  check PROJECT [SESSION [VERSION]]   Rerun approved tests locally
-  audit PROJECT                  Verify ballots, decisions and file hashes
-
-Team resources
-  library TEAM
-  publish TEAM FILE [skill]
-  assign-skill TEAM NAME TARGETS_JSON
-  plugins TEAM [ID off|notify|chat]
-
-Use the same installation and AGORA_PORT in both terminals.
-See README.md for setup and docs/operator-guide.md for examples.`)
-}
-module.exports = { main, help }
+module.exports = { main, help, disputeReport }

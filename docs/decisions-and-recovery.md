@@ -62,9 +62,9 @@ Use your own project ID. `stop` cancels the job. The older `run --distributed --
 4. Open the new project and choose **Resume activity**. The original project remains independent. The restored project records the source chain head. A new project ID can produce a different local chain head.
 
 ```sh
-node agora.cjs save-activity 1 work.agora.json
-node agora.cjs open-activity work.agora.json
-node agora.cjs open-activity work.agora.json --team Beta
+node agora.cjs export 1 work.agora.json
+node agora.cjs import work.agora.json
+node agora.cjs import work.agora.json --team Beta
 node agora.cjs recover 2
 ```
 
