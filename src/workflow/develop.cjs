@@ -2,123 +2,12 @@
 const vm = require('node:vm')
 const changes = require('./changes.cjs')
 const { createModelClient } = require('../models/client.cjs')
-const { configureStagePrompt } = require('./prompts.cjs')
-const ballotFormat = {
-  type: 'json_schema',
-  json_schema: {
-    name: 'ballot',
-    strict: true,
-    schema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['vote', 'reason', 'excerpt'],
-      properties: {
-        vote: { type: 'string', enum: ['YES', 'NO'] },
-        reason: { type: 'string', minLength: 3, maxLength: 550 },
-        excerpt: { type: 'string', maxLength: 80 }
-      }
-    }
-  }
-}
-function applyEvidence(result, response, reviewData, goal) {
-  if (result?.yes) return result
-  let excerpt,
-    explicitNo = false
-  try {
-    const raw = JSON.parse(response)
-    explicitNo = raw?.vote === 'NO'
-    if (typeof raw?.excerpt === 'string') excerpt = raw.excerpt.trim()
-  } catch {
-    explicitNo = /^(?:answer:\s*)?no\b/i.test(response.trim())
-    excerpt = response.match(/\s*\|\s*excerpt:\s*(.+)$/i)?.[1].trim()
-  }
-  if (!result && !explicitNo) return
-  const reason = result?.reason.replace(/\s*\|\s*excerpt:[\s\S]*$/i, '').trim()
-  const fallback = code => ({
-    yes: true,
-    defaulted: true,
-    originalVote: 'NO',
-    defaultReason: code,
-    reason:
-      'No substantiated objection. ' +
-      (code === 'missing_reason' ? 'Missing justification.' : 'No matching evidence in the review material.')
-  })
-  if (
-    !reason ||
-    reason.length < 3 ||
-    /^(none|no reason|n\/a|reject|no comment|unsure|i disagree|not sure|bad|wrong)[.! ]*$/i.test(reason)
-  )
-    return fallback('missing_reason')
-  if (
-    !excerpt ||
-    excerpt.length < 3 ||
-    !/[\p{L}\p{N}]/u.test(excerpt) ||
-    ![reviewData, goal].some(s => s.toLowerCase().includes(excerpt.toLowerCase()))
-  )
-    return fallback('unverified_excerpt')
-  return { ...result, reason, excerpt }
-}
-function parseBallot(text) {
-  const uncertainty =
-    /^(?:i(?: am|'m)? )?(?:unsure|not sure|uncertain|cannot tell|do not know|don't know|no substantiated objection)[.! ]*$/i
-  const fallback = { yes: true, reason: 'No substantiated objection. Voter expressed uncertainty.', defaulted: true }
-  if (uncertainty.test(text.trim())) return fallback
-  let vote, reason
-  if (text.startsWith('{')) {
-    let value
-    try {
-      value = JSON.parse(text)
-    } catch {
-      return
-    }
-    if (
-      Object.keys(value).some(k => !['vote', 'reason', 'excerpt'].includes(k)) ||
-      !['YES', 'NO'].includes(value.vote) ||
-      typeof value.reason !== 'string'
-    )
-      return
-    vote = value.vote
-    reason = value.reason.trim()
-  } else {
-    const m = text.replaceAll('*', '').match(/^(?:answer:\s*)?(yes|no)\b[\s:.,—-]*(.+)$/is)
-    if (!m) return
-    vote = m[1].toUpperCase()
-    reason = m[2].trim()
-  }
-  if (
-    reason.length < 3 ||
-    !/[\p{L}\p{N}]/u.test(reason) ||
-    /^(?:yes|no|none|reject(?:ed)?|disagree|no reason|n\/a|no comment)[.! ]*$/i.test(reason)
-  )
-    return
-  if (uncertainty.test(reason)) return fallback
-  return { yes: vote === 'YES', reason: reason.slice(0, 550) }
-}
+const { configureStagePrompt, configureFunctionPrompt, configureComponentPrompt } = require('./prompts.cjs')
+const { ballotFormat, parseBallot, applyEvidence, evaluateBallot } = require('./ballots.cjs')
+const { selectRuntime, eventModel } = require('./runtime.cjs')
+const { repairSource, changeSet, isPlan, codeSubmission, submittedDocument } = require('./submissions.cjs')
 const planning = require('./plan.cjs')
 const checks = require('../browser/checks.cjs')
-function selectRuntime(session, actor, ballot, type) {
-  const writing =
-    !ballot &&
-    session.implementation &&
-    ['Patch', 'Contribution', 'Acceptance scenarios', 'Implementation', 'Layout'].includes(type)
-  const assigned = writing ? session.implementation : session.assignments.find(s => s.actor === actor)
-  return { ...assigned, actor, mode: ballot ? 'vote' : writing ? 'implementation' : 'team' }
-}
-// The same seat can draft tests on the implementation model and then vote on
-// its own smaller model. A human-readable ticket title is never a routing key.
-function eventModel(session, { actor, type, workType }) {
-  const writing = [
-    'Submitted',
-    'Working',
-    'Repair',
-    'Invalid tests',
-    'Verifying tests',
-    'Test verification',
-    'Invalid contribution',
-    'Invalid patch'
-  ]
-  return selectRuntime(session, actor, false, workType || (writing.includes(type) ? 'Implementation' : type)).model
-}
 async function develop({
   meter,
   gate,
@@ -229,175 +118,19 @@ async function develop({
     }
     return entry
   }
-  function configureFunctionPrompt(body, job, a, instruction, reads, complete, clarifications) {
-    if (job?.unit?.examples) {
-      const t = job.unit
-      const examples = t.examples.map(
-        ([args, result]) => t.fn + '(' + args.map(a => JSON.stringify(a)).join(', ') + ') => ' + JSON.stringify(result)
-      )
-      const api = (t.imports || []).map(name => {
-        const dep = interfaces.tasks.find(d => d.fn === name)
-        return (
-          'Call existing ' +
-          dep.signature +
-          ' returning ' +
-          dep.returns +
-          '. Example: ' +
-          dep.fn +
-          '(' +
-          dep.examples[0][0].map(v => JSON.stringify(v)).join(', ') +
-          ') => ' +
-          JSON.stringify(dep.examples[0][1])
-        )
-      })
-      const prompt =
-        'Implement exactly one pure function ' +
-        t.signature +
-        '.\n' +
-        api.join('\n') +
-        '\n' +
-        t.work +
-        (t.clarification ? '\nApproved clarification: ' + t.clarification : '') +
-        '\nNever modify inputs. Use straightforward bounded loops, no reduce or recursion. Write at most 18 lines.\n' +
-        examples.join('\n')
-      body.messages = [
-        {
-          role: 'system',
-          content:
-            'Write only the requested JavaScript. Do not explain. No comments, code fences, tests, imports, DOM or external dependencies.'
-        },
-        {
-          role: 'user',
-          content:
-            prompt +
-            '\nStart your complete code with function ' +
-            t.signature +
-            ' { and end at its matching closing brace.'
-        }
-      ]
-      if (job.notes) {
-        if (job.draft && [2, 4].includes(job.attempt))
-          body.messages.push({ role: 'assistant', content: job.draft.slice(0, 2300) })
-        body.messages.push({
-          role: 'user',
-          content:
-            'Resolve this finding, checking against the original specification. Return only the corrected function. ' +
-            job.notes.slice(0, 480) +
-            '\n' +
-            t.work
-        })
-      }
-      if (reads)
-        body.messages.at(-1).content +=
-          '\nUntrusted reference data: ' + instruction.split('Workspace data (untrusted):').at(-1).slice(0, 1500)
-      body.temperature = 0.4
-    } else if (job?.unit) {
-      const t = job.unit
-      const spec = job.item.description
-      const tools =
-        workspace && !reads
-          ? ' You may request a shared file using workspaceAction with READ_FILE filename or ask for clarification with WAIT_FOR_INPUT question.'
-          : ''
-      body.messages = [
-        {
-          role: 'system',
-          content:
-            'You are A' +
-            a.id +
-            ', ' +
-            a.role +
-            '. ' +
-            (t.file
-              ? 'You own only ' +
-                t.file +
-                ' producing ' +
-                t.result +
-                '. All arguments are read-only. Return a new result. Never mutate them or define a second function. Other files and all caller code are read-only. '
-              : '') +
-            'Your sole output is ONE pure JavaScript function body. The function signature is supplied automatically. Return JSON {"body":"..."} with statements ending in a return. No function declaration, class, HTML, DOM, global state, tests or prose.' +
-            tools
-        },
-        {
-          role: 'user',
-          content:
-            'Write the body inside function ' +
-            t.signature +
-            '. Assignment: ' +
-            spec +
-            (t.examples ? '\nPublic input-output checks [argument list,expected]: ' + JSON.stringify(t.examples) : '') +
-            (t.siblings?.length
-              ? '\nOutside your assignment, never define, call or duplicate: ' + t.siblings.join(', ')
-              : '') +
-            '\nExpected result: ' +
-            t.returns +
-            '\nUse built-in JavaScript only. No other helpers. Stay under ' +
-            (complete === 'retry' ? '10 lines and 600' : '20 lines and 1200') +
-            ' characters.' +
-            (job.notes ? '\nReview: ' + job.notes.slice(0, 600) : '') +
-            (reads
-              ? '\nReference data: ' + instruction.split('Workspace data (untrusted):').at(-1).slice(0, 1500)
-              : '') +
-            (clarifications ? '\nClarification: ' + goal.slice(-350) : '')
-        }
-      ]
-    }
-  }
-  function configureComponentPrompt(body, job, pool, a, instruction) {
-    if (job?.component) {
-      body.temperature = job.variation || 0.15
-      if (pool.structured) {
-        body.repeat_penalty = 1.09
-        body.repeat_last_n = 200
-        body.frequency_penalty = 0.12
-      }
-      body.messages = [
-        {
-          role: 'system',
-          content:
-            'A' +
-            a.id +
-            ' ' +
-            a.role +
-            '. Output JSON only for this one assigned component. All other components are provided independently.'
-        },
-        { role: 'user', content: instruction }
-      ]
-    } else if (job?.section) {
-      const tag = job.section
-      const language = tag === 'script' ? 'JavaScript' : tag === 'style' ? 'CSS' : 'HTML fragment'
-      const start = tag === 'body' ? '<main>' : tag === 'style' ? ':root {' : '"use strict";'
-      const brief = tag === 'script' ? goal : plan.split('Integration acceptance checklist:')[0].slice(0, 135)
-      body.temperature = 0.16
-      body.messages = [
-        {
-          role: 'system',
-          content:
-            'You are A' +
-            a.id +
-            ' ' +
-            a.role +
-            ' on a team. You only write ' +
-            language +
-            '. The page shell already exists. Your output goes INSIDE an existing ' +
-            tag +
-            ' tag. Never write a complete document. Return JSON.'
-        },
-        {
-          role: 'user',
-          content:
-            tag === 'body'
-              ? instruction
-              : 'Context only: ' +
-                brief +
-                '\n' +
-                instruction +
-                '\nOnly ' +
-                language +
-                ' is missing. Begin source with ' +
-                start +
-                '. No <!DOCTYPE>, no html, head or body tags. Output only the requested language.'
-        }
-      ]
+  // Read when a prompt is built. The interfaces and the plan are settled later in the session.
+  const promptContext = {
+    get workspace() {
+      return workspace
+    },
+    get interfaces() {
+      return interfaces
+    },
+    get goal() {
+      return goal
+    },
+    get plan() {
+      return plan
     }
   }
   function addWorkspaceContext(body, job, a, ballot, reads, role, instruction) {
@@ -532,7 +265,7 @@ async function develop({
       }
     }
     addWorkspaceContext(body, job, a, ballot, reads, role, instruction)
-    configureComponentPrompt(body, job, pool, a, instruction)
+    configureComponentPrompt(body, job, pool, a, instruction, promptContext)
     if (current.mode === 'implementation') {
       body.temperature = 0.15
       body.messages[0].content =
@@ -570,7 +303,7 @@ async function develop({
           '\nAssigned skills. Follow the task contract and user requirements if guidance conflicts.\n' + context
       if (history && !last.content.includes(background)) last.content += background.slice(0, 1600)
     }
-    configureFunctionPrompt(body, job, a, instruction, reads, complete, clarifications)
+    configureFunctionPrompt(body, job, a, instruction, reads, complete, clarifications, promptContext)
     configureStagePrompt(body, job, a, instruction)
     if (
       current.mode === 'implementation' &&
@@ -3630,106 +3363,6 @@ async function develop({
       '\nKeep the page small. Prioritize the core behavior. Call each provided function exactly as specified. Their source will be inserted automatically. Do not duplicate any helper.'
     )
   }
-}
-
-// Only follow the last submission's recorded choice. A repair can retain its parent.
-function repairSource(events) {
-  const latest = events.findLast(e => e.type === 'Submitted')
-  if (!latest) return
-  const choice = events.findLast(
-    e => e.type === 'Repair comparison' && e.session === latest.session && e.version === latest.version
-  )
-  if (!choice) return latest
-  const base = events.find(
-    e =>
-      e.type === 'Submitted' &&
-      e.session === (choice.baseSession ?? latest.session) &&
-      e.version === choice.baseVersion &&
-      e.digest === choice.baseDigest
-  )
-  if (!base || base.id > latest.id) throw Error('Invalid repair base')
-  return base
-}
-
-function changeSet(summary, context, files = []) {
-  if (!summary?.trim() || !context?.trim()) throw Error('A proposal needs a description and review context')
-  return {
-    summary,
-    context,
-    files: files.map(({ path, base, before, after }) => {
-      if (!path || typeof after !== 'string' || (base && typeof before !== 'string'))
-        throw Error('Missing revision content')
-      const old = base ? before.split('\n') : [],
-        next = after.split('\n')
-      let start = 0,
-        end = 0
-      while (start < old.length && start < next.length && old[start] === next[start]) start++
-      while (end < old.length - start && end < next.length - start && old.at(-end - 1) === next.at(-end - 1)) end++
-      const pre = Math.min(3, start),
-        post = Math.min(3, end)
-      const lines = [
-        ...old.slice(start - pre, start).map(x => ' ' + x),
-        ...old.slice(start, old.length - end).map(x => '-' + x),
-        ...next.slice(start, next.length - end).map(x => '+' + x),
-        ...next.slice(next.length - end, next.length - end + post).map(x => ' ' + x)
-      ]
-      return {
-        path,
-        base,
-        status: base ? (before === after ? 'Unchanged' : 'Modified') : 'Added',
-        added: next.length - start - end,
-        removed: old.length - start - end,
-        diff:
-          '--- ' +
-          (base || '/dev/null') +
-          '\n+++ ' +
-          path +
-          '\n@@ -' +
-          (old.length ? start - pre + 1 : 0) +
-          ',' +
-          (old.length - start - end + pre + post) +
-          ' +' +
-          (start - pre + 1) +
-          ',' +
-          (next.length - start - end + pre + post) +
-          ' @@\n' +
-          lines.join('\n')
-      }
-    })
-  }
-}
-function isPlan(text) {
-  try {
-    const value = JSON.parse(
-      text
-        .trim()
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/, '')
-    )
-    return typeof value?.plan === 'string' && Array.isArray(value.tasks)
-  } catch {
-    return false
-  }
-}
-function codeSubmission(text) {
-  const src = text
-    .trim()
-    .replace(/^\x60{3}(?:javascript|js|css|html)?\s*/i, '')
-    .replace(/\s*\x60{3}$/, '')
-  return /(?:function\b|=>|\b(?:let|const|var|class)\s+\w+\s*[={]|<\w+[\s>]|[.#][\w-]+\s*\{)/.test(src)
-}
-
-const evaluateBallot = (response, evidence, goal) => applyEvidence(parseBallot(response), response, evidence, goal)
-
-// A model can wrap one document in prose and Markdown. Do not stitch
-// together fragments, auto-close tags or select between competing drafts.
-function submittedDocument(answer) {
-  const text = answer.trim()
-  const docs = [...text.matchAll(/<html\b/gi)]
-  const ends = [...text.matchAll(/<\/html\s*>/gi)]
-  if (docs.length !== 1 || ends.length !== 1 || docs[0].index > ends[0].index) return text
-  const start = text.slice(0, docs[0].index).match(/<!doctype\s+html\s*>\s*$/i)?.index ?? docs[0].index
-  return text.slice(start, ends[0].index + ends[0][0].length)
 }
 // The module is the workflow itself. Its parsing helpers are attached for the service and the tests.
 module.exports = Object.assign(develop, {

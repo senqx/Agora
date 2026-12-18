@@ -1544,6 +1544,117 @@ test('Generated task plans are accepted exactly when each task depends only on e
   assert(accepted > 200)
 })
 
+test('Generated journals never offer a control that contradicts the session state', () => {
+  const random = seeded(23)
+  const types = [
+    'Connecting',
+    'Objective',
+    'Voting',
+    'Discussion',
+    'Final voting',
+    'Ballot',
+    'Decision',
+    'Disputed',
+    'Team blocker',
+    'Resolution proposed',
+    'Resolution unavailable',
+    'Dispute resolved',
+    'Waiting for input',
+    'Input received',
+    'Interrupted',
+    'Resumed',
+    'Ready for inspection',
+    'Stopped',
+    'Blocked'
+  ]
+  const chance = p => random() < p
+  for (let i = 0; i < 4000; i++) {
+    const events = Array.from({ length: Math.floor(random() * 9) }, (_, index) => ({
+      id: index + 1,
+      type: types[Math.floor(random() * types.length)]
+    }))
+    const r = {
+      events,
+      running: chance(0.5),
+      paused: chance(0.3),
+      states: chance(0.5) ? { 1: { status: chance(0.5) ? 'Working' : 'Idle' } } : {},
+      questions: chance(0.4) ? [{ id: 1, kind: chance(0.5) ? 'direction' : 'clarify' }] : []
+    }
+    if (chance(0.5)) r.recovery = {}
+    const label = JSON.stringify(r)
+    const view = activity.workflow(r)
+    const can = name => view.actions.includes(name)
+    assert.equal(view.head, events.at(-1)?.id || 0, label)
+    assert.equal(new Set(view.actions).size, view.actions.length, label)
+    // A stopped session can be started or recovered, never both, and never steered.
+    assert.equal(can('start') || can('recover'), !r.running, label)
+    assert.equal(can('recover'), !r.running && !!r.recovery && events.at(-1)?.type === 'Interrupted', label)
+    assert(!(can('start') && can('recover')), label)
+    // A live session is either paused or can be paused, and only it accepts input.
+    assert.equal(can('pause'), r.running && !r.paused, label)
+    assert.equal(can('resume'), r.running && r.paused, label)
+    assert.equal(can('suspend'), r.running, label)
+    assert.equal(can('input'), r.running && r.questions.length > 0, label)
+    assert.equal(can('stop'), r.running || can('recover'), label)
+    assert.equal(view.state === 'Paused', r.running && r.paused, label)
+    if (!r.running) assert(['Idle', 'Interrupted', 'Stopped', 'Blocked', 'Ready for inspection'].includes(view.state))
+  }
+})
+
+test('Generated parallel work replays in its recorded order without repeating any request', async () => {
+  const replay = require('../src/storage/recovery.cjs')
+  const random = seeded(31)
+  const signal = new AbortController().signal
+  const avoid = () => assert.fail('repeated an external operation')
+  for (let round = 0; round < 60; round++) {
+    const r = { actors: [], tickets: [], events: [] }
+    replay.checkpoint(r, { id: 1 }, {}, {})
+    const count = 2 + Math.floor(random() * 5)
+    // Some requests repeat the same arguments, and some fail.
+    const names = Array.from({ length: count }, () => 'job' + Math.floor(random() * 4))
+    const fails = names.map(() => random() < 0.25)
+    const order = names.map((_, i) => i)
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1))
+      ;[order[i], order[j]] = [order[j], order[i]]
+    }
+    const run = async (recording, i, work) => {
+      let text
+      try {
+        text = await recording.effect('browser', [names[i]], work)
+      } catch (e) {
+        text = 'failed: ' + e.message
+      }
+      const old = recording.consume('Testing', text, { actor: i })
+      if (!old) r.events.push({ type: 'Testing', actor: i, text, id: r.events.length + 1 })
+    }
+    const live = replay.recorder(r, false, signal)
+    const gates = names.map(() => Promise.withResolvers())
+    const jobs = names.map((_, i) => run(live, i, () => gates[i].promise))
+    for (const i of order) {
+      if (fails[i]) gates[i].reject(Error('fault ' + i))
+      else gates[i].resolve('result ' + i)
+      await jobs[i]
+    }
+    const recorded = r.events.map(e => [e.actor, e.text])
+    assert.deepEqual(
+      recorded.map(([actor]) => actor),
+      order
+    )
+    assert.equal(r.recovery.effects.length, count)
+    const again = replay.recorder(r, true, signal)
+    const repeated = names.map((_, i) => run(again, i, avoid))
+    again.start({ ready() {} })
+    await Promise.all([...repeated, again.done])
+    assert.deepEqual(
+      r.events.map(e => [e.actor, e.text]),
+      recorded,
+      'round ' + round
+    )
+    assert.equal(again.replaying, false)
+  }
+})
+
 test('The current consensus rule holds for every tally of up to 25 voters', () => {
   const current = 'consensus-v5'
   for (let n = 1; n <= 25; n++)
