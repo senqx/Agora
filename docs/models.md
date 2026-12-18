@@ -155,6 +155,8 @@ node agora.cjs bridge examples/ollama-adapter.cjs 11888
 
 In another terminal, run `node agora.cjs add native http://127.0.0.1:11888/v1`, then `node agora.cjs models`. Bind the desired model. The example connects to the native Ollama service already running on 127.0.0.1:11434. It does not install Ollama.
 
+Agora refuses a single model response larger than 32 MB, including streamed reasoning, so a faulty server cannot fill memory. The request fails like any other provider error.
+
 A trusted CommonJS adapter exports two async functions. models() returns a list of strings. chat(request, signal) converts the request to its provider's format and returns a string or an object with content, finish_reason and optional usage. For token reporting, pass through prompt_tokens, completion_tokens and total_tokens when available. Pass the abort signal through when possible. Translate provider timeouts, context length and truncation explicitly. The bridge rejects browser-origin requests and unknown models, limits request size and returns an error on adapter failure. It executes code with the operator's account permissions. Only start code you have reviewed. Do not take a module path from a prompt or URL.
 
 This design also permits a gateway to reach a hosted service. In that case the gateway's token, vendor terms, data transfer, billing, retention and retry behavior are the operator's responsibility. A loopback URL does not prove that a gateway keeps data local. No hosted inference account is built in. Do not assume support for a vendor merely because a desktop app is installed.

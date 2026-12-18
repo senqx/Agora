@@ -415,6 +415,7 @@ function createHub({ host, instance, pages }) {
         !projects.some(p => p.team === prev.id && liveRuns.has(p.id)),
         'Finish the running project before changing routes.'
       )
+      requireThat(!interruptedFor(prev.id), 'Resume or discard the interrupted project before changing routes.')
       return groupInfo(prev, c)
     }
     if (c.action === 'library') return libraryCommand(prev, c)
@@ -930,8 +931,23 @@ function createHub({ host, instance, pages }) {
       recent.find(p => liveRuns.has(p.id)) ||
       recent.sort((a, b) => Date.parse(lastActivity.get(b.id).time) - Date.parse(lastActivity.get(a.id).time))[0]
     return p
-      ? { id: p.id, name: p.name, status: p.status, team, running: liveRuns.has(p.id), ...lastActivity.get(p.id) }
+      ? {
+          id: p.id,
+          name: p.name,
+          status: p.status,
+          team,
+          running: liveRuns.has(p.id),
+          ...lastActivity.get(p.id),
+          interrupted: interruptedFor(team)
+        }
       : null
+  }
+  // Recovery needs the exact roster and routes the session was saved with. An edit
+  // to the team would make every saved interruption of its projects unrecoverable.
+  function interruptedFor(team) {
+    return projects.some(
+      p => p.team === team && !p.deleted && lastActivity.get(p.id)?.workflow.actions.includes('recover')
+    )
   }
   function journal(id) {
     const f = journalFile(id)
@@ -970,6 +986,8 @@ function createHub({ host, instance, pages }) {
       const r = readJournal(p.id)
       if (r.recovery && r.status === 'Interrupted') {
         const session = r.sessions.at(-1)
+        // A stop sent for an earlier session must not discard a later interruption.
+        requireThat(c.session == null || c.session === session?.id, 'The active session changed.')
         delete r.recovery
         delete r.recoveryHash
         r.questions = []
@@ -1411,8 +1429,11 @@ function createHub({ host, instance, pages }) {
         if (!controller.signal.aborted && r.recovery && (e.invalidReview || e.failedModelEffect)) {
           // Replay the valid ballots and retry only the failed request on recovery.
           if (e.invalidReview) (r.recovery.retryReviews ??= []).push(e.invalidReview)
-          if (e.failedModelEffect)
-            r.recovery.effects = r.recovery.effects.filter(item => item.key !== e.failedModelEffect)
+          // Requests that failed after this one were cut short by it. Retry them as well.
+          if (e.failedModelEffect) {
+            const at = r.recovery.effects.findIndex(item => item.key === e.failedModelEffect)
+            r.recovery.effects = r.recovery.effects.filter((item, i) => at < 0 || i < at || !item.failure)
+          }
           session.usage = usage.report(session.inference)
           session.interruption = e.message.slice(0, 500)
           controller.suspend = true

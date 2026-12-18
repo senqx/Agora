@@ -590,6 +590,7 @@ function createEngine(file, meta, latestRun, hub) {
       o.status = 'stopped'
     } else if (c.action === 'undoPlan') {
       requireThat(!latestRun()?.running, 'Stop the running project before changing the team.')
+      requireThat(!latestRun()?.interrupted, 'Resume or discard the interrupted project before changing the team.')
       requireThat(
         db.previousPolicy && db.revision === c.revision && !runner && !db.jobs.some(unfinished),
         'Cannot restore now.'
@@ -600,6 +601,7 @@ function createEngine(file, meta, latestRun, hub) {
       post('Operator', 'Engine', 'Restored previous team.')
     } else {
       requireThat(!latestRun()?.running, 'Stop the running project before changing the team.')
+      requireThat(!latestRun()?.interrupted, 'Resume or discard the interrupted project before changing the team.')
       requireThat(!db.jobs.some(unfinished), 'Finish or cancel outstanding work first.')
       requireThat(
         o?.status === 'done' && o.best && o.started === c.started && o.revision === db.revision,
@@ -742,13 +744,24 @@ function createEngine(file, meta, latestRun, hub) {
       // A live project run keeps the roster it started with. Changing the team
       // under it would leave the run and every later start out of step.
       requireThat(!latestRun()?.running, 'Stop the running project before changing the team.')
+      requireThat(!latestRun()?.interrupted, 'Resume or discard the interrupted project before changing the team.')
       requireThat(!db.jobs.some(unfinished), 'Finish or cancel outstanding work first.')
       requireThat(c.revision === db.revision, 'Configuration changed. Reload the panel.')
       requireThat(
         c.s.agents.length >= minSize && c.s.agents.every(a => goodText(a.brief, 4000)),
         'Meet the team minimum and initialize all agents.'
       )
-      let next = { ...db, s: initialize(migrate(c.s)), floor: c.floor, role: c.role, limit: c.limit, repair: c.repair }
+      // Undo restores the team from before the last plan. Once the team is edited by
+      // hand, that restore would silently discard the edit, so it is withdrawn.
+      let next = {
+        ...db,
+        s: initialize(migrate(c.s)),
+        floor: c.floor,
+        role: c.role,
+        limit: c.limit,
+        repair: c.repair,
+        previousPolicy: null
+      }
       let updated = assess(next)
       next.mesh = trimMesh(structuredClone(db.mesh), next.s.agents)
       next.revision++

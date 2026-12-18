@@ -39,11 +39,15 @@ const reasonFormat = {
     }
   }
 }
+// Models often wrap the JSON reply in a Markdown code fence.
+function unfenced(content) {
+  return content.trim().replace(/^\x60{3}(?:json)?\s*|\x60{3}$/gi, '')
+}
 function parseReason(result) {
   if (result?.finish_reason === 'length') return
   let obj
   try {
-    obj = JSON.parse(result.message.content.trim().replace(/^\x60{3}(?:json)?\s*|\x60{3}$/gi, ''))
+    obj = JSON.parse(unfenced(result.message.content))
   } catch {
     return
   }
@@ -98,7 +102,7 @@ async function explain(complete, agent, context, active, attempts = []) {
       const reason = parseReason(result)
       if (reason) return { ...reason, attempt }
       if (result?.finish_reason !== 'length') {
-        const obj = JSON.parse(result.message.content)
+        const obj = JSON.parse(unfenced(result.message.content))
         if (
           typeof obj.requirement === 'string' &&
           typeof obj.failure === 'string' &&

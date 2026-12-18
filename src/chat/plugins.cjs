@@ -633,7 +633,16 @@ function create({
         }
       }
       if (!s.inbound) return
-      await syncQuestions(p, c, team, s, signal, alive, interactive, token)
+      try {
+        await syncQuestions(p, c, team, s, signal, alive, interactive, token)
+      } catch {
+        if (!alive()) return
+        // A question the provider rejects is retried on the next pass. It must not
+        // stop the inbox from being read, or the user could never answer anything.
+        undelivered = true
+        s.status = 'Delivery or inbox error'
+        save()
+      }
       if (!alive() || (s.nextRead || 0) > Date.now()) return
       if (p.interval) s.nextRead = Date.now() + p.interval
       const messages = await p.read(c, { team, offset: s.offset }, signal)

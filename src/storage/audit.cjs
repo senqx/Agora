@@ -60,7 +60,14 @@ function audit(id) {
               ),
               'Missing operator decision for ' + t.name
             )
-        } else assert(t.passes === p.repetitions && t.control?.detected, 'Missing negative control')
+        }
+        // A contract or frozen case passed its control when it was first approved.
+        // It is not controlled again in a later batch.
+        else
+          assert(
+            t.passes === p.repetitions && (t.control ? t.control.detected : t.basis === 'contract'),
+            'Missing negative control'
+          )
       }
       proofs.set(entry.id, entry)
     }

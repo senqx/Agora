@@ -189,7 +189,9 @@ function recorder(r, restoring, signal) {
       c.effects.push({ key, after: r.events.length, value: structuredClone(value) })
       return value
     } catch (e) {
-      if (!signal.aborted) {
+      // A request cancelled because a sibling failed has no result of its own. Recording
+      // it would replay the cancellation and stop the retry that recovery promises.
+      if (!signal.aborted && e?.name !== 'AbortError') {
         c.effects.push({ key, after: r.events.length, failure: failure(e) })
         if (name === 'model') e.failedModelEffect = key
       }

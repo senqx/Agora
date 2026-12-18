@@ -136,18 +136,20 @@ function snapshot(p, r, kind) {
   const key = kind + '-' + number(kind === 'session' ? r.sessions.at(-1).id : p.revision)
   const dest = safe('projects', number(p.id), 'history', key + '.json.gz')
   const tmp = path.join(folder, require('node:crypto').randomUUID() + '.tmp')
-  const singleRounds = new Set(r.events.filter(e => e.type === 'Decision' && e.singleRound).map(e => e.decision))
+  // A project that never ran has no journal. It can still be finished or archived.
+  const events = r?.events || []
+  const singleRounds = new Set(events.filter(e => e.type === 'Decision' && e.singleRound).map(e => e.decision))
   const performance = (r?.actors || []).map(a => {
-    const byAgent = r.events.filter(e => e.actor === a.id)
+    const byAgent = events.filter(e => e.actor === a.id)
     return {
       id: a.id,
       role: a.role,
-      estimatedAccuracy: activity.voteScore(r.events, a.id),
+      estimatedAccuracy: activity.voteScore(events, a.id),
       ballots: byAgent.filter(e => e.type === 'Ballot' || (e.type === 'Initial ballot' && singleRounds.has(e.decision)))
         .length,
       submissions: byAgent.filter(e => e.type === 'Submitted').length,
       reviews: byAgent.filter(e => e.type === 'Review').length,
-      approvedTasks: r.tickets.filter(t => t.owner === a.id && t.done).length
+      approvedTasks: (r.tickets || []).filter(t => t.owner === a.id && t.done).length
     }
   })
   const created = new Date().toISOString()

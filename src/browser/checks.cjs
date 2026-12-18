@@ -645,6 +645,9 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
       else row.productFailure = true
       continue
     }
+    // A contract or frozen case was accepted on its own evidence, and the author of
+    // this batch cannot edit it. A later build must not make it reject new cases.
+    if (exact) continue
     controls.push({ row, ...controlFor(t) })
   }
   if (controls.length) {
@@ -661,7 +664,10 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
       const removedTarget =
         kind === 'omit last action' &&
         r.error?.split(' | ')[0] === 'Step ' + test.steps.length + ' · Missing ' + test.steps.at(-1)[1]
-      const detected = !r.passed && (r.assertionStep === test.steps.length || removedTarget)
+      // Without the action, an earlier assertion can fail first. The case passed with
+      // the action on every run, so that mismatch also shows that the action matters.
+      const earlier = kind === 'omit last action' && Number.isInteger(r.assertionStep)
+      const detected = !r.passed && (r.assertionStep === test.steps.length || removedTarget || earlier)
       row.control = { kind, detected: !!detected, detail: r.error }
       if (!detected)
         report.issues.push(

@@ -11,6 +11,20 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - **Code layout.** Modules are grouped by area under `src/cli`, `src/server`, `src/team`, `src/workflow`, `src/voting`, `src/browser`, `src/models`, `src/chat` and `src/storage`. Run `node src/storage/audit.cjs PROJECT_ID` instead of `node src/audit.cjs PROJECT_ID`.
 - **Documentation.** The operator guide is split into [operator guide](docs/operator-guide.md), [models](docs/models.md), [operations](docs/operations.md) and [plugins](docs/plugins.md). [Voting](docs/voting.md) is the single reference for the decision rule.
 
+- **Team edits** are refused while a project of that team is interrupted and can be resumed. Resume or discard it first. Editing the team by hand withdraws the plan Undo.
+- **Model responses** larger than 32 MB are refused.
+- **Test verification.** Contract cases and cases already frozen in the suite are not put through a negative control again. See [Corrections](docs/corrections.md).
+
+### Fixed
+
+- A test that the user confirmed must stay unchanged in later test proposals.
+- Recovery after one failed model request retries the requests it cancelled instead of replaying them as failures.
+- A session saved by an earlier version may not replay after these fixes. Discard it with `stop` and start again.
+- Activity export and import include regression suites.
+- A project that never ran can be finished or archived.
+- A question that a chat provider rejects no longer stops the inbox.
+- The dashboard shows abstentions as abstentions and keeps the project status on every tab.
+
 ### Added
 
 - **Roster proposals.** In Create team, **Ask the orchestrator** asks the orchestrator’s model for roles and counts that fit the team’s purpose. Nothing changes until you choose **Use suggested team**.
