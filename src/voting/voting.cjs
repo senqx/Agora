@@ -18,7 +18,10 @@ const protocol = 'deliberation-v2'
 // reasoned            Every ballot carries a short reason. A fix is optional.
 // escalates           Any NO opens discussion. A final ballot without approval goes to the Orchestrator.
 // rejects             Which ballots reach the author as rejections.
-const consensusPolicy = 'consensus-v7'
+// assisted            Ballots receive measured browser results as evidence card E3.
+// symmetric           80% in either direction decides at once. Only a split is discussed.
+// discussesProof      A proven NO is discussed once before the final ballot.
+const consensusPolicy = 'consensus-v8'
 const explicitSupport = { verified: true, provenBlocks: true, reasoned: true, escalates: true, rejects: 'no' }
 const policies = {
   'margin-v1': { rejects: 'not-yes' },
@@ -41,8 +44,12 @@ const policies = {
   // At least 80% explicit YES and no proven NO. Any NO opens discussion. A final ballot
   // without approval goes to the Orchestrator's resolution vote and then to the user.
   'consensus-v5': explicitSupport,
+  // v5 with measured browser results in the ballot.
   'consensus-v6': { ...explicitSupport, assisted: true },
-  [consensusPolicy]: { ...explicitSupport, assisted: true, symmetric: true }
+  // A clear majority on either side decides at once. A proven NO declines without discussion.
+  'consensus-v7': { ...explicitSupport, assisted: true, symmetric: true },
+  // v7, except that a proven NO opens the discussion. A lone unproven NO still does not.
+  [consensusPolicy]: { ...explicitSupport, assisted: true, symmetric: true, discussesProof: true }
 }
 // Sessions saved before rules were recorded behave like margin-v1 or consensus-v2.
 function policyOf(version) {
@@ -604,8 +611,12 @@ function reviewReason(policy, initial, { check, tests = [], resolutionOf, disput
     // A validated challenge blocks directly. A resolution ballot never opens another discussion.
     if (challenge || resolutionOf) return null
     const rule = ballotRule(policy, initial, disputePolicy)
-    if (policyOf(disputePolicy).symmetric)
+    if (policyOf(disputePolicy).symmetric) {
+      // The team examines the proof together. The final ballot still blocks while it stands.
+      if (policyOf(disputePolicy).discussesProof && initial.some(b => b.originalVote === 'NO' && b.proof))
+        return 'Proven objection'
       return check?.passed !== false && rule.disputed ? 'Neither side reached 80%' : null
+    }
     if (policyOf(disputePolicy).escalates) {
       if (tally(initial).no) return 'Objection'
       return rule.ratified ? null : 'Below 80% explicit support'

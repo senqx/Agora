@@ -32,24 +32,24 @@ This record explains the default software workflow. [Operating instructions](ope
 
 ## Voting
 
-The current default is `consensus-v7`. Each required voter submits a private ballot. The orchestrator does not vote. Agents see relevant evidence and anonymous arguments during review, without interim tallies or other agents' choices. [Voting](voting.md) is the operating reference.
+The current default is `consensus-v8`. Each required voter submits a private ballot. The orchestrator does not vote. Agents see relevant evidence and anonymous arguments during review, without interim tallies or other agents' choices. [Voting](voting.md) is the operating reference.
 
 | Input | Effect | Reason |
 | --- | --- | --- |
 | Explicit YES | One approval | Cite a card and explain a concrete benefit or fit in one short sentence. A new feature has no executable result yet. |
 | NO without proof | Counts toward the revision threshold. | One weak voter can notice a defect that every other voter missed. |
-| Proven NO | Requires revision immediately. | A single reproducible failure outweighs fourteen mistaken approvals. |
+| Proven NO | Opens one discussion. Requires revision if the proof still stands. | A single reproducible failure outweighs fourteen mistaken approvals. The team should see the evidence before the work returns. |
 | UNCERTAIN | Abstention. Keep the seat in the denominator. | Missing information is different from a claim the reviewer tried and failed to prove. |
 | Missing or invalid response | Incomplete ballot. Retry or recover under the session rules. | An outage provides no vote. |
 | Failed mandatory check or validated challenge | Block the affected submission. | A vote cannot fix a failed test. |
 
 **Threshold.** Require at least `ceil(0.8 × voters)` explicit YES votes, no proven NO and passing mandatory gates. The 80% threshold limits abstentions and unproven objections together. It does not establish 80% confidence. With 15 voters, 12 YES and three NO or UNCERTAIN can pass immediately. Eleven YES cannot.
 
-**Why the rule changed.** Version 3 declined eight YES and seven unproven NO votes without asking anyone, so the component returned for revision with no verified objection. Version 4 counted each unproven NO as an approval to avoid that. Then fifteen unproven NO votes passed after one discussion, and an abstention had more effect than an objection. Version 5 counts only explicit YES as approval and sends any shortfall to the orchestrator and then to the user. Existing sessions retain their recorded rule.
+**Why the rule changed.** Version 3 declined eight YES and seven unproven NO votes without asking anyone, so the component returned for revision with no verified objection. Version 4 counted each unproven NO as an approval to avoid that. Then fifteen unproven NO votes passed after one discussion, and an abstention had more effect than an objection. Version 5 counts only explicit YES as approval and sends any shortfall to the orchestrator and then to the user. Existing sessions retain their recorded rule. Version 6 added measured browser results to the ballot. Version 7 settled a clear majority on either side at once, so a lone unproven NO no longer costs a discussion. It also returned a proven NO without discussion. Version 8 discusses a proven NO once, so every voter examines the evidence and the author receives the team's assessment with the revision.
 
-**The cost of this choice.** Version 7 resolves clear majorities on either side immediately. A persistent split costs an orchestrator vote and possibly a question to the user. In exchange no decision passes against a majority that disagrees, and no unproven objection can veto alone. A real defect that nobody can demonstrate may still escape when 80% approve. Preserve every reason for the owner, improve coverage and inspect outcomes independently.
+**The cost of this choice.** A clear majority on either side decides at once. A proven NO costs one discussion, and a persistent split costs an orchestrator vote and possibly a question to the user. In exchange no decision passes against a majority that disagrees, and no unproven objection can veto alone. A lone unproven NO reaches the author as feedback without a team discussion, so a real defect that nobody can demonstrate may still escape when 80% approve. Preserve every reason for the owner, improve coverage and inspect outcomes independently.
 
-**Bound discussion.** For an ordinary decision, hold one anonymous review and a second private ballot when any voter says NO or fewer than 80% say YES. A validated challenge blocks directly. Count abstentions in the denominator. Apply the same threshold to the final ballot and to the resolution ballot.
+**Bound discussion.** For an ordinary decision, hold one anonymous review and a final private ballot when neither side reaches 80% or a voter proves a NO. A validated challenge blocks directly. Count abstentions in the denominator. Apply the same threshold to the final ballot and to the resolution ballot.
 
 **Explain both sides.** A bare YES cannot tell a reviewer what the voter understood. A proposal to add filtering can cite faster triage without proving the unbuilt feature works. A NO needs a brief reason. Suggest a correction if known. Deliver every concern to the owner even when the proposal passes. Require independent evidence before a single NO can block work. Distribute distinct reasons from both sides for inspection without names, vote labels or interim totals. Treat peer explanations as opinions. Recheck them against the proposal and tests. A valid sentence cannot guarantee comprehension.
 
