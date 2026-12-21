@@ -54,7 +54,10 @@ const format = {
 // observable, deterministic expectations cannot disagree across cases.
 // load is an action. state, near and schema read window.agora (see src/workflow/scenarios.cjs).
 function consistent(suite) {
-  const expected = new Map()
+  const expected = new Map(),
+    states = new Map()
+  const conflict = (first, second, subject) =>
+    Error('Conflicting expectations in ' + first + ' and ' + second + ' after the same actions. Check ' + subject + '.')
   for (const { name, steps } of suite) {
     const actions = []
     for (const step of steps) {
@@ -67,17 +70,22 @@ function consistent(suite) {
         const key = JSON.stringify([actions, step.slice(0, -1)])
         const prior = expected.get(key)
         const value = JSON.stringify(step.at(-1))
-        if (prior && prior.value !== value)
-          throw Error(
-            'Conflicting expectations in ' +
-              prior.name +
-              ' and ' +
-              name +
-              ' after the same actions. Check ' +
-              target +
-              '.'
-          )
+        if (prior && prior.value !== value) throw conflict(prior.name, name, target)
         expected.set(key, { name, value })
+        // A state value also fixes every path inside it, such as board.0.2 inside board.0.
+        if (op === 'state') {
+          const sequence = JSON.stringify(actions)
+          const seen = states.get(sequence) || []
+          const current = { name, path: target, value: step[2] }
+          for (const other of seen) {
+            const [outer, inner] = other.path.length < target.length ? [other, current] : [current, other]
+            if (!inner.path.startsWith(outer.path + '.')) continue
+            let derived = outer.value
+            for (const part of inner.path.slice(outer.path.length + 1).split('.')) derived = derived?.[part]
+            if (JSON.stringify(derived) !== JSON.stringify(inner.value)) throw conflict(other.name, name, inner.path)
+          }
+          states.set(sequence, [...seen, current])
+        }
       }
     }
   }

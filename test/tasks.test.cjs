@@ -144,6 +144,19 @@ test('Contract steps read window.agora in the browser and report what they obser
       ]),
     /Conflicting expectations/
   )
+  // A whole row and a cell inside it must agree after the same actions.
+  const row = { id: 'B1', title: 'Row', given: given([2, 2, 0, 0]), when: [{ key: 'ArrowLeft' }] }
+  assert.throws(
+    () =>
+      scenarios.validateSpec({
+        contract: example.contract,
+        scenarios: [
+          { ...row, then: [{ state: 'board.0', equals: [4, 4, 0, 0] }] },
+          { ...row, id: 'B2', then: [{ state: 'board.0.2', equals: 4 }] }
+        ]
+      }),
+    /Conflicting expectations in B1 Row and B2 Row after the same actions\. Check board\.0\.2\./
+  )
 })
 
 const wait = async (hub, condition, id = 1) => {
@@ -200,6 +213,7 @@ test(
 
     const models = ['gpt-orchestrator', 'gpt-one', 'claude-two', 'qwen-three', 'claude-four', 'gpt-five']
     const calls = []
+    const expected = scenarios.validateSpec(example).scenarios.map(s => scenarios.expectedValue(s))
     let builds = 0
     const hidden = [
       {
@@ -233,6 +247,10 @@ test(
       const system = messages[0].content
       const reply = [
         ['Turn the brief into executable acceptance tests', () => example],
+        // The independent check disagrees with A1, so the orchestrator rechecks its draft once.
+        ['Predict results from the brief', () => ({ values: expected.map((value, i) => (i ? value : [0, 0, 0, 0])) })],
+        // The independent check disagrees with A1 once, so the orchestrator rechecks its draft.
+        ['Predict results from the brief', () => ({ values: expected.map((value, i) => (i ? value : [0, 0, 0, 0])) })],
         ['Write one complete standalone HTML page', () => (builds++ ? page : page.replace(slide, cascade))],
         ['Write acceptance scenarios from the brief', () => ({ scenarios: hidden })],
         ['Find behavior the tests miss', () => ({ scenarios: [exploratory] })],
@@ -281,6 +299,9 @@ test(
     const events = done.events.filter(e => e.session === 1)
     assert.equal(done.status, 'Ready for inspection', JSON.stringify(events.at(-1)))
     assert.equal(done.sessions[0].workflowPolicy, 'tasks-v1')
+    // The cross-check came from another model family than the orchestrator and led to one recheck.
+    assert.equal(events.find(e => e.type === 'Investigating' && e.stage === 'Acceptance tests').actor, 3)
+    assert.equal(events.filter(e => e.type === 'Preparing' && e.stage === 'Acceptance tests').length, 2)
 
     // Developers rotate: the first build has the cascade defect, the second developer fixes it.
     const submitted = events.filter(e => e.type === 'Submitted')

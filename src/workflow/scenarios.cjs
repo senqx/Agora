@@ -7,6 +7,7 @@
 //   keys, controls             user actions a test may perform
 //   display                    visible elements a test may read
 // A scenario uses only the contract, so a tester can write it without the code.
+const { consistent } = require('../browser/checks.cjs')
 const limits = { scenarios: 24, steps: 40, title: 120, load: 2000, path: 120, selector: 120 }
 const types = ['object', 'array', 'number', 'integer', 'string', 'boolean', 'null']
 const keywords = [
@@ -244,11 +245,13 @@ function validateScenario(s, contract) {
   check(compile(s).steps.length <= limits.steps, at + ' has too many steps.')
   return s
 }
-// Expand and check a list of scenarios against the contract. Ids must be unique.
+// Expand and check a list of scenarios against the contract. Ids must be unique and
+// scenarios with the same actions cannot expect different results.
 function validateScenarios(scenarios, contract) {
   const rows = expand(scenarios)
   for (const s of rows) validateScenario(s, contract)
   check(new Set(rows.map(s => s.id)).size === rows.length, 'Scenario ids must be unique.')
+  consistent(rows.map(compile))
   return rows
 }
 function validateSpec(spec) {

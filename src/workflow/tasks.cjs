@@ -207,6 +207,87 @@ async function tasks({
     return answer
   }
 
+  const engineers = actors.filter(a => /engineer|develop|programmer/i.test(a.role))
+  const developers = engineers.length ? engineers : actors
+  // Prefer an agent from another model family, so the same blind spots do not write and check the work.
+  function choose(exclude, role) {
+    const families = new Set(exclude.map(familyOf))
+    const candidates = actors.filter(a => !exclude.includes(a))
+    const fresh = candidates.filter(a => !families.has(familyOf(a)))
+    const pool = fresh.length ? fresh : candidates
+    return pool.find(a => role.test(a.role)) || pool[0]
+  }
+  // When some agents are not developers, the tester comes from those agents.
+  const tester = choose(developers.length < actors.length ? developers : [developers[0]], /test|qa/i)
+  const system = (agent, task) => 'You are A' + agent.id + ', ' + agent.role + '. ' + task
+
+  async function draft(request) {
+    event('Preparing', 'Drafting acceptance tests', { actor: 0, stage: 'Acceptance tests' })
+    const spec = await askJson(
+      orchestrator,
+      'Acceptance tests',
+      'You are the orchestrator of a software team. Turn the brief into executable acceptance tests. Return only JSON.',
+      goal + '\n\n' + scenarios.guide + '\n\n' + acceptanceRules + request,
+      8000,
+      value => {
+        const spec = { contract: value?.contract, scenarios: value?.scenarios }
+        scenarios.validateSpec(spec)
+        return spec
+      },
+      3
+    )
+    if (!spec)
+      blocked(
+        'The orchestrator could not write valid acceptance tests. Supply them with node agora.cjs tests ' +
+          p.id +
+          ' FILE.json or simplify the brief.'
+      )
+    return spec
+  }
+  // An agent from another model family predicts the last expected value of every scenario
+  // without seeing it. Returns one line for each disagreement.
+  async function crossCheck(spec) {
+    const rows = scenarios.validateSpec(spec).scenarios
+    const checker = choose([orchestrator], /test|qa|review/i)
+    event('Investigating', 'Predicting the expected results of the draft without seeing them', {
+      actor: checker.id,
+      stage: 'Acceptance tests'
+    })
+    const values = await askJson(
+      checker,
+      'Acceptance tests',
+      system(
+        checker,
+        'Predict results from the brief and the contract. You cannot see the expected values. Return only JSON.'
+      ),
+      goal +
+        '\n\nContract: ' +
+        JSON.stringify(spec.contract) +
+        '\n\nScenarios:\n' +
+        rows.map(s => scenarios.render(s, true)).join('\n') +
+        '\n\nFor each scenario in order, which value replaces "?"? Return {"values":[VALUE, ...]} with ' +
+        rows.length +
+        ' values.',
+      2000,
+      value => {
+        if (!Array.isArray(value?.values) || value.values.length !== rows.length)
+          throw Error('Return ' + rows.length + ' values in scenario order.')
+        return value.values
+      }
+    )
+    if (!values) return []
+    return rows.flatMap((s, i) =>
+      scenarios.matches(s, values[i], scenarios.expectedValue(s))
+        ? []
+        : [
+            s.id +
+              ': the draft expects ' +
+              JSON.stringify(scenarios.expectedValue(s)) +
+              ', the check predicts ' +
+              JSON.stringify(values[i])
+          ]
+    )
+  }
   // Acceptance tests come from the project, unless this session adds a request to the brief.
   async function acceptance() {
     if (tests && !session.direction) {
@@ -225,25 +306,17 @@ async function tasks({
         '\nUpdate them for the additional request in the brief. Keep the scenarios that still apply.'
       : ''
     for (;;) {
-      event('Preparing', 'Drafting acceptance tests', { actor: 0, stage: 'Acceptance tests' })
-      const spec = await askJson(
-        orchestrator,
-        'Acceptance tests',
-        'You are the orchestrator of a software team. Turn the brief into executable acceptance tests. Return only JSON.',
-        goal + '\n\n' + scenarios.guide + '\n\n' + acceptanceRules + request,
-        8000,
-        value => {
-          const spec = { contract: value?.contract, scenarios: value?.scenarios }
-          scenarios.validateSpec(spec)
-          return spec
-        },
-        3
-      )
-      if (!spec)
-        blocked(
-          'The orchestrator could not write valid acceptance tests. Supply them with node agora.cjs tests ' +
-            p.id +
-            ' FILE.json or simplify the brief.'
+      let spec = await draft(request)
+      // Correct the expectations an independent agent disagrees with before you see them.
+      const disputed = await crossCheck(spec)
+      if (disputed.length)
+        spec = await draft(
+          request +
+            '\n\nYour draft:\n' +
+            JSON.stringify(spec) +
+            '\nAn independent check predicted different results:\n' +
+            disputed.join('\n') +
+            '\nRecheck each one against the brief and the load fields. Correct the wrong expectations and keep the right ones.'
         )
       event('Acceptance scenarios', JSON.stringify(spec, null, 2), { actor: 0 })
       const rows = scenarios.validateSpec(spec).scenarios
@@ -304,18 +377,6 @@ async function tasks({
   ]
   let pending = []
   let explored = false
-  const engineers = actors.filter(a => /engineer|develop|programmer/i.test(a.role))
-  const developers = engineers.length ? engineers : actors
-  // Prefer an agent from another model family, so the same blind spots do not write and check the work.
-  function choose(exclude, role) {
-    const families = new Set(exclude.map(familyOf))
-    const candidates = actors.filter(a => !exclude.includes(a))
-    const fresh = candidates.filter(a => !families.has(familyOf(a)))
-    const pool = fresh.length ? fresh : candidates
-    return pool.find(a => role.test(a.role)) || pool[0]
-  }
-  const tester = choose([developers[0]], /test|qa/i)
-  const system = (agent, task) => 'You are A' + agent.id + ', ' + agent.role + '. ' + task
   const covered = () =>
     binding
       .filter(b => b.scenario)

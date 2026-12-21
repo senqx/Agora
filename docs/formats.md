@@ -117,6 +117,7 @@ Every reply is checked before it is used. JSON may be wrapped in a Markdown fenc
 | Who | Reply |
 | --- | --- |
 | Orchestrator, acceptance draft | `{"contract":{…},"scenarios":[…]}` with 6 to 16 scenarios. Three attempts. |
+| Acceptance check | `{"values":[…]}`, one predicted value for the last expectation of each scenario, in order. |
 | Developer | One complete HTML document with inline CSS and JavaScript and no external resources. Nothing before or after it. Two attempts per build. |
 | Tester, hidden scenarios | `{"scenarios":[…]}` with 1 to 4 scenarios, each with exactly one expectation. |
 | Reviewer, exploratory scenario | `{"scenarios":[…]}` with exactly one scenario and one expectation. |
