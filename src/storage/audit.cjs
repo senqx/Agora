@@ -49,7 +49,10 @@ function audit(id) {
           assert(
             t.passes === 0 &&
               t.failures.length === p.repetitions &&
-              ['reference', 'contract', 'operator'].includes(t.basis)
+              (['reference', 'contract', 'operator'].includes(t.basis) ||
+                (t.basis === 'reproduction' &&
+                  new Set(t.failures).size === 1 &&
+                  p.cases.some(c => c.passes === p.repetitions)))
           )
           // An operator-upheld failure needs the recorded decision that kept the test.
           if (t.basis === 'operator')
@@ -185,7 +188,24 @@ function audit(id) {
     q.challenge = e
   }
   // Every executed suite was approved, by a vote, a verified challenge or a baseline.
+  const guardBySession = new Map()
   function checkTests(e) {
+    if (e.type === 'Repair checks') {
+      const guard = guardBySession.get(e.session)
+      assert(guard && guard.digest === e.baseDigest && guard.version === e.baseVersion, 'Wrong repair baseline')
+      assert.equal(e.proof.suiteHash, guard.suiteHash)
+      assert.equal(e.proof.digest, e.digest)
+      const submitted = r.events.find(
+        v => v.type === 'Submitted' && v.session === e.session && v.version === e.version && v.id < e.id
+      )
+      assert.equal(submitted?.digest, e.digest)
+      assert.equal(submitted?.baseDigest, guard.digest)
+      assert.deepEqual(
+        checks.compareRepair(guard.baseline, e.proof),
+        { comparison: e.comparison, passed: e.passed },
+        'Incorrect repair verdict'
+      )
+    }
     if (e.type === 'Test verification') verifyCandidate(e)
     if (e.type === 'Tests approved' && verifiedSessions.has(e.session)) {
       // A resumed integration may reuse the previously approved regression suite.
@@ -225,6 +245,28 @@ function audit(id) {
       )
       assert.equal(proof.proof.digest, e.authority.digest)
       assert.equal(proof.proof.suiteHash, e.suiteHash)
+      if (e.repair) {
+        const file = storage.safe(
+          'projects',
+          String(id),
+          'artifacts',
+          String(e.session),
+          'repair-v' + e.version + '.json'
+        )
+        assert.equal(checks.hash(fs.readFileSync(file, 'utf8')), e.suiteHash, 'Repair checks changed')
+        assert.equal(e.digest, proof.proof.digest)
+        assert.equal(e.version, proof.version)
+        assert(
+          proof.proof.cases.some(c => c.basis === 'reproduction'),
+          'Missing reproduced failure'
+        )
+        guardBySession.set(e.session, {
+          digest: e.digest,
+          version: e.version,
+          suiteHash: e.suiteHash,
+          baseline: proof.proof.cases.map(c => ({ name: c.name, passed: !c.productFailure }))
+        })
+      }
     }
   }
   // An incomplete resolution vote is recorded once and never counted.
@@ -545,7 +587,7 @@ function audit(id) {
   function checkFiles(e) {
     if (e.type === 'Documentation approved') {
       const doc = fs.readFileSync(
-        storage.dir('projects', String(id), 'artifacts', String(e.session), 'README.md'),
+        storage.safe('projects', String(id), 'artifacts', String(e.session), 'README.md'),
         'utf8'
       )
       const vote = [...rounds.values()].findLast(q => q.session === e.session && !q.resolutionOf)

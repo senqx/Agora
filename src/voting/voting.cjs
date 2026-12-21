@@ -518,7 +518,10 @@ function packet(goal, evidence, check, tests, direction = '') {
             ? t.verification.productFailure
               ? t.verification.basis === 'operator'
                 ? 'VERIFIED · operator-confirmed product failure'
-                : 'VERIFIED · reference-backed product failure'
+                : t.verification.basis === 'reproduction'
+                  ? 'REPRODUCED · verify expectation against the brief · ' +
+                    String(t.verification.failures[0]).slice(0, 200)
+                  : 'VERIFIED · reference-backed product failure'
               : 'VERIFIED · repeated and control detected'
             : t.passed === null
               ? 'PLANNED'

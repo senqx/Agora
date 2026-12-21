@@ -736,7 +736,10 @@ test(
     const late = await suspend()
     const submission = late.events.find(e => e.type === 'Submitted')
     assert(submission?.digest)
+    const repairFile = id => load('storage').safe('projects', String(id), 'artifacts', '1', 'repair-v1.json')
+    fs.writeFileSync(repairFile(1), '[]', { flag: 'wx' })
     const current = hub.exportActivity(1)
+    assert(current.data.files.some(f => f.name === 'repair-v1.json' && f.body === '[]'))
     assert(current.data.files.some(f => f.name === 'v1.html'))
     const buildStep = hub.exportActivity(1, submission.id)
     assert.equal(buildStep.data.journal.events.at(-2).type, 'Submitted')
@@ -746,6 +749,10 @@ test(
     const fork = copy.hub.openActivity({ bundle: JSON.parse(JSON.stringify(current)), name: 'Gamma' })
     assert.equal(fork.team, 1)
     assert.equal(fork.project, 2)
+    assert.equal(
+      fs.readFileSync(copy.load('storage').safe('projects', '2', 'artifacts', '1', 'repair-v1.json'), 'utf8'),
+      '[]'
+    )
     const calls = final
     await copy.hub.projectRuntime({ op: 'recover', project: 2, session: 1, registry: true })
     await wait(copy.hub, r => !copy.hub.liveRuns.size && !r.running, 2)

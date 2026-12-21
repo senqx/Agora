@@ -321,6 +321,8 @@ async function contract(mode, project, operator) {
   const revise = mode === 'stageRevised'
   const checked = revise || separate || mode === 'stageContract'
   let draftCount = 0
+  const protectedRun = mode === 'stageProtected'
+  const direct = mode === 'stageDirect' || protectedRun
   const staged = mode.startsWith('stage')
   const assisted = staged || mode === 'helpers' || mode === 'alternatives'
   const service = http.createServer(async (req, res) => {
@@ -555,11 +557,13 @@ async function contract(mode, project, operator) {
             actions: [{ kind: 'click', selector: '#' + id }],
             assertion: { kind: 'text', selector: '#out', expected: String(n) }
           })
-          const cases = cmd.includes('Explore an untested')
-            ? [scenario('edge', 3)]
-            : cmd.includes('Focus on newly')
-              ? [scenario('reset', 0), scenario('double', 2)]
-              : [scenario('add', 1), scenario('plus', 1)]
+          const cases = cmd.includes('Reproduce the reported defect')
+            ? [scenario('defect', 1), scenario('preserve', 2)]
+            : cmd.includes('Explore an untested')
+              ? [scenario('edge', 3)]
+              : cmd.includes('Focus on newly')
+                ? [scenario('reset', 0), scenario('double', 2)]
+                : [scenario('add', 1), scenario('plus', 1)]
           if (mode === 'stageRouting') for (const c of cases) c.fixture = { value: 0 }
           if (['stageReport', 'stageUnknown'].includes(mode) && !layoutAttempts++)
             content =
@@ -630,6 +634,19 @@ async function contract(mode, project, operator) {
         evidence: 'E2',
         correction: 'Correct the result.'
       })
+    if (
+      protectedRun &&
+      input[0].content.startsWith('All supplied documents') &&
+      cmd.includes('Does this pilot implement') &&
+      cmd.includes('Widget 1')
+    )
+      content = JSON.stringify({
+        vote: 'NO',
+        kind: 'concern',
+        reason: 'Increment fails.',
+        evidence: 'E2',
+        correction: 'Fix increment.'
+      })
     if (mode === 'stageChallenge' && input[0].content.includes('submit NO kind challenge') && !challenged) {
       challenged = true
       content = JSON.stringify({
@@ -666,7 +683,7 @@ async function contract(mode, project, operator) {
     })
   })
   await new Promise(ok => service.listen(0, '127.0.0.1', ok))
-  const actors = Array.from({ length: mode === 'stageDirect' ? 7 : 21 }, (_, i) => ({
+  const actors = Array.from({ length: direct ? 7 : 21 }, (_, i) => ({
     role: i === 0 ? 'Engineer' : i === 1 ? 'Tester' : 'Designer',
     id: i + 1,
     brief: 'Test only'
@@ -683,7 +700,7 @@ async function contract(mode, project, operator) {
     }))
   }
   if (staged) session.staged = true
-  if (mode === 'stageDirect')
+  if (direct)
     Object.assign(session, {
       authorPolicy: 'single-v1',
       pilotPolicy: 'direct-v1',
@@ -694,19 +711,12 @@ async function contract(mode, project, operator) {
   if (separate) session.criteriaPolicy = 'criteria-v2'
   if (revise || separate) session.pilotPolicy = 'reviewable-v1'
   if (checked) session.componentPolicy = 'contract-v1'
-  if (
-    checked ||
-    mode === 'stageDirect' ||
-    mode === 'stageInterfaces' ||
-    ['stageConsensus', 'stageChallenge'].includes(mode)
-  ) {
+  if (checked || direct || mode === 'stageInterfaces' || ['stageConsensus', 'stageChallenge'].includes(mode)) {
     session.planPolicy = 'collective-v1'
     session.votingProtocol = deliberation.protocol
     session.votingPolicy =
-      mode === 'stageDirect' || separate || ['stageConsensus', 'stageChallenge'].includes(mode)
-        ? 'consensus'
-        : 'adaptive'
-    if (mode === 'stageDirect' || separate || ['stageConsensus', 'stageChallenge'].includes(mode))
+      direct || separate || ['stageConsensus', 'stageChallenge'].includes(mode) ? 'consensus' : 'adaptive'
+    if (direct || separate || ['stageConsensus', 'stageChallenge'].includes(mode))
       Object.assign(session, {
         evidencePolicy: 'executable-v1',
         orchestrated: !separate,
@@ -785,6 +795,16 @@ async function contract(mode, project, operator) {
         { name: test.name, passed: true }
       ]
     }
+    if (protectedRun && options?.preflight)
+      return JSON.parse(s).map(t => {
+        const failed =
+          options.negativeControl ||
+          (h.includes('Widget 1') && t.name === 'defect') ||
+          (h.includes('Widget 2') && t.name === 'preserve')
+        return failed
+          ? { name: t.name, passed: false, assertionStep: t.steps.length, error: 'Unexpected text' }
+          : { name: t.name, passed: true }
+      })
     if (mode === 'stageRouting' && options?.preflight && h.includes('Widget 1'))
       return JSON.parse(s).map(t => ({
         name: t.name,
@@ -3042,4 +3062,140 @@ test('Pilot revision replaces the rejected example in both cards and preserves p
   }
   assert.ok(messages.some(m => m.includes('Review one proposed scope') && m.includes('embeds the helper scripts')))
   assert.equal(events.filter(e => e.type === 'Stage plan' && e.revised).length, 1)
+})
+
+test('Numbered patches use immutable line addresses and reject unsafe changes', () => {
+  const changes = require('../src/workflow/changes.cjs')
+  const lines = [
+    'first',
+    '  repeat();',
+    '  repeat();',
+    'stay',
+    'end',
+    'untouched',
+    'more',
+    'extra',
+    'still here',
+    'last'
+  ]
+  const source = lines.join('\n')
+  const [grant] = changes.reserve('index.html', source, [{ owner: 1, start: 2, end: 5 }])
+  const apply = (edits, base = source, owner = 1) => changes.applyLines(base, grant, owner, JSON.stringify({ edits }))
+  const second = { start: 3, end: 3, after: '  updated();\n  again();' }
+  const tail = { start: 4, end: 5, after: 'done' }
+  assert.equal(apply([second, tail]).html, [...lines.slice(0, 2), second.after, 'done', ...lines.slice(5)].join('\n'))
+  assert.throws(() => apply([second], source + '!', 1), /Stale/)
+  assert.throws(() => apply([second], source, 2), /owner/)
+  const single = edits => changes.applyLines(source, grant, 1, JSON.stringify({ edits }), true)
+  assert.deepEqual(single([{ line: 3, after: second.after }]), apply([second]))
+  assert.throws(() => single([second]), /range/)
+  const blank = source.replace('stay', '')
+  const [blankGrant] = changes.reserve('index.html', blank, [{ owner: 1 }])
+  const insertion = { start: 4, end: 4, after: 'new line' }
+  const insert = edits => changes.applyLines(blank, blankGrant, 1, JSON.stringify({ edits }))
+  assert.equal(insert([insertion]).html, source.replace('stay', 'new line'))
+  assert.throws(() => insert([insertion, insertion]), /Overlapping/)
+  const unchanged = { start: 2, end: 2, after: lines[1] }
+  assert.deepEqual(apply([unchanged, second]), apply([second]))
+  assert.deepEqual(apply([{ ...unchanged, after: lines[1].trim() }, second]), apply([second]))
+  assert.throws(() => apply([unchanged]), /Unchanged/)
+  assert.throws(() => apply([{ start: 1, end: 1, after: lines[0] }, second]), /outside/)
+  assert.throws(() => apply([second, second]), /Overlapping/)
+  assert.throws(() => apply([{ ...second, start: 1 }]), /outside/)
+  assert.throws(() => apply([{ ...second, end: 42 }]), /range/)
+  assert.throws(() => apply([{ ...second, after: '3|x' }]), /prefix/)
+  assert.throws(() => apply([{ ...second, after: '<html>' }]), /wrapper/)
+})
+
+test('Direct corrections protect the original pilot and never offer a regression for voting', async () => {
+  const c = await contract('stageProtected')
+  assert.ifError(c.error)
+  const builds = c.events.filter(e => e.type === 'Submitted')
+  assert.equal(builds.length, 3)
+  const repairVote = c.events.find(e => e.type === 'Voting' && e.question.startsWith('Do these tests reproduce'))
+  assert.match(repairVote.cards.E4, /REPRODUCED/)
+  assert.doesNotMatch(repairVote.cards.E4, /reference-backed/)
+  const gate = c.events.filter(e => e.type === 'Repair checks')
+  assert.deepEqual(
+    gate.map(e => e.passed),
+    [false, true]
+  )
+  assert.deepEqual(gate[0].comparison.regressed, ['preserve'])
+  assert.deepEqual(gate[0].comparison.fixed, ['defect'])
+  assert.equal(builds[2].baseDigest, builds[0].digest)
+  assert.ok(!c.events.some(e => e.type === 'Voting' && e.check?.digest === builds[1].digest))
+  assert.ok(c.events.some(e => e.type === 'Voting' && e.check?.digest === builds[2].digest && e.id > gate[1].id))
+  assert.ok(c.events.some(e => e.type === 'Tests approved' && e.repair && e.id < builds[1].id))
+  assert.ok(c.events.some(e => e.type === 'Test results' && e.results.some(t => t.name === 'preserve')))
+})
+
+test('Real browser distinguishes a repaired pilot from a regression and a missing control', async t => {
+  const checks = require('../src/browser/checks.cjs')
+  if (!checks.browser()) return t.skip('Install a supported browser')
+  const suite = JSON.stringify(
+    ['increase', 'reset'].map((id, i) => ({
+      name: id,
+      steps: [
+        ['click', '#' + id],
+        ['text', '#value', i ? '0' : '2']
+      ]
+    }))
+  )
+  const page = (add, reset) =>
+    '<button id="increase" onclick="document.querySelector(\'#value\').textContent=' +
+    add +
+    '">Increase</button><button id="reset" onclick="document.querySelector(\'#value\').textContent=' +
+    reset +
+    '">Reset</button><output id="value">1</output>'
+  const check = (source, reproduction = false) =>
+    checks.verifyTests({ suite, source, run: checks.run, signal: new AbortController().signal, reproduction })
+  const original = await check(page(1, 0), true)
+  assert.ok(original.eligible, original.issues.join(' '))
+  const baseline = original.cases.map(c => ({ name: c.name, passed: !c.productFailure }))
+  assert.deepEqual(
+    baseline.map(c => c.passed),
+    [false, true]
+  )
+  const broken = checks.compareRepair(baseline, await check(page(2, 1)))
+  assert.equal(broken.passed, false)
+  assert.deepEqual(broken.comparison.regressed, ['reset'])
+  const fixed = await check(page(2, 0))
+  assert.equal(checks.compareRepair(baseline, fixed).passed, true)
+  fixed.cases[0].control.detected = false
+  assert.equal(checks.compareRepair(baseline, fixed).passed, false)
+  const missing = await check(page(1, 0).replace('id="increase"', 'id="absent"'), true)
+  assert.equal(missing.eligible, false)
+})
+
+test('Audit checks the pilot repair verdict and the exact approved file', async t => {
+  const { root, load } = installation(t)
+  const path = require('node:path')
+  const folder = path.join(root, 'data', 'projects/1/artifacts/1')
+  fs.mkdirSync(folder, { recursive: true })
+  const { events, error, session } = await contract('stageProtected', {
+    id: 1,
+    write: (name, s) => fs.writeFileSync(path.join(folder, name), s, { flag: 'wx' })
+  })
+  assert.ifError(error)
+  const now = new Date().toISOString()
+  const save = () =>
+    fs.writeFileSync(
+      load('storage').journal(1),
+      JSON.stringify({
+        project: 1,
+        sessions: [{ ...session, start: now, testVerification: 'executable-v1' }],
+        actors: Array.from({ length: 7 }, (_, i) => ({ id: i + 1 })),
+        events: events.map(e => ({ ...e, time: now }))
+      })
+    )
+  save()
+  load('audit').audit(1)
+  const gate = events.find(e => e.type === 'Repair checks')
+  gate.passed = true
+  save()
+  assert.throws(() => load('audit').audit(1), /Incorrect repair verdict/)
+  gate.passed = false
+  save()
+  fs.appendFileSync(path.join(folder, 'repair-v1.json'), ' ')
+  assert.throws(() => load('audit').audit(1), /Repair checks changed/)
 })

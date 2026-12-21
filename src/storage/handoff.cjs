@@ -14,7 +14,7 @@ const format = 'agora-activity-1'
 // A promoted challenge is stored as regression-N.json. Its approval event names the
 // file, so an activity file without it cannot be restored.
 const safeArtifact =
-  /^(?:v[1-9]\d*\.(?:html|checks\.json)|(?:stage|regression)-[1-9]\d*\.json|acceptance\.json|README\.md)$/
+  /^(?:v[1-9]\d*\.(?:html|checks\.json)|(?:stage-|regression-|repair-v)[1-9]\d*\.json|acceptance\.json|README\.md)$/
 function bundle(p, r) {
   check(r?.recovery, 'Only current or interrupted sessions have a recovery checkpoint.')
   // Work with a copy from disk. A live team keeps its lock and its pending questions.
@@ -127,6 +127,10 @@ function inspect(bundle) {
       'Invalid artifact'
     )
     names.add(key)
+  }
+  for (const e of r.events.filter(e => e.type === 'Tests approved' && e.repair)) {
+    const suite = files.find(f => f.session === e.session && f.name === 'repair-v' + e.version + '.json')
+    check(suite && sha(suite.body) === e.suiteHash, 'Repair checks missing or changed.')
   }
   for (const e of r.events.filter(e => e.type === 'Submitted')) {
     const source = files.find(f => f.session === e.session && f.name === 'v' + e.version + '.html')

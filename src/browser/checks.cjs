@@ -575,7 +575,16 @@ function controlFor(test) {
 }
 // upheld lists cases the operator confirmed after the tester maintained a
 // failing expectation. Like a contract, it is evidence independent of the build.
-async function verifyTests({ suite, source, run, signal, contracts = [], reference, upheld = new Set() }) {
+async function verifyTests({
+  suite,
+  source,
+  run,
+  signal,
+  contracts = [],
+  reference,
+  upheld = new Set(),
+  reproduction = false
+}) {
   const cases = consistent(parse(suite))
   consistent([...contracts, ...cases])
   const digest = hash(source),
@@ -629,7 +638,11 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
     if (!passed) {
       // A setup error can occur at the last step without ever evaluating its assertion.
       const mismatch = samples.every(x => x.assertionStep === t.steps.length)
-      if (held && !mismatch) {
+      // A reproducible mismatch is a proposed expectation until the team approves it.
+      if (reproduction && !exact && mismatch && new Set(row.failures).size === 1 && samples.every(x => x.error)) {
+        row.basis = 'reproduction'
+        row.productFailure = true
+      } else if (held && !mismatch) {
         report.issues.push(t.name + ' did not reproduce the confirmed assertion. Check the test setup.')
       } else if (!exact && !prior && !held) {
         report.issues.push(
@@ -687,10 +700,34 @@ async function verifyTests({ suite, source, run, signal, contracts = [], referen
         )
     }
   }
+  if (reproduction) {
+    if (!report.cases.some(c => c.basis === 'reproduction'))
+      report.issues.push('Reproduce the reported defect with a stable final assertion failure.')
+    if (!report.cases.some(c => c.passes === repetitions)) report.issues.push('Include a working behavior to preserve.')
+  }
   report.eligible = report.issues.length === 0
   return report
 }
+// Compare by position and name. A passing assertion is useful only when it
+// also detects the missing action or an intentionally wrong expectation.
+function compareRepair(baseline, proof) {
+  const results = proof.cases.map(c => ({
+    name: c.name,
+    passed: c.passes === proof.repetitions && c.control?.detected === true
+  }))
+  const comparison = compare(baseline, results)
+  return {
+    comparison,
+    passed:
+      proof.eligible &&
+      proof.repetitions === repetitions &&
+      !proof.issues.length &&
+      comparison.improved &&
+      results.every(c => c.passed)
+  }
+}
 module.exports = {
+  compareRepair,
   consistent,
   caseKey,
   keepTest,

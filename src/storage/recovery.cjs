@@ -239,6 +239,10 @@ function recorder(r, restoring, signal) {
     setImmediate(step)
   }
   return {
+    // New optional events must not change the requests replayed from old checkpoints.
+    nextIs(type) {
+      return replaying && next()?.type === type
+    },
     get replaying() {
       return replaying
     },
