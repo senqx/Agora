@@ -131,7 +131,7 @@ Agora renumbers team-written scenarios as `H<session>.<n>` for hidden tests and 
 A task is a ticket in **Tasks** with a title, an owner and a description. Build tasks list what must pass. A repair task lists each failing scenario in text form with the observed result, so it states the expectation, the steps to reproduce and the test that must pass.
 
 ```text
-Make these scenarios pass and keep every other scenario passing.
+Fix these problems and keep every scenario passing.
 A2 · A tile merges only once per move
   Given board [[2,2,2,2],[0,0,0,0],[0,0,0,0],[0,0,0,0]], spawn false
   When pressing ArrowLeft
@@ -143,7 +143,7 @@ A review objection appears as `Reviewer: …` with the voter's reason. A task en
 
 ## Ballots
 
-Voters answer one question with a private JSON ballot. Each ballot cites one evidence card: `E1` requirements, `E2` the submission, `E3` measured browser results and `E4` tests when present. A reason has at most 220 characters.
+Voters answer one question with a private JSON ballot. Each ballot cites one evidence card: `E1` requirements, `E2` the submission, `E3` measured browser results and `E4` tests when present. Agora keeps the first 220 characters of a reason.
 
 ```json
 {"vote":"YES","evidence":"E2","reason":"Merges, scoring and game over follow the brief."}

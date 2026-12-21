@@ -1078,6 +1078,18 @@ test('Compact ballots require a real citation and preserve objections, uncertain
   const objection = read({ ...no, required: 'x'.repeat(139) })
   assert.equal(objection.required.length, 139)
   assert(!approved([objection]))
+  // A long reason keeps its first 220 characters instead of costing a second review.
+  const verbose = voting.classify(
+    JSON.stringify({ vote: 'YES', evidence: 'E2', reason: 'The proposal fits. '.repeat(20) }),
+    cards,
+    [],
+    false,
+    cards.E2,
+    true,
+    'consensus-v8'
+  )
+  assert.equal(verbose.reason.length, 220)
+  assert.equal(verbose.yes, true)
 })
 
 test('A failed ballot can resume in the same session without repeating completed votes', async t => {

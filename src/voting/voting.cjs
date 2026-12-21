@@ -290,10 +290,10 @@ function decode(raw) {
 function parse(raw, ids, discussion = false, optionalCorrection = false) {
   const x = typeof raw === 'string' ? decode(raw) : raw
   if (!ids.includes(x?.evidence)) throw Error('Cite an available evidence ID.')
-  const reason = typeof x.reason === 'string' ? x.reason.trim() : ''
+  // Keep the start of a long reason. A retry would resend the whole submission to the voter.
+  const reason = typeof x.reason === 'string' ? x.reason.trim().slice(0, 220).trimEnd() : ''
   if (
     reason.length < 3 ||
-    reason.length > 220 ||
     !/\p{L}/u.test(reason) ||
     /^(?:yes|no|agree|disagree|unsure|n\/a|none|ok|reject|approve|unknown)[.! ]*$/i.test(reason)
   )

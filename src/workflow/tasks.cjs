@@ -773,7 +773,7 @@ async function tasks({
       previous ? 'Repair v' + previous.version : 'Build',
       developer,
       problems.length
-        ? 'Make these scenarios pass and keep every other scenario passing.\n' + problems.join('\n')
+        ? 'Fix these problems and keep every scenario passing.\n' + problems.join('\n')
         : 'Build the page from the brief so that every acceptance scenario passes.'
     )
     event('Working', previous ? 'Repairing v' + previous.version : 'Building the first version', {

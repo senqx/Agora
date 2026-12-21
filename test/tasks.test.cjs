@@ -332,7 +332,10 @@ test(
     assert.match(firstResults.text, /H1\.1 verified and now binding/)
     const repair = done.tickets.find(t => t.title === 'Repair v1')
     assert.equal(repair.owner, 2)
-    assert.match(repair.description, /A2 · A tile merges only once per move\n {2}Given board/)
+    assert.match(
+      repair.description,
+      /^Fix these problems and keep every scenario passing\.\nA2 · A tile merges only once per move\n {2}Given board/
+    )
     // The hidden test came from another model family than both developers.
     assert.equal(events.find(e => e.type === 'Test drafted').actor, 3)
     const triage = events.find(e => e.type === 'Triage')
