@@ -355,6 +355,7 @@ test(
       regression.scenarios.map(s => s.id),
       ['A1', 'A2', 'A3.1', 'A3.2', 'A3.3', 'A3.4', 'A4', 'A5', 'A6', 'A7', 'H1.1', 'X1.1']
     )
+    assert.deepEqual(regression.added, ['H1.1', 'X1.1'])
     const suite = fs.readFileSync(path.join(artifacts, 'acceptance.json'), 'utf8')
     assert.equal(checks.hash(suite), events.find(e => e.type === 'Tests approved').suiteHash)
     assert.ok(fs.existsSync(path.join(artifacts, 'README.md')))

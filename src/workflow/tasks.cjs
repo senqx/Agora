@@ -354,7 +354,8 @@ async function tasks({
   const spec = await acceptance()
   const accepted = scenarios.validateSpec(spec).scenarios
   const scenarioCase = (s, extra = {}) => ({ scenario: s, case: scenarios.compile(s), ...extra })
-  // Scenarios that the latest approved session added, while they still fit the contract.
+  // Team-written scenarios of the latest approved session, while they still fit the contract.
+  // Acceptance scenarios come only from the current acceptance tests.
   const carried = []
   const earlier = r.sessions.findLast(
     s =>
@@ -365,8 +366,11 @@ async function tasks({
   if (earlier) {
     const file = storage.safe('projects', String(p.id), 'artifacts', String(earlier.id), 'regression.json')
     const known = accepted.map(s => scenarios.compile(s))
-    for (const s of JSON.parse(fs.readFileSync(file, 'utf8')).scenarios) {
-      if (accepted.some(a => a.id === s.id)) continue
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    // Suites saved without added have no team-written scenarios to carry.
+    const added = new Set(saved.added ?? [])
+    for (const s of saved.scenarios) {
+      if (!added.has(s.id) || accepted.some(a => a.id === s.id)) continue
       try {
         const [row] = scenarios.validateScenarios([s], spec.contract)
         checks.consistent([...known, scenarios.compile(row)])
@@ -379,7 +383,8 @@ async function tasks({
   // Binding scenarios must pass on every build. Pending ones are hidden or exploratory scenarios not yet verified.
   const binding = [
     ...scenarios.conformance(spec.contract, [...accepted, ...carried]).map(c => ({ case: c })),
-    ...[...accepted, ...carried].map(s => scenarioCase(s))
+    ...accepted.map(s => scenarioCase(s)),
+    ...carried.map(s => scenarioCase(s, { carried: true }))
   ]
   let pending = []
   let explored = false
@@ -732,7 +737,8 @@ async function tasks({
   // Approval freezes every binding scenario as the regression suite of this project.
   function release(html, version, developer) {
     const kept = binding.filter(b => b.scenario).map(b => b.scenario)
-    write('regression.json', JSON.stringify({ contract: spec.contract, scenarios: kept }, null, 2) + '\n')
+    const added = binding.filter(b => b.author || b.carried).map(b => b.scenario.id)
+    write('regression.json', JSON.stringify({ contract: spec.contract, scenarios: kept, added }, null, 2) + '\n')
     const suite = JSON.stringify(binding.map(b => b.case))
     write('acceptance.json', suite)
     const suiteHash = checks.hash(suite)

@@ -172,7 +172,7 @@ The team asks only for decisions it cannot make from the brief. Each question of
 | `data/projects/ID/tests.json` | The approved acceptance tests of the project. Every later session uses them. |
 | `artifacts/SESSION/tests.json` | The acceptance tests this session used. |
 | `artifacts/SESSION/vN.html` | Each submitted version. |
-| `artifacts/SESSION/regression.json` | The contract and every binding scenario at approval, including verified team-written ones. The next session keeps those that still fit the contract. |
+| `artifacts/SESSION/regression.json` | The contract, every binding scenario at approval and `added`, the ids of the team-written ones. The next session keeps the team-written scenarios that still fit the contract. |
 | `artifacts/SESSION/acceptance.json` | The approved browser suite. `node agora.cjs check PROJECT` runs it again. |
 | `artifacts/SESSION/README.md` | Launch instructions and the SHA-256 of the approved version. |
 
