@@ -4,7 +4,7 @@
 
 [Workflow](workflow.md) · [Decisions and recovery](decisions-and-recovery.md) · [Core decisions](core-decisions.md#voting)
 
-Eligible agents review each decision privately. New distributed consensus teams exclude the author. With seven agents, five of six peers can approve or return a submission. A 3–3 or 4–2 split triggers anonymous review. No author approval is inferred. The orchestrator does not vote. This page is the reference for the default `consensus` policy, recorded in new sessions as `consensus-v7`.
+Eligible agents review each decision privately. New distributed consensus teams exclude the author. With seven agents, five of six peers can approve or return a submission. A 3–3 or 4–2 split triggers anonymous review. No author approval is inferred. The orchestrator does not vote. This page is the reference for the default `consensus` policy, recorded in new sessions as `consensus-v8`.
 
 ## Execution evidence
 
@@ -51,8 +51,8 @@ A NO is **proven** when it cites an executed test that failed, or when its brows
 
 A decision passes when at least 80% of all voters say YES and no voter has a proven NO. Abstentions count in the denominator.
 
-1. **First ballot.** With no verified blocker, at least 80% YES approves and at least 80% NO returns the proposal for revision.
-2. **Split vote.** Agora removes duplicate arguments and hides names, votes and totals. Each voter checks the arguments and gives a final private ballot with a reason in one model call.
+1. **First ballot.** With no verified blocker, at least 80% YES approves and at least 80% NO returns the proposal for revision. A lone unproven NO does not open discussion. A proven NO always does.
+2. **Discussion.** A split, or a proven NO, opens one anonymous exchange. Agora removes duplicate arguments and hides names, votes and totals. Each voter checks the arguments and gives a final private ballot with a reason in one model call. A proof that still stands on the final ballot returns the proposal for revision.
 3. **Orchestrator.** If neither side reaches 80% on the final ballot, an independent reviewer investigates. The orchestrator proposes a resolution and the team votes on it once.
 4. **User.** If the team rejects the proposal, or the vote is incomplete, the orchestrator asks you. Your answer is binding.
 
@@ -65,7 +65,7 @@ Mandatory checks apply throughout. A failed required check, a proven NO or a val
 | 14 YES, 1 unproven NO | Passes | Approved |
 | 11 YES, 4 UNCERTAIN | Discussion | Orchestrator proposal if fewer than 12 say YES again |
 | 15 NO | Declined | Return to owner |
-| 14 YES, 1 proven NO | Declined | Blocked until the defect is repaired |
+| 14 YES, 1 proven NO | Discussion | Returned for revision if the proof still stands |
 
 ## Why this rule
 
@@ -87,6 +87,7 @@ Each session stores the rule it started with. Recovery and audit replay a sessio
 | `consensus-v4` | An unproven NO counts as an approval. Fifteen unproven NOs could pass. Replaced by `consensus-v5`. |
 | `consensus-v5` | Same thresholds as v6, with the previous prompts and summary cards. |
 | `consensus-v6` | Any NO opens discussion. A failure to approve escalates. |
+| `consensus-v7` | Like v8, but a proven NO returns the proposal at once, without discussion. |
 | `margin-v1`, `verified-v2` | Majority rules of the older `full` and `adaptive` policies. |
 
 To compare policies, start the service with `AGORA_VOTING_POLICY=full` or `AGORA_VOTING_POLICY=adaptive`. The setting applies to new sessions only.
