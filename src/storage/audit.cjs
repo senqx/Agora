@@ -418,7 +418,8 @@ function audit(id) {
     // Scope questions may be followed by a sentence clarifying boundaries.
     assert(typeof e.question === 'string' && /\S\?(?:\s|$)/.test(e.question), 'Decision missing a question')
     const eligible = new Set(roster)
-    if (sessionsById.get(e.session)?.authorPolicy === 'single-v1') eligible.delete(e.maker)
+    const reviewed = sessionsById.get(e.session)
+    if (reviewed?.authorPolicy === 'single-v1' || reviewed?.reviewPolicy === 'independent-v1') eligible.delete(e.maker)
     assert(eligible.size > 0)
     assert.equal(e.expected, eligible.size)
     assert.equal(e.protocol, sessionsById.get(e.session)?.votingProtocol, 'Protocol mismatch')

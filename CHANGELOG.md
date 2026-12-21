@@ -6,6 +6,9 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 
 ### Changed
 
+- **Task workflow.** New sessions start from acceptance tests that the orchestrator drafts from the brief and you approve once per project. Developers take turns on builds and repairs, a tester from another model family writes hidden tests, and a blind prediction settles a test that disagrees with the build. You are asked only for decisions the brief does not settle. `run --distributed`, component interfaces, legacy resume, `repair` and `AGORA_WORKFLOW=legacy` keep the earlier workflow. See [Workflow](docs/workflow.md#task-workflow) and [Formats](docs/formats.md).
+- **Acceptance tests.** `node agora.cjs tests PROJECT` shows the approved tests. Add `FILE.json` to replace them or `--clear` to have the orchestrator draft new ones. [examples/tests.2048.json](examples/tests.2048.json) is a complete example.
+- **Browser suites** can hold up to 64 cases and use contract steps that read `window.agora.state()`.
 - **Live teams.** The 95% accuracy goal is advisory across simulation, smoke tests and live projects. The optimizer accepts your own target. A team can launch with three or more members. With seven members, one author can submit to six independent reviewers.
 - **Corrections.** A rejected runnable pilot gets approved reproduction and preservation checks before another submission can reach review. [Ember Tiles](benchmarks/ember/README.md) includes the seven-agent roster and independent scorer.
 - **Delivery.** Staged consensus teams with an implementation binding build a pilot before planning enhancements. QA can investigate during review. One author owns each submission.
@@ -21,6 +24,7 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 
 ### Fixed
 
+- The Codex and Claude bridge passes the ballot schema to the CLI, so compact ballots are valid again.
 - A test that the user confirmed must stay unchanged in later test proposals.
 - Recovery after one failed model request retries the requests it cancelled instead of replaying them as failures.
 - A session saved by an earlier version may not replay after these fixes. Discard it with `stop` and start again.

@@ -577,6 +577,8 @@ function createHub({ host, instance, pages }) {
 
   const projectFile = storage.catalog()
   let projects = storage.readJson(projectFile, [])
+  // The acceptance tests the user approved for a project. Every task session starts from them.
+  const testsFile = id => storage.safe('projects', String(id), 'tests.json')
   for (const p of projects) if (p.status === 'Unassigned') p.team = null
   function importRun(r) {
     if (r?.team == null || r.status !== 'passed' || projects.some(p => p.run === r.team)) return
@@ -718,6 +720,15 @@ function createHub({ host, instance, pages }) {
       requireThat(!engines.get(p.team)?.projectWork(p.id), 'Finish the outstanding project tasks first.')
       p.status = c.action === 'archive' ? 'Archived' : 'Finished'
       record(p.status)
+    } else if (c.action === 'tests') {
+      // Without tests, the next task session asks the orchestrator to draft them for your approval.
+      if (c.tests === null) fs.rmSync(testsFile(p.id), { force: true })
+      else {
+        const spec = { contract: c.tests?.contract, scenarios: c.tests?.scenarios }
+        require('../workflow/scenarios.cjs').validateSpec(spec)
+        atomic(testsFile(p.id), spec)
+      }
+      record(c.tests === null ? 'Acceptance tests cleared' : 'Acceptance tests replaced')
     } else throw Error('That action is unavailable for this project.')
     p.revision++
     if (['archive', 'finish'].includes(c.action)) storage.snapshot(p, journal(p.id), c.action)
@@ -977,8 +988,21 @@ function createHub({ host, instance, pages }) {
       endpoint: base.origin + '/v1'
     }
     const config = registry.load()
+    session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'consensus'
+    // New consensus sessions use the task workflow in src/workflow/tasks.cjs. The legacy
+    // workflow in develop.cjs still runs distributed, component, resume, grid and repair sessions.
+    const taskFlow = restoring
+      ? r.recovery.seed.workflowPolicy === 'tasks-v1'
+      : c.distributed !== true &&
+        !c.auditGrid &&
+        !c.resume &&
+        c.interfaces === undefined &&
+        c.op !== 'repair' &&
+        session.votingPolicy === 'consensus' &&
+        process.env.AGORA_WORKFLOW !== 'legacy'
     const implementation = config.bindings.find(x => x.team === String(p.team) && x.target === 'Implementation')
-    if (c.registry && implementation) {
+    // Task sessions rotate developers across their own seats, so the Implementation binding does not apply.
+    if (c.registry && implementation && !taskFlow) {
       const provider = config.providers.find(x => x.name === implementation.provider)
       requireThat(provider, 'Implementation endpoint unavailable')
       session.implementation = {
@@ -990,7 +1014,6 @@ function createHub({ host, instance, pages }) {
     session.votingProtocol = voting.protocol
     session.blockerPolicy = 'owner-v1'
     session.orchestrated = true
-    session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'consensus'
     session.disputePolicy = session.votingPolicy === 'consensus' ? voting.consensusPolicy : disputes.policy
     if (session.votingPolicy === 'consensus') session.evidencePolicy = 'executable-v1'
     requireThat(
@@ -1006,12 +1029,16 @@ function createHub({ host, instance, pages }) {
         'Start a new staged session. Legacy integration resume cannot restore a staged run.'
       )
     session.distributed =
-      c.distributed === true ||
-      (c.distributed === undefined &&
-        c.registry === true &&
-        config.providers.some(x => x.managed && x.name === registry.resolve(p.team, null, config).provider))
+      !taskFlow &&
+      (c.distributed === true ||
+        (c.distributed === undefined &&
+          c.registry === true &&
+          config.providers.some(x => x.managed && x.name === registry.resolve(p.team, null, config).provider)))
     session.staged = session.distributed && !session.auditGrid && !session.resume && c.op !== 'repair'
-    if (!session.resume && !session.auditGrid && c.op !== 'repair') session.planPolicy = 'collective-v1'
+    if (taskFlow) {
+      session.workflowPolicy = 'tasks-v1'
+      session.reviewPolicy = 'independent-v1'
+    } else if (!session.resume && !session.auditGrid && c.op !== 'repair') session.planPolicy = 'collective-v1'
     if (session.distributed && session.votingPolicy === 'consensus' && !session.auditGrid)
       session.authorPolicy = 'single-v1'
     if (session.staged) {
@@ -1242,7 +1269,8 @@ function createHub({ host, instance, pages }) {
           managerBrief: view.managerBrief,
           availableSkills: assignments.teamSkills(view),
           prior,
-          handoffs
+          handoffs,
+          tests: storage.readJson(testsFile(p.id), null)
         },
         profile
       )
@@ -1275,7 +1303,8 @@ function createHub({ host, instance, pages }) {
           emit('Resumed', 'Continuing the interrupted session.', { actor: 0, previousState: pending.state })
         }
       })
-    const work = develop({
+    const worker = session.workflowPolicy === 'tasks-v1' ? require('../workflow/tasks.cjs') : develop
+    const work = worker({
       meter,
       gate,
       recording,
@@ -1295,6 +1324,8 @@ function createHub({ host, instance, pages }) {
       write,
       prior: saved.prior,
       handoffs: saved.handoffs,
+      tests: saved.tests,
+      keepTests: spec => atomic(testsFile(p.id), spec),
       askUser,
       signal: controller.signal,
       auth: registry.auth

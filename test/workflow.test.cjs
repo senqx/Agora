@@ -170,9 +170,9 @@ test('A team below the simulation target retains live controls and a failed sess
     criteria: 'Start at zero'
   })
   // Replace the worker only in the disposable installation. The hub and journal are real.
-  load('develop')
+  load('tasks')
   let worker
-  t.mock.method(require.cache[path.join(root, 'src', 'workflow', 'develop.cjs')], 'exports', session => {
+  t.mock.method(require.cache[path.join(root, 'src', 'workflow', 'tasks.cjs')], 'exports', session => {
     const pending = Promise.withResolvers()
     worker = { ...session, ...pending }
     return pending.promise

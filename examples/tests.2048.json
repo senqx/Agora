@@ -1,0 +1,95 @@
+{
+  "contract": {
+    "load": {
+      "type": "object",
+      "properties": {
+        "board": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "integer", "minimum": 0 } },
+          "description": "rows from top to bottom, 0 is an empty cell"
+        },
+        "score": { "type": "integer", "minimum": 0 },
+        "spawn": { "type": "boolean", "description": "add a random tile after each move that changes the board" }
+      },
+      "required": ["board"]
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "board": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "integer", "minimum": 0 } }
+        },
+        "score": { "type": "integer", "minimum": 0 },
+        "over": { "type": "boolean", "description": "no move can change the board" }
+      },
+      "required": ["board", "score", "over"]
+    },
+    "keys": ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"],
+    "controls": { "#new": "starts a new game" },
+    "display": { "#score": "current score" }
+  },
+  "scenarios": [
+    {
+      "id": "A1",
+      "title": "Equal tiles merge when sliding left",
+      "given": { "board": [[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], "score": 0, "spawn": false },
+      "when": [{ "key": "ArrowLeft" }],
+      "then": [
+        { "state": "board.0", "equals": [4, 0, 0, 0] },
+        { "state": "score", "equals": 4 }
+      ]
+    },
+    {
+      "id": "A2",
+      "title": "A tile merges only once per move",
+      "given": { "board": [[2, 2, 2, 2], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], "spawn": false },
+      "when": [{ "key": "ArrowLeft" }],
+      "then": [{ "state": "board.0", "equals": [4, 4, 0, 0] }]
+    },
+    {
+      "id": "A3",
+      "title": "Tiles slide in the pressed direction",
+      "given": { "board": [[0, 0, 0, 0], [0, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], "spawn": false },
+      "when": [{ "key": "$key" }],
+      "then": [{ "state": "$cell", "equals": 2 }],
+      "examples": [
+        { "key": "ArrowLeft", "cell": "board.1.0" },
+        { "key": "ArrowRight", "cell": "board.1.3" },
+        { "key": "ArrowUp", "cell": "board.0.1" },
+        { "key": "ArrowDown", "cell": "board.3.1" }
+      ]
+    },
+    {
+      "id": "A4",
+      "title": "A move that changes nothing adds no tile",
+      "given": { "board": [[2, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], "spawn": true },
+      "when": [{ "key": "ArrowLeft" }],
+      "then": [{ "state": "board", "unchanged": true }]
+    },
+    {
+      "id": "A5",
+      "title": "A full board without merges ends the game",
+      "given": { "board": [[4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4]], "spawn": false },
+      "then": [{ "state": "over", "equals": true }]
+    },
+    {
+      "id": "A6",
+      "title": "The page shows the score",
+      "given": { "board": [[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], "score": 10, "spawn": false },
+      "when": [{ "key": "ArrowLeft" }],
+      "then": [{ "text": "#score", "equals": "14" }]
+    },
+    {
+      "id": "A7",
+      "title": "New game resets the score",
+      "given": { "board": [[2, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], "score": 20, "spawn": false },
+      "when": [{ "click": "#new" }],
+      "then": [{ "state": "score", "equals": 0 }]
+    }
+  ]
+}

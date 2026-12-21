@@ -36,6 +36,10 @@ const groups = {
     ],
     projects: ['', 'List projects, states and team IDs.'],
     'project-new': ['TEAM NAME BRIEF CRITERIA', 'Create a project. Quote arguments containing spaces.'],
+    tests: [
+      'PROJECT [FILE.json|--clear]',
+      'Show the approved acceptance tests. FILE.json replaces them. --clear lets the orchestrator draft new ones for your approval in the next session. See docs/formats.md.'
+    ],
     chat: ['TEAM TEXT [PROJECT]', 'Message the orchestrator.'],
     apply: ['TEAM TOKEN [PROJECT]', 'Approve an orchestrator action.'],
     reject: ['TEAM TOKEN [PROJECT]', 'Decline an orchestrator action.'],
@@ -48,7 +52,7 @@ const groups = {
   'Work and review': {
     run: [
       'PROJECT [--distributed [OPTIONS]]',
-      'Start work. Use --distributed for shared investigation. Add --interfaces FILE.json for component contracts, or --resume for legacy integration reuse and --audit-grid for the experimental grid task. Use recover to resume an interruption.',
+      'Start work. Without options the task workflow runs. --distributed selects the legacy workflow with shared investigation. Add --interfaces FILE.json for component contracts, or --resume for legacy integration reuse and --audit-grid for the experimental grid task. Use recover to resume an interruption.',
       4
     ],
     status: ['PROJECT', 'Show progress, model requests, disputes and questions. Pipes receive the full JSON snapshot.'],
@@ -94,7 +98,7 @@ const groups = {
 const commands = Object.assign(Object.create(null), ...Object.values(groups))
 const aliases = { 'save-activity': 'export', 'open-activity': 'import' }
 const canonical = name => (Object.hasOwn(aliases, name) ? aliases[name] : name)
-const structured = new Set(['teams', 'projects', 'agents', 'models', 'status', 'watch', 'disputes'])
+const structured = new Set(['teams', 'projects', 'agents', 'models', 'status', 'watch', 'disputes', 'tests'])
 const line = text => String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')
 const usage = op => [op, commands[op][0], structured.has(op) ? '[--json]' : ''].filter(Boolean).join(' ')
 // Quoted prose from the user. It can begin with dashes and is never an option.
@@ -164,11 +168,15 @@ function validate(op, values) {
       if (!value.trim() && key !== 'CRITERIA') fail()
       continue
     }
-    if (!value.trim() || (value.startsWith('--') && !['run', 'team-new', 'launch', 'smoke', 'import'].includes(op)))
+    if (
+      !value.trim() ||
+      (value.startsWith('--') && !['run', 'team-new', 'launch', 'smoke', 'import', 'tests'].includes(op))
+    )
       fail()
   }
   if (op === 'launch' && b && b !== '--reviewed') fail()
   if (op === 'team-new' && b && b !== '--draft') fail()
+  if (op === 'tests' && b?.startsWith('--') && b !== '--clear') fail()
   if (op === 'publish' && c && !['note', 'skill'].includes(c)) fail()
   if (op === 'plugins' && b && !['off', 'notify', 'chat', 'answer', 'control'].includes(c)) fail()
   if (op === 'import' && b && (b !== '--team' || !c)) fail()

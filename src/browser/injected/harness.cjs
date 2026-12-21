@@ -37,13 +37,98 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
     PlainEvent = Event,
     TouchPoint = window.Touch,
     TouchInput = window.TouchEvent
+  // Contract steps read plain data through window.agora. See src/workflow/scenarios.cjs.
+  const isArray = Array.isArray,
+    keysOf = Object.keys,
+    owns = Object.prototype.hasOwnProperty,
+    absolute = Math.abs,
+    finite = Number.isFinite,
+    whole = Number.isInteger,
+    splitText = String.prototype.split
   const all = selector => call(queryAll, doc, [selector])
   const count = nodes => call(listLength, nodes, [])
   const first = nodes => (count(nodes) ? call(listItem, nodes, [0]) : undefined)
   const content = node => call(trim, call(textOf, node, []), [])
   const short = (value, size) => call(cut, text(value), [0, size])
   const css = (node, name) => call(styleValue, call(styleOf, window, [node]), [name])
-  const isAction = op => op === 'key' || op === 'input' || op === 'click' || op === 'fixture' || op === 'swipe'
+  const isAction = op =>
+    op === 'key' || op === 'input' || op === 'click' || op === 'fixture' || op === 'swipe' || op === 'load'
+  function agora() {
+    const api = window.agora
+    if (!api || typeof api.load !== 'function' || typeof api.state !== 'function')
+      throw Fail('Missing window.agora.load() and window.agora.state()')
+    return api
+  }
+  // A copy of the reported state, so later page code cannot change what was observed.
+  function snapshot() {
+    const api = agora()
+    return decode(encode(call(api.state, api, [])) ?? 'null')
+  }
+  function stateAt(path) {
+    let value = snapshot()
+    const parts = call(splitText, path, ['.'])
+    for (let i = 0, n = parts.length; i < n; i++) {
+      if (value === null || typeof value !== 'object' || !call(owns, value, [parts[i]])) return undefined
+      value = value[parts[i]]
+    }
+    return value
+  }
+  function same(a, b) {
+    if (a === b) return true
+    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+    if (isArray(a) !== isArray(b)) return false
+    const names = keysOf(a)
+    if (names.length !== keysOf(b).length) return false
+    for (let i = 0, n = names.length; i < n; i++)
+      if (!call(owns, b, [names[i]]) || !same(a[names[i]], b[names[i]])) return false
+    return true
+  }
+  // Read only own schema fields, so a property added to Object.prototype cannot change a check.
+  const own = (object, name) => (call(owns, object, [name]) ? object[name] : undefined)
+  // The schema subset checked by validateContract in src/workflow/scenarios.cjs.
+  function fits(value, schema, at) {
+    const options = own(schema, 'enum'),
+      type = own(schema, 'type'),
+      minimum = own(schema, 'minimum'),
+      maximum = own(schema, 'maximum'),
+      minItems = own(schema, 'minItems'),
+      maxItems = own(schema, 'maxItems'),
+      items = own(schema, 'items')
+    if (options) {
+      let found = false
+      for (let i = 0, n = options.length; i < n; i++) if (same(options[i], value)) found = true
+      if (!found) return at + ' is not an allowed value'
+    }
+    const kind = isArray(value) ? 'array' : value === null ? 'null' : typeof value
+    if (type === 'integer' ? !whole(value) : type && type !== kind) return at + ' should be ' + type
+    if (kind === 'number') {
+      if (!finite(value)) return at + ' should be a finite number'
+      if (minimum !== undefined && value < minimum) return at + ' is below ' + minimum
+      if (maximum !== undefined && value > maximum) return at + ' is above ' + maximum
+    }
+    if (kind === 'array') {
+      if (minItems !== undefined && value.length < minItems) return at + ' has too few items'
+      if (maxItems !== undefined && value.length > maxItems) return at + ' has too many items'
+      if (items)
+        for (let i = 0, n = value.length; i < n; i++) {
+          const problem = fits(value[i], items, at + '.' + i)
+          if (problem) return problem
+        }
+    }
+    if (kind === 'object') {
+      const required = own(schema, 'required') || []
+      for (let i = 0, n = required.length; i < n; i++)
+        if (!call(owns, value, [required[i]])) return at + '.' + required[i] + ' is missing'
+      const declared = own(schema, 'properties') || {},
+        names = keysOf(declared)
+      for (let i = 0, n = names.length; i < n; i++)
+        if (call(owns, value, [names[i]])) {
+          const problem = fits(value[names[i]], declared[names[i]], at + '.' + names[i])
+          if (problem) return problem
+        }
+    }
+    return ''
+  }
   function visible(node) {
     if (!node || css(node, 'visibility') !== 'visible') return false
     for (let el = node; el; el = call(parentOf, el, [])) {
@@ -145,6 +230,33 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
                   selector === 'document' ? doc : selector === 'window' ? window : call(queryOne, doc, [selector])
                 if (!target) throw Fail('Missing ' + selector)
                 call(fire, target, [new KeyEvent('keydown', { key: v, code: v, bubbles: true, cancelable: true })])
+                continue
+              }
+              if (op === 'load') {
+                const api = agora()
+                call(api.load, api, [decode(v)])
+                continue
+              }
+              // state compares a value, near a number within a tolerance, schema the whole state shape.
+              if (op === 'state' || op === 'near' || op === 'schema') {
+                let problem = ''
+                if (op === 'schema') problem = fits(snapshot(), decode(v), 'state')
+                else {
+                  const got = stateAt(selector)
+                  const passed = op === 'near' ? typeof got === 'number' && absolute(got - w) <= v : same(got, v)
+                  if (!passed)
+                    problem =
+                      selector +
+                      ' expected ' +
+                      encode(op === 'near' ? w : v) +
+                      (op === 'near' ? ' within ' + v : '') +
+                      ' got ' +
+                      short(encode(got ?? null), 130)
+                }
+                if (problem) {
+                  assertionStep = at
+                  throw Fail(problem)
+                }
                 continue
               }
               const nodes = all(selector),

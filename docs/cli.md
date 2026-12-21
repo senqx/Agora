@@ -48,6 +48,7 @@ node agora.cjs help run --json
 | `launch TEAM [--reviewed]` | Launch a configured team. Use --reviewed only to acknowledge a smoke result you have examined. |
 | `projects [--json]` | List projects, states and team IDs. |
 | `project-new TEAM NAME BRIEF CRITERIA` | Create a project. Quote arguments containing spaces. |
+| `tests PROJECT [FILE.json\|--clear] [--json]` | Show the approved acceptance tests. FILE.json replaces them. --clear lets the orchestrator draft new ones for your approval in the next session. See docs/formats.md. |
 | `chat TEAM TEXT [PROJECT]` | Message the orchestrator. |
 | `apply TEAM TOKEN [PROJECT]` | Approve an orchestrator action. |
 | `reject TEAM TOKEN [PROJECT]` | Decline an orchestrator action. |
@@ -61,7 +62,7 @@ node agora.cjs help run --json
 
 | Command after `node agora.cjs` | Effect |
 | --- | --- |
-| `run PROJECT [--distributed [OPTIONS]]` | Start work. Use --distributed for shared investigation. Add --interfaces FILE.json for component contracts, or --resume for legacy integration reuse and --audit-grid for the experimental grid task. Use recover to resume an interruption. |
+| `run PROJECT [--distributed [OPTIONS]]` | Start work. Without options the task workflow runs. --distributed selects the legacy workflow with shared investigation. Add --interfaces FILE.json for component contracts, or --resume for legacy integration reuse and --audit-grid for the experimental grid task. Use recover to resume an interruption. |
 | `status PROJECT [--json]` | Show progress, model requests, disputes and questions. Pipes receive the full JSON snapshot. |
 | `watch PROJECT [--json]` | Follow progress until the session ends. Ctrl+C only stops watching. --json prints one object per update. |
 | `disputes PROJECT [--json]` | Show decisions resolved independently, by a team-approved orchestrator proposal, by you, or still pending. |

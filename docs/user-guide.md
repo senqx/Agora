@@ -66,11 +66,11 @@ Use either the chat or the direct project commands. Using both can create duplic
 ```sh
 node agora.cjs project-new 0 Timer "Build an offline interval timer" "Start, pause and reset work. Show elapsed seconds. Support light and dark modes."
 node agora.cjs projects
-node agora.cjs run 1 --distributed
+node agora.cjs run 1
 node agora.cjs watch 1
 ```
 
-A successful start confirms that Agora accepted the request. Follow the project to see whether the team delivers. The bundled development runner targets standalone browser projects. Other software workflows may require a custom runner or test harness.
+A successful start confirms that Agora accepted the request. The first question asks you to approve the acceptance tests the orchestrator drafted from your brief. Read them with `node agora.cjs tests 1` while the question is pending, then approve them or describe changes in chat or with `answer`. The team checks every version against them and asks again only for decisions the brief does not settle. To supply your own tests before the first run, use `node agora.cjs tests 1 FILE.json`. [Formats](formats.md#acceptance-tests) describes the file, and [examples/tests.2048.json](../examples/tests.2048.json) is a complete example. Follow the project to see whether the team delivers. The bundled development runner targets standalone browser projects. Other software workflows may require a custom runner or test harness.
 
 ## 5. Monitor and respond
 
@@ -96,7 +96,7 @@ node agora.cjs status 1
 node agora.cjs disputes 1
 ```
 
-Every agent votes privately. At least 80% YES approves and at least 80% NO returns the proposal for revision. Only a split triggers one anonymous exchange and a final private ballot. A proven failure blocks the work. If the team still cannot agree, the orchestrator proposes a resolution and everyone votes once more. If that fails, reply in the orchestrator chat or use the **actual request ID** in `node agora.cjs answer 1 REQUEST_ID "Your direction"`. Your direction is binding. Mandatory checks still apply. Read [voting](voting.md) and [states, thresholds and escalation](decisions-and-recovery.md).
+A developer builds each version while a tester writes hidden tests, and developers take turns on repairs. Each repair task in **Tasks** lists the failing scenario, its expected result and what the build did. Every agent except the version's author votes privately. At least 80% YES approves and at least 80% NO returns the proposal for revision. Only a split triggers one anonymous exchange and a final private ballot. A proven failure blocks the work. If the team still cannot agree, the orchestrator proposes a resolution and everyone votes once more. If that fails, reply in the orchestrator chat or use the **actual request ID** in `node agora.cjs answer 1 REQUEST_ID "Your direction"`. Your direction is binding. Mandatory checks still apply. Read [voting](voting.md) and [states, thresholds and escalation](decisions-and-recovery.md).
 
 ## 6. Inspect delivery
 
@@ -124,7 +124,7 @@ For a move, use **Projects → Save activity** or `export`. Use **Open activity*
 | Wrong workspace or no service | Confirm working directory, port and running service in both terminals. |
 | Unassigned or unavailable model | Compare `models` with `agents TEAM`. Check the exact ID and any agent or role overrides. |
 | Slow round | Look for queued requests. Check provider capacity and memory before raising concurrency. |
-| No task yet | Check the stage in Workspace. A proposed task appears on the board after approval. |
+| No task yet | Check the stage in Workspace. Development starts after you approve the acceptance tests. |
 | Waiting for your direction | Use the pending request shown by the CLI or orchestrator. Do not start another run. |
 | Browser unavailable | Run `doctor` and set `AGORA_BROWSER` to an absolute browser executable path before restarting the service. |
 

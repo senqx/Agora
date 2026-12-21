@@ -342,7 +342,8 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   const reserved = http.createServer(),
     port = await listen(reserved)
   await new Promise(done => reserved.close(done))
-  const env = fixtureEnv(port)
+  // The Estuary comparison measures the legacy workflow.
+  const env = { ...fixtureEnv(port), AGORA_WORKFLOW: 'legacy' }
   for (const f of [...require('../src/models/registry.cjs').runtime, 'benchmarks/estuary', 'benchmarks/tideglass'])
     fs.cpSync(path.join(repo, f), path.join(root, f), { recursive: true })
   const node = async (cwd, ...args) => (await run(process.execPath, args, { cwd, env, windowsHide: true })).stdout

@@ -33,4 +33,39 @@ function eventModel(session, { actor, type, workType }) {
   ]
   return selectRuntime(session, actor, false, workType || (writing.includes(type) ? 'Implementation' : type)).model
 }
-module.exports = { selectRuntime, eventModel }
+// Browser checks and user questions inside a session: recovery replays recorded browser
+// results, the meter counts browser time and a paused session waits before and after each call.
+function instrument({ runChecks, askUser, recording, meter, gate }) {
+  if (recording) {
+    const browser = runChecks
+    runChecks = (source, html, signal, ...other) =>
+      recording.effect('browser', [source, html, ...other], () => browser(source, html, signal, ...other))
+  }
+  if (meter) {
+    const browser = runChecks
+    runChecks = async (...args) => {
+      const done = meter.begin('browser')
+      try {
+        return await browser(...args)
+      } finally {
+        done()
+      }
+    }
+  }
+  if (gate) {
+    const guarded =
+      fn =>
+      async (...args) => {
+        await gate.wait()
+        try {
+          return await fn(...args)
+        } finally {
+          await gate.wait()
+        }
+      }
+    runChecks = guarded(runChecks)
+    if (askUser) askUser = guarded(askUser)
+  }
+  return { runChecks, askUser }
+}
+module.exports = { selectRuntime, eventModel, instrument }

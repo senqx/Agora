@@ -132,6 +132,22 @@ Choose an active, launched team. The consensus workflow allows even and odd rost
 
 ### Execution sequence
 
+New sessions use the [task workflow](workflow.md#task-workflow).
+
+| Stage | Actor | Evidence or effect |
+|---|---|---|
+| Connection | Service | Resolve every binding, including the orchestrator. Check each provider's model list. Stop if any assigned ID is missing. |
+| Acceptance tests | A00, then you | A00 drafts a test contract and scenarios. Your approval is saved with the project and reused by later sessions. |
+| Build | Developers in turn | Each build is one complete HTML document. Agora saves it with its SHA-256. |
+| Hidden tests | Tester | Up to four scenarios from the brief and the contract, written while the first version is built. |
+| Browser checks | Service | Three runs of every binding scenario and the state-shape checks. A new team-written scenario must also fail its negative control. |
+| Triage | Third agent, A00, you | A blind prediction decides a disputed hidden scenario. A00 settles a split. You decide only what the brief leaves open. |
+| Exploration | Reviewer | One more scenario through the same checks. |
+| Release vote | Every agent except the author | The [voting rule](voting.md) decides. Objections become the next repair task. |
+| Release | Service | Save the regression suite and README, then report Ready for inspection. |
+
+The legacy workflow (`run --distributed`, component interfaces, legacy resume, the grid benchmark and `repair`) uses this sequence.
+
 | Stage | Actor | Evidence or effect |
 |---|---|---|
 | Connection | Service | Resolve every binding, including the orchestrator. Check each provider's model list. Stop if any assigned ID is missing. |
@@ -163,7 +179,7 @@ The default [consensus policy](voting.md) collects one private ballot from every
 
 Under the legacy full policy, a development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
 
-For [adaptive review](decisions-and-recovery.md#review-policy), start the server with `AGORA_VOTING_POLICY=adaptive`. Set it on the server process even when another terminal sends the run command. In PowerShell, use `$env:AGORA_VOTING_POLICY='adaptive'` before `node agora.cjs serve`. In a POSIX shell, run `AGORA_VOTING_POLICY=adaptive node agora.cjs serve`. Use `full` to restore the baseline for new sessions. Audit output reports single-round decisions under `sessions[].discussion.singleRound`.
+For [adaptive review](decisions-and-recovery.md#review-policy), start the server with `AGORA_VOTING_POLICY=adaptive`. Set it on the server process even when another terminal sends the run command. In PowerShell, use `$env:AGORA_VOTING_POLICY='adaptive'` before `node agora.cjs serve`. In a POSIX shell, run `AGORA_VOTING_POLICY=adaptive node agora.cjs serve`. Use `full` to restore the baseline for new sessions. Audit output reports single-round decisions under `sessions[].discussion.singleRound`. To start new sessions in the legacy workflow, set `AGORA_WORKFLOW=legacy` on the server in the same way.
 
 The journal and the compressed step copies under `data/projects/PROJECT/checkpoints/` contain raw individual responses, reasons and tallies. Keep them private. Voters share anonymous arguments and evidence. The proposer receives consolidated feedback. Shared model families, prompts and evidence still allow correlated mistakes. Confidentiality depends on the operator and the model provider.
 

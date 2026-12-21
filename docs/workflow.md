@@ -1,8 +1,27 @@
 # How a team works
 
-[Operator guide](operator-guide.md) · [Correction rules](corrections.md) · [Orbit benchmark](../benchmarks/orbit/README.md)
+[Operator guide](operator-guide.md) · [Formats](formats.md) · [Correction rules](corrections.md) · [Orbit benchmark](../benchmarks/orbit/README.md)
 
-Follow a project from [planning](#planning-feedback-and-skills) through [assignments](#confirming-assignments), [voting](#private-ballots), [testing](#when-each-role-starts) and [repairs](#concurrent-repairs). Use [run controls and utilization](#run-controls-and-utilization) to interpret the time a team spends working.
+New sessions use the [task workflow](#task-workflow). The [legacy workflow](#legacy-workflow) still runs `run --distributed`, component interfaces, legacy resume, the grid benchmark and `repair`, and every session whose server sets `AGORA_WORKFLOW=legacy`. Recovery always continues a session under the workflow it started with. Use [run controls and utilization](#run-controls-and-utilization) to interpret the time a team spends working.
+
+## Task workflow
+
+The task workflow is built for imperfect models. Every requirement becomes a test that the browser runs, and agents from different model families write, check and judge the work. [Formats](formats.md) defines every message and file it uses.
+
+1. **Acceptance tests.** The orchestrator turns the brief into a test contract and 6 to 16 Given, When, Then scenarios. You approve them once, or describe changes and receive a revised draft. The project keeps them for every later session. A session whose request adds to the brief asks the orchestrator to update them, and you approve the update.
+2. **Build and hidden tests.** A developer writes the page from the brief, the contract and the scenarios. At the same time a tester from another model family writes up to four hidden scenarios from the brief and the contract alone. Developers never see a hidden scenario unless it fails and triage confirms it.
+3. **Browser checks.** Each version runs every binding scenario three times in an isolated browser, together with contract checks of the state shape. A failure becomes a repair task that lists the steps, the expected result and what the build did. A hidden scenario that passes every run, and fails when its last action is removed or its expectation is changed, becomes binding.
+4. **Triage.** When a version passes every binding scenario but a hidden one keeps failing, a third agent from another model family predicts the value without seeing either answer. A prediction that matches the test keeps it, and the build must change. One that matches the build drops the test. Otherwise the orchestrator decides, and asks you only when the brief does not settle it.
+5. **Exploration and review.** Once everything passes, one reviewer adds an exploratory scenario, which goes through the same checks. Then every agent except the version's author votes on release under the [voting rule](voting.md). Objections become the next repair task.
+6. **Release.** Approval saves every binding scenario as the regression suite. The next session keeps the scenarios that still fit the contract.
+
+Developers rotate on every build, so a repair gets a fresh view and often another model. Agora prefers a different model family than the developers for the tester, the triage agent and the exploratory reviewer. It reads the family from the model ID, so `gpt-6.3-astra` and `gpt-6.2-sol` share one. The team's Implementation binding is not used here.
+
+You are asked only for the acceptance tests, a hidden test the brief does not settle, a review vote the orchestrator cannot settle, and after every six builds without an approved version. A repeated, unchanged version is returned without new checks. The [token report](formats.md#token-report) shows where the session spent its tokens.
+
+## Legacy workflow
+
+The sections from [Pilot first](#pilot-first) through [Agree on acceptance criteria](#agree-on-acceptance-criteria) describe the legacy workflow. Follow it from [planning](#planning-feedback-and-skills) through [assignments](#confirming-assignments), [voting](#private-ballots), [testing](#when-each-role-starts) and [repairs](#concurrent-repairs). [Private ballots](#private-ballots), [monitoring](#monitoring-a-team) and [run controls](#run-controls-and-utilization) apply to both workflows.
 
 ## Pilot first
 

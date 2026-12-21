@@ -41,9 +41,10 @@ The first preflight checks model discovery and the 22 identity assignments again
 
 ### 3. Launch and monitor
 
-Keep the inference server running. From runs/solo start the Agora service in terminal A.
+Keep the inference server running. Estuary measures the legacy workflow, so set `AGORA_WORKFLOW=legacy` before you start the service. From runs/solo start the Agora service in terminal A. In PowerShell use `$env:AGORA_WORKFLOW='legacy'` instead of the first line.
 
 ```sh
+export AGORA_WORKFLOW=legacy
 node agora.cjs serve
 ```
 

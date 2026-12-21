@@ -2,9 +2,9 @@
 
 [Acceptance review](workflow.md#agree-on-acceptance-criteria) uses the same private votes and dispute policy as implementation review. A prediction nominates a result. Only an approved decision makes it a required check.
 
-[Workflow](workflow.md) · [Decisions and recovery](decisions-and-recovery.md) · [Core decisions](core-decisions.md#voting)
+[Workflow](workflow.md) · [Formats](formats.md#ballots) · [Decisions and recovery](decisions-and-recovery.md) · [Core decisions](core-decisions.md#voting)
 
-Eligible agents review each decision privately. New distributed consensus teams exclude the author. With seven agents, five of six peers can approve or return a submission. A 3–3 or 4–2 split triggers anonymous review. No author approval is inferred. The orchestrator does not vote. This page is the reference for the default `consensus` policy, recorded in new sessions as `consensus-v8`.
+Eligible agents review each decision privately. Task sessions and new distributed consensus teams exclude the author. With seven agents, five of six peers can approve or return a submission. A 3–3 or 4–2 split triggers anonymous review. No author approval is inferred. The orchestrator does not vote. This page is the reference for the default `consensus` policy, recorded in new sessions as `consensus-v8`.
 
 ## Execution evidence
 

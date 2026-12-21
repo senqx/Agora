@@ -1081,6 +1081,13 @@ test('Compact ballots require a real citation and preserve objections, uncertain
 })
 
 test('A failed ballot can resume in the same session without repeating completed votes', async t => {
+  // This replay starts from the legacy planning vote.
+  const previousWorkflow = process.env.AGORA_WORKFLOW
+  process.env.AGORA_WORKFLOW = 'legacy'
+  t.after(() => {
+    if (previousWorkflow === undefined) delete process.env.AGORA_WORKFLOW
+    else process.env.AGORA_WORKFLOW = previousWorkflow
+  })
   const { hub, load } = install(t)
   setup(hub)
   let votes = 0

@@ -258,6 +258,7 @@ function milestone(e) {
     'Scope cleared': 'Scope cleared',
     'Criteria proposed': 'Expected results proposed',
     'Criteria approved': 'Acceptance criteria approved',
+    Triage: 'Hidden test triaged',
     'Component verified': 'Component examples passed',
     'Skill proposal': 'Project skill',
     'Plan rationale': 'Plan revised',

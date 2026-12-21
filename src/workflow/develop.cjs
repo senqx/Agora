@@ -4,7 +4,7 @@ const changes = require('./changes.cjs')
 const { createModelClient } = require('../models/client.cjs')
 const { configureStagePrompt, configureFunctionPrompt, configureComponentPrompt } = require('./prompts.cjs')
 const { ballotFormat, parseBallot, applyEvidence, evaluateBallot } = require('./ballots.cjs')
-const { selectRuntime, eventModel } = require('./runtime.cjs')
+const { selectRuntime, eventModel, instrument } = require('./runtime.cjs')
 const { repairSource, changeSet, isPlan, codeSubmission, submittedDocument } = require('./submissions.cjs')
 const planning = require('./plan.cjs')
 const checks = require('../browser/checks.cjs')
@@ -35,37 +35,8 @@ async function develop({
   const scoped = !!(session.distributed && session.implementation && !session.auditGrid)
   const shared = session.distributed ? require('../browser/review.cjs') : null
   const voting = require('../voting/voting.cjs')
-  if (recording) {
-    const browser = runChecks
-    runChecks = (source, html, signal, ...other) =>
-      recording.effect('browser', [source, html, ...other], () => browser(source, html, signal, ...other))
-    workspace = recording.wrap(workspace, ['read', 'list', 'revision', 'context', 'propose'])
-  }
-  if (meter) {
-    const browser = runChecks
-    runChecks = async (...args) => {
-      const done = meter.begin('browser')
-      try {
-        return await browser(...args)
-      } finally {
-        done()
-      }
-    }
-  }
-  if (gate) {
-    const guarded =
-      fn =>
-      async (...args) => {
-        await gate.wait()
-        try {
-          return await fn(...args)
-        } finally {
-          await gate.wait()
-        }
-      }
-    runChecks = guarded(runChecks)
-    if (askUser) askUser = guarded(askUser)
-  }
+  if (recording) workspace = recording.wrap(workspace, ['read', 'list', 'revision', 'context', 'propose'])
+  ;({ runChecks, askUser } = instrument({ runChecks, askUser, recording, meter, gate }))
   const { pools, completeChat, checkModels } = createModelClient({
     session,
     actors,

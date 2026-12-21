@@ -52,20 +52,22 @@ const format = {
 }
 // Each scenario starts from a fresh load. For the same action sequence and
 // observable, deterministic expectations cannot disagree across cases.
+// load is an action. state, near and schema read window.agora (see src/workflow/scenarios.cjs).
 function consistent(suite) {
   const expected = new Map()
   for (const { name, steps } of suite) {
     const actions = []
     for (const step of steps) {
       const [op, target] = step
-      if (['click', 'input', 'key', 'swipe', 'fixture'].includes(op)) {
+      if (['click', 'input', 'key', 'swipe', 'fixture', 'load'].includes(op)) {
         if (op === 'input' && ['body', 'html', 'document', 'window'].includes(target.trim().toLowerCase()))
           throw Error('Input needs an editable control. Use key to send keyboard events to the page.')
         actions.push(step)
-      } else if (['count', 'text', 'attr', 'visible'].includes(op)) {
+      } else if (['count', 'text', 'attr', 'visible', 'state', 'near', 'schema'].includes(op)) {
         const key = JSON.stringify([actions, step.slice(0, -1)])
         const prior = expected.get(key)
-        if (prior && prior.value !== step.at(-1))
+        const value = JSON.stringify(step.at(-1))
+        if (prior && prior.value !== value)
           throw Error(
             'Conflicting expectations in ' +
               prior.name +
@@ -75,7 +77,7 @@ function consistent(suite) {
               target +
               '.'
           )
-        expected.set(key, { name, value: step.at(-1) })
+        expected.set(key, { name, value })
       }
     }
   }
@@ -270,6 +272,7 @@ function decode(source, shape) {
     )
   )
 }
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 function parse(source) {
   const suite = JSON.parse(
     source
@@ -280,8 +283,16 @@ function parse(source) {
   const check = (ok, msg) => {
     if (!ok) throw Error(msg)
   }
-  check(Array.isArray(suite) && suite.length && suite.length <= 16, 'Expected 1 to 16 test cases.')
+  check(Array.isArray(suite) && suite.length && suite.length <= 64, 'Expected 1 to 64 test cases.')
   const str = x => typeof x === 'string' && x.length <= 180
+  const json = (text, size) => {
+    if (typeof text !== 'string' || text.length > size) return null
+    try {
+      return JSON.parse(text)
+    } catch {
+      return null
+    }
+  }
   for (const c of suite) {
     check(
       c && str(c.name) && c.name.trim() && Array.isArray(c.steps) && c.steps.length && c.steps.length <= 40,
@@ -315,13 +326,18 @@ function parse(source) {
         text: row.length === 3 && str(v),
         visible: row.length === 3 && typeof v === 'boolean',
         count: row.length === 3 && Number.isInteger(v) && v >= 0,
-        attr: row.length === 4 && str(v) && str(w)
+        attr: row.length === 4 && str(v) && str(w),
+        // Contract steps. The page exposes window.agora.load(object) and window.agora.state().
+        load: row.length === 3 && sel === 'agora' && isObject(json(v, 2000)),
+        state: row.length === 3 && v !== undefined,
+        near: row.length === 4 && Number.isFinite(v) && v >= 0 && Number.isFinite(w),
+        schema: row.length === 3 && sel === 'agora' && isObject(json(v, 8000))
       }
       check(
         typeof op === 'string' && valid[op] === true,
         'Invalid step. Use click, input, key, text, count, visible or attr.'
       )
-      pending = op === 'swipe' || op === 'key' || op === 'remember' || op === 'click' || op === 'input'
+      pending = ['swipe', 'key', 'remember', 'click', 'input', 'load'].includes(op)
     }
     check(!pending, 'End every test with an assertion.')
   }
@@ -561,16 +577,19 @@ function controlFor(test) {
     return { kind: 'invert invariant', test: { name: test.name, steps }, invert: true }
   }
   const value = last.at(-1)
+  // A tolerance check needs an expectation outside its tolerance.
   last[last.length - 1] =
-    typeof value === 'boolean'
-      ? !value
-      : typeof value === 'number'
-        ? value === 0
-          ? 1
-          : 0
-        : value === '__control__'
-          ? '__other__'
-          : '__control__'
+    last[0] === 'near'
+      ? value + 2 * last[2] + 1
+      : typeof value === 'boolean'
+        ? !value
+        : typeof value === 'number'
+          ? value === 0
+            ? 1
+            : 0
+          : value === '__control__'
+            ? '__other__'
+            : '__control__'
   return { kind: 'wrong expectation', test: { name: test.name, steps } }
 }
 // upheld lists cases the operator confirmed after the tester maintained a

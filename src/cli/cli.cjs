@@ -302,6 +302,32 @@ const commands = {
     const service = connect()
     return out(await service('/projects', { action: 'create', team: +a, name: b, brief: c, criteria: d }))
   },
+  async tests({ a, b, json }) {
+    const storage = require('../storage/storage.cjs'),
+      scenarios = require('../workflow/scenarios.cjs')
+    if (b) {
+      const service = connect()
+      const p = (await service('/projects')).find(p => p.id === +a)
+      if (!p) throw Error('Unknown project')
+      const tests = b === '--clear' ? null : JSON.parse(fs.readFileSync(b, 'utf8').replace(/^\uFEFF/, ''))
+      await service('/projects', { action: 'tests', id: p.id, revision: p.revision, tests })
+      return console.log(
+        tests
+          ? 'Saved. The next session of project ' + p.id + ' uses these acceptance tests.'
+          : 'Cleared. The next session drafts new acceptance tests for your approval.'
+      )
+    }
+    const spec = storage.readJson(storage.safe('projects', String(+a), 'tests.json'), null)
+    if (json) return out(spec)
+    if (!spec) return console.log('No approved acceptance tests. The next session drafts them for your approval.')
+    const rows = scenarios.validateSpec(spec).scenarios
+    console.log(
+      'Test interface\n' +
+        scenarios.renderContract(spec.contract) +
+        '\n\nScenarios\n' +
+        rows.map(s => scenarios.render(s)).join('\n')
+    )
+  },
   archive: projectState,
   finish: projectState,
   continue: projectState,
