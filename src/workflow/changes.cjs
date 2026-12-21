@@ -61,7 +61,28 @@ const editFormat = {
     }
   }
 }
-function apply(source, grant, actor, raw, file = 'index.html') {
+// Line ranges address the original revision, never the result of an earlier hunk.
+const lineFormat = structuredClone(editFormat)
+lineFormat.json_schema.name = 'line_changes'
+const item = lineFormat.json_schema.schema.properties.edits.items
+item.required = ['start', 'end', 'after']
+item.properties = {
+  start: { type: 'integer', minimum: 1 },
+  end: { type: 'integer', minimum: 1 },
+  after: item.properties.after
+}
+const singleFormat = structuredClone(lineFormat)
+singleFormat.json_schema.name = 'single_line_changes'
+const singleItem = singleFormat.json_schema.schema.properties.edits.items
+singleItem.required = ['line', 'after']
+singleItem.properties = { line: item.properties.start, after: item.properties.after }
+function applyLines(source, grant, actor, raw, single = false) {
+  const lines = source.split('\n')
+  const starts = [0]
+  for (const line of lines) starts.push(starts.at(-1) + line.length + 1)
+  return apply(source, grant, actor, raw, 'index.html', { lines, starts, single })
+}
+function apply(source, grant, actor, raw, file = 'index.html', numbered = null) {
   const { edits } = JSON.parse(
     raw
       .trim()
@@ -70,35 +91,62 @@ function apply(source, grant, actor, raw, file = 'index.html') {
   )
   check(Array.isArray(edits) && edits.length && edits.length <= 8, 'Supply one to eight edits')
   const spans = edits
-    .map(({ before, after }) => {
+    .map((edit, index) => {
+      let { before, after } = edit
+      let at
+      if (numbered) {
+        const start = numbered.single ? edit.line : edit.start,
+          end = numbered.single ? edit.line : edit.end
+        check(
+          Number.isSafeInteger(start) &&
+            Number.isSafeInteger(end) &&
+            start >= 1 &&
+            end >= start &&
+            end <= numbered.lines.length,
+          'Edit ' + (index + 1) + ' needs a valid inclusive line range.'
+        )
+        check(
+          typeof after === 'string' && !/^\s*\d+\|/m.test(after),
+          'Omit line number prefixes from replacement code.'
+        )
+        at = numbered.starts[start - 1]
+        before = source.slice(at, numbered.starts[end] - 1)
+        check(before.length <= 6000, 'Use a smaller range for edit ' + (index + 1))
+      } else {
+        at = source.indexOf(before)
+        check(
+          at >= 0 && at === source.lastIndexOf(before),
+          'Each before string must match exactly once. Include a short unique neighbor.'
+        )
+      }
       check(
         typeof before === 'string' &&
-          before.length &&
-          before.length <= 2000 &&
+          (numbered || before.length) &&
+          (numbered || before.length <= 2000) &&
           typeof after === 'string' &&
           after.length <= 4000,
         'Invalid edit size'
       )
-      const at = source.indexOf(before)
-      check(
-        at >= 0 && at === source.lastIndexOf(before),
-        'Each before string must match exactly once. Include a short unique neighbor.'
-      )
       const start = source.slice(0, at).split('\n').length
       const end = start + before.split('\n').length - 1
       permits(grant, file, source, actor, start, end)
+      // Keep the original bytes for redundant context lines, including lost indentation.
+      if (numbered && before.trim() === after.trim()) return null
       check(
         before.trim() !== after.trim() && !/<!doctype|<\/?html\b|^\s*\x60{3}/i.test(after),
         'Expected a local change, without a document wrapper'
       )
       return { at, start, end, before, after }
     })
+    .filter(Boolean)
     .sort((a, b) => b.at - a.at)
   let previous = source.length,
+    previousAt = -1,
     result = source,
     total = 0
   for (const { at, before, after } of spans) {
-    check(at + before.length <= previous, 'Overlapping edits')
+    check(at !== previousAt && at + before.length <= previous, 'Overlapping edits')
+    previousAt = at
     previous = at
     total += before.length
     result = result.slice(0, at) + after + result.slice(at + before.length)
@@ -248,6 +296,9 @@ module.exports = {
   reserve,
   permits,
   editFormat,
+  lineFormat,
+  singleFormat,
+  applyLines,
   apply,
   addScript,
   bounded,

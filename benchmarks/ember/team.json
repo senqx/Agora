@@ -1,0 +1,34 @@
+{
+  "name": "Alpha",
+  "purpose": "A standalone HTML puzzle game with 4x4 sliding tiles, merge mechanics, score tracking, win/loss states, and light/dark themes. Includes inline CSS/JS, executable browser tests, and README launch instructions.",
+  "agents": [
+    {
+      "role": "Engineer",
+      "brief": "Implement standalone web games in one HTML file. Focus on game state and move rules."
+    },
+    {
+      "role": "Engineer",
+      "brief": "Implement standalone web games in one HTML file. Focus on keyboard input and rendering."
+    },
+    {
+      "role": "Tester",
+      "brief": "Verify expected behavior with reproducible input sequences. Focus on move and merge results."
+    },
+    {
+      "role": "Tester",
+      "brief": "Verify expected behavior with reproducible input sequences. Focus on score updates and end states."
+    },
+    {
+      "role": "Designer",
+      "brief": "Design a readable and responsive board. Focus on contrast and legibility."
+    },
+    {
+      "role": "Reviewer",
+      "brief": "Check the implementation and required behavior against concrete evidence. Focus on rule correctness."
+    },
+    {
+      "role": "Planner",
+      "brief": "Write concise, actionable tasks with measurable acceptance checks. Focus on delivery scope."
+    }
+  ]
+}

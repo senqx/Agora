@@ -1609,6 +1609,7 @@ async function develop({
                 run: verifyBuild,
                 signal,
                 upheld: job.upheld,
+                reproduction: item.reproduction,
                 contracts: [
                   ...checks.publicCases(interfaces?.gates, item.milestone),
                   ...(frozen ? checks.parse(frozen) : [])
@@ -1934,7 +1935,9 @@ async function develop({
             text:
               'Judge the tests, not product readiness. ' +
               job.verified.text +
-              '. A reference-backed failure is evidence about the product.'
+              (job.item?.reproduction
+                ? '. A repeated mismatch shows what happened. Check the expected result against the brief before approving.'
+                : '. A reference-backed failure is evidence about the product.')
           }
           tests = voting.testCards(checks.parse(job.draft)).map((t, i) => ({ ...t, verification: proof.cases[i] }))
         } else if (job.layoutChecks) {
@@ -2512,15 +2515,24 @@ async function develop({
   }
   const triedChallenges = new Set()
   let suiteHash, count, previousComponents, attempt, milestone, patchInfo, stageLimit
-  function checkModules(html) {
+  function checkModules(html, ranges) {
     changes.validateModules(html, modules)
     if ((html.match(/<script\b/gi) || []).length !== (html.match(/<\/script>/gi) || []).length)
       throw Error('Unbalanced script tags. Preserve both page boundaries.')
     for (const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
       try {
-        new vm.Script(script[1])
+        const lineOffset = html.slice(0, script.index + script[0].indexOf('>') + 1).split('\n').length - 1
+        new vm.Script(script[1], { filename: 'candidate.html', lineOffset })
       } catch (e) {
-        throw Error('JavaScript syntax: ' + e.message)
+        const line = e.stack?.match(/^candidate\.html:(\d+)/)?.[1]
+        const hint = ranges
+          ? ' Check original ranges ' +
+            ranges.map(r => r.start + '-' + r.end).join(', ') +
+            ' for deleted braces or statements.'
+          : ''
+        throw Error(
+          'JavaScript syntax: ' + e.message + (ranges && line ? ' at candidate line ' + line + '.' : '') + hint
+        )
       }
     }
   }
@@ -2563,7 +2575,20 @@ async function develop({
         '<!-- Protected ' + m.file + ' by A' + m.owner + ': ' + m.signature + ' -->'
       )
     if (interfaces) editable = editable.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '<!-- style omitted -->')
-    const prompt =
+    // Keep the anchor protocol for minified, redacted and previously recorded work.
+    const lines = editable.split('\n')
+    const numbered =
+      !extending &&
+      editable === source &&
+      lines.length >= 10 &&
+      lines.every(line => line.length <= 2000) &&
+      (!recording?.replaying || recording.nextIs?.('Patch scope'))
+    if (numbered)
+      event('Patch scope', 'Editing numbered lines of the submitted revision', {
+        actor: author.id,
+        baseDigest: grant.base
+      })
+    const prompt = single =>
       'Apply just this change: ' +
       purpose +
       '\nUser requirements: ' +
@@ -2575,9 +2600,15 @@ async function develop({
       (suite || frozen ? '\nFrozen tests (read only): ' + (suite || frozen) : '') +
       '\nBase SHA-256 ' +
       grant.base +
-      '. Only small edits to index.html are authorized. Return JSON {"edits":[{"before":"exact original text","after":"new text"}]}.\nOriginal source:\n' +
-      editable
-    let reason = ''
+      (numbered
+        ? (single
+            ? '. Edit individual lines only. Return {"edits":[{"line":12,"after":"replacement code"}]}. Keep the surrounding block intact. Use separate edits for different lines. Omit number prefixes.\nOriginal source:\n'
+            : '. Replace complete lines by their inclusive 1-based range. Use the smallest necessary ranges. Check the actual control flow from startup to the reported behavior. Return {"edits":[{"start":12,"end":12,"after":"replacement code"}]}. Omit the number and | from the code.\nOriginal source:\n') +
+          lines.map((line, i) => i + 1 + '|' + line).join('\n')
+        : '. Only small edits to index.html are authorized. Return JSON {"edits":[{"before":"exact original text","after":"new text"}]}.\nOriginal source:\n' +
+          editable)
+    let reason = '',
+      single = false
     for (let attempt = 1; ; attempt++) {
       if (attempt > 3) {
         await requestDirection(
@@ -2605,26 +2636,41 @@ async function develop({
             0,
             { type: 'Patch', extension: true, independentTest: true }
           )
-        : await ask(author, prompt + reason, 2000, false, undefined, false, 0, {
+        : await ask(author, prompt(single) + reason, 2000, false, undefined, false, 0, {
             type: 'Patch',
             change: true,
             independentTest: true,
-            format: changes.editFormat
+            numbered,
+            single,
+            format: single ? changes.singleFormat : numbered ? changes.lineFormat : changes.editFormat
           })
       let edit
       try {
         edit = extending
           ? changes.addScript(source, grant, author.id, raw)
-          : changes.apply(source, grant, author.id, raw)
-        checkModules(edit.html)
+          : numbered
+            ? changes.applyLines(source, grant, author.id, raw, single)
+            : changes.apply(source, grant, author.id, raw)
+        checkModules(edit.html, numbered ? edit.edits : null)
       } catch (err) {
         reason =
           '\nLast edit refused. ' +
           err.message.slice(0, 200) +
           (extending
             ? ' Return only the new statements.'
-            : ' Copy a unique shorter snippet directly from the supplied original. Do not rewrite the document.')
+            : numbered
+              ? ' Use only original line numbers and replacement code without prefixes.'
+              : ' Copy a unique shorter snippet directly from the supplied original. Do not rewrite the document.')
         event('Invalid patch', reason.trim(), { actor: author.id, attempt, baseDigest: grant.base })
+        if (
+          numbered &&
+          !single &&
+          err.message.startsWith('JavaScript syntax:') &&
+          (!recording?.replaying || recording.nextIs?.('Narrow patch'))
+        ) {
+          single = true
+          event('Narrow patch', 'Retrying with individual line edits', { actor: author.id, baseDigest: grant.base })
+        }
         continue
       }
       if (extending && interfaces.gates?.update?.length) {
@@ -2901,7 +2947,9 @@ async function develop({
     const startupError = !retained && staged && startupFailures.get(digest)
     if (startupError && (await repairModule(last, startupError))) return
     const repeatFailure =
-      (submitted.repeated || (comparison && !comparison.improved)) && retained?.criteria.some(r => !r.passed)
+      !retained?.pilotGuard &&
+      (submitted.repeated || (comparison && !comparison.improved)) &&
+      retained?.criteria.some(r => !r.passed)
     if ((startupError || repeatFailure) && scoped && !triedAlternatives) {
       triedAlternatives = true
       const { schema, numbered } = planning.alternatives(last)
@@ -3166,6 +3214,37 @@ async function develop({
         continue
       }
       if (routing && ticket.blocker) clearBlocker(ticket, 'The build passed startup checks.')
+      let repairEvidence
+      if (retained?.pilotGuard) {
+        const guard = retained.pilotGuard
+        const proof = await checks.verifyTests({ suite: guard, source: html, run: verifyBuild, signal })
+        const { comparison, passed } = checks.compareRepair(retained.criteria, proof)
+        const message = passed
+          ? 'All repair checks passed. Ready for review.'
+          : 'Keep v' + retained.version + '. ' + proof.issues.join(' · ')
+        event('Repair checks', message, {
+          actor: qa.id,
+          version,
+          digest,
+          baseDigest: retained.digest,
+          baseVersion: retained.version,
+          proof,
+          comparison,
+          passed
+        })
+        if (!passed) {
+          await revise(submitted, html, message, comparison)
+          continue
+        }
+        // These checks stay in the formal suite. Only a reviewed pilot can advance.
+        repairEvidence =
+          'The correction passed all ' +
+          proof.cases.length +
+          ' approved repair checks and controls. Fixed: ' +
+          comparison.fixed.join(', ') +
+          '.'
+        retained = null
+      }
       let exploratory = ''
       async function probePilot(decision) {
         const meta = { actor: qa.id, decision, version, digest }
@@ -3216,7 +3295,7 @@ async function develop({
           { ...changeSet('Review ' + name, goal), pilotSource: true },
           {
             kind: 'observation',
-            text: 'The page passed browser startup checks. Behavior still needs testing.',
+            text: repairEvidence || 'The page passed browser startup checks. Behavior still needs testing.',
             version,
             digest
           },
@@ -3230,7 +3309,61 @@ async function develop({
           parallel ? probePilot : undefined
         )
         if (!review.accepted) {
-          await revise(submitted, html, review.notes || 'Pilot needs revision before QA.')
+          let problem = review.notes || 'Pilot needs revision before QA.'
+          // Replay old sessions using their original calls. A resumed review can adopt the new gate.
+          if (!recording?.replaying || recording.nextIs?.('Repair evidence requested')) {
+            event('Repair evidence requested', 'Reproduce the defect and capture working behavior before editing.', {
+              actor: qa.id,
+              version,
+              digest
+            })
+            testSource = html
+            const guard = await newChecks(qa, 'Repair checks v' + version, false, problem)
+            testSource = null
+            if (!guard) continue
+            const hash = checks.hash(guard)
+            const authority = verifiedSuites.get(hash)
+            const verified = authority && r.events.find(e => e.id === authority.verification)
+            if (
+              authority?.digest !== digest ||
+              !verified?.proof.eligible ||
+              verified.proof.suiteHash !== hash ||
+              !verified.proof.cases.some(c => c.basis === 'reproduction')
+            )
+              blocked('Repair checks must be verified and approved against this pilot.')
+            const baseline = verified.proof.cases.map(c => ({
+              name: c.name,
+              passed: !c.productFailure,
+              error: c.failures[0]
+            }))
+            frozen = guard
+            write('repair-v' + version + '.json', guard)
+            event('Tests approved', baseline.length + ' repair checks frozen for v' + version, {
+              actor: qa.id,
+              version,
+              digest,
+              suiteHash: hash,
+              count: baseline.length,
+              authority,
+              repair: true
+            })
+            const reproduction = baseline
+              .filter(c => !c.passed)
+              .map(c => c.name + ' · ' + c.error)
+              .join('\n')
+            problem = 'Reproduced on v' + version + ': ' + reproduction + '\nReviewer hypotheses: ' + problem
+            retained = {
+              session: session.id,
+              html,
+              digest,
+              version,
+              criteria: baseline,
+              problems: problem,
+              reproduction,
+              pilotGuard: guard
+            }
+          }
+          await revise(submitted, html, problem)
           continue
         }
       }
@@ -3264,16 +3397,20 @@ async function develop({
         testSource = null
         ticket.status = 'Review'
       }
-      async function newChecks(tester, title, explore) {
-        const scope = explore
-          ? 'Explore an untested boundary or unusual action sequence through the real interface. Write exactly one new executable case with an interaction. Compare with the covered cases. Changing only the starting data is not a new user path.'
-          : pilot || direct
-            ? 'Check initial state and the central action with a deterministic expected result.'
-            : 'Focus on newly added behaviors. Test a user action with an observable result.'
+      async function newChecks(tester, title, explore, defect) {
+        const scope = defect
+          ? 'Reproduce the reported defect with one failing final assertion and include a passing behavior to preserve. Derive expected results from requirements. Review claims independently. Report: ' +
+            defect.slice(0, 1200)
+          : explore
+            ? 'Explore an untested boundary or unusual action sequence through the real interface. Write exactly one new executable case with an interaction. Compare with the covered cases. Changing only the starting data is not a new user path.'
+            : pilot || direct
+              ? 'Check initial state and the central action with a deterministic expected result.'
+              : 'Focus on newly added behaviors. Test a user action with an observable result.'
         const existing =
           routing && r.tickets.find(t => t.pilot?.ticket === ticket.id && t.title === title && t.session === session.id)
         if (existing?.done) return frozen
         const t = existing || add(title, tester.id, scope)
+        if (defect) t.reproduction = true
         Object.assign(t, { milestone, explore, pilot: { ticket: ticket.id, version, digest, event: submitted.id } })
         if (!existing) ticket.dependsOn.push(t.id)
         event('Handoff', name + ' loaded. ' + title + ' can begin.', {
@@ -3326,7 +3463,9 @@ async function develop({
           tester,
           'Acceptance scenarios',
           prompt,
-          'Approve the ' + title.toLowerCase() + ' for this version?',
+          defect
+            ? 'Do these tests reproduce the reported defect and preserve working behavior? Verify each expected result against the requirements before approving.'
+            : 'Approve the ' + title.toLowerCase() + ' for this version?',
           context,
           1800,
           t,
@@ -3469,6 +3608,33 @@ async function develop({
         { actor: qa.id, ...report }
       )
       if (failures.length) issues.push('Failed browser checks: ' + failures.map(x => x.name).join(', '))
+      if (
+        comparison &&
+        criteria.some(c => c.passed !== true) &&
+        (!recording?.replaying || recording.nextIs?.('Correction blocked'))
+      ) {
+        event(
+          'Correction blocked',
+          comparison.improved
+            ? 'Use v' + version + ' for further repair. Required checks still fail.'
+            : 'Keep v' + retained.version + '. The change regressed or fixed no failing checks.',
+          { actor: qa.id, version, digest, comparison, baseDigest: retained.digest }
+        )
+        if (comparison.improved) {
+          retained = {
+            session: session.id,
+            html,
+            digest,
+            version,
+            criteria,
+            problems: evidence,
+            reproduction: evidence,
+            parts: generated?.parts
+          }
+        }
+        await revise(submitted, html, evidence, comparison)
+        continue
+      }
       const review = await ask(
         qa,
         'Independently check the implementation against these scenarios. In at most 80 words, identify a specific cause and a minimal correction. Interpret actual assertions, not test names. State what they do not establish. Do not claim additional execution or repeat the report.\n' +

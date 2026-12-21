@@ -736,7 +736,10 @@ test(
     const late = await suspend()
     const submission = late.events.find(e => e.type === 'Submitted')
     assert(submission?.digest)
+    const repairFile = id => load('storage').safe('projects', String(id), 'artifacts', '1', 'repair-v1.json')
+    fs.writeFileSync(repairFile(1), '[]', { flag: 'wx' })
     const current = hub.exportActivity(1)
+    assert(current.data.files.some(f => f.name === 'repair-v1.json' && f.body === '[]'))
     assert(current.data.files.some(f => f.name === 'v1.html'))
     const buildStep = hub.exportActivity(1, submission.id)
     assert.equal(buildStep.data.journal.events.at(-2).type, 'Submitted')
@@ -746,6 +749,10 @@ test(
     const fork = copy.hub.openActivity({ bundle: JSON.parse(JSON.stringify(current)), name: 'Gamma' })
     assert.equal(fork.team, 1)
     assert.equal(fork.project, 2)
+    assert.equal(
+      fs.readFileSync(copy.load('storage').safe('projects', '2', 'artifacts', '1', 'repair-v1.json'), 'utf8'),
+      '[]'
+    )
     const calls = final
     await copy.hub.projectRuntime({ op: 'recover', project: 2, session: 1, registry: true })
     await wait(copy.hub, r => !copy.hub.liveRuns.size && !r.running, 2)
@@ -1152,6 +1159,80 @@ test('One abstention in five allows consensus without discussion', async () => {
   assert(!log.some(e => e.type === 'Discussion'))
 })
 
+test('A proven NO is discussed once, while a lone unproven NO passes without discussion', async t => {
+  const { load } = install(t)
+  const file = load('storage').journal(1)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const approve = { vote: 'YES', evidence: 'E2', reason: 'The service listens on the configured port.' }
+  // Quoting two directly conflicting clauses proves the objection.
+  const proven = {
+    vote: 'NO',
+    kind: 'conflict',
+    evidence: 'E2',
+    reason: 'The submission uses another port.',
+    required: 'Port is 80',
+    observed: 'Port is 81'
+  }
+  const unproven = { vote: 'NO', evidence: 'E2', reason: 'The port may be blocked on some hosts.' }
+  async function decide(disputePolicy, first, final = first) {
+    const log = []
+    const actors = [1, 2, 3, 4, 5].map(id => ({ id, role: 'Reviewer' }))
+    const result = await voting.deliberate({
+      actors,
+      policy: 'consensus',
+      disputePolicy,
+      maker: actors[0],
+      goal: 'Port is 80',
+      evidence: 'Port is 81',
+      question: 'Does the configuration meet the requirement?',
+      meaning: 'Review the configuration.',
+      signal: new AbortController().signal,
+      call: async (a, system, prompt, schema, signal, stage) => ({
+        raw: JSON.stringify(a.id < 5 ? approve : stage === 'final' ? final : first),
+        model: 'base'
+      }),
+      event: (type, text, data) => {
+        const e = { type, text, ...data, id: log.length + 1 }
+        log.push(e)
+        return e
+      }
+    })
+    return { result, log, types: log.map(e => e.type) }
+  }
+  const current = voting.consensusPolicy
+  const kept = await decide(current, proven)
+  assert.equal(kept.log.find(e => e.type === 'Discussion').review, 'Proven objection')
+  assert(kept.log.find(e => e.type === 'Discussion').claims.some(claim => /Port is 80 ↔ Port is 81/.test(claim)))
+  assert(kept.types.includes('Final voting'))
+  assert(!kept.types.includes('Disputed'), 'A proof that still stands declines without escalation')
+  assert.equal(kept.result.accepted, false)
+  assert.equal(kept.log.find(e => e.type === 'Decision').text, 'Declined · 4 yes · 1 no · 0 abstained')
+  const time = new Date().toISOString()
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      project: 1,
+      actors: [1, 2, 3, 4, 5].map(id => ({ id })),
+      sessions: [
+        { id: 1, start: time, votingProtocol: voting.protocol, votingPolicy: 'consensus', disputePolicy: current }
+      ],
+      events: kept.log.map(e => ({ ...e, time, session: 1 }))
+    })
+  )
+  assert.equal(load('audit').audit(1).sessions[0].decisions[0].accepted, false)
+
+  const withdrawn = await decide(current, proven, approve)
+  assert(withdrawn.types.includes('Discussion'))
+  assert.equal(withdrawn.result.accepted, true)
+
+  const lone = await decide(current, unproven)
+  assert(!lone.types.includes('Discussion'))
+  assert.equal(lone.result.accepted, true)
+
+  const recorded = await decide('consensus-v7', proven)
+  assert(!recorded.types.includes('Discussion'), 'Saved v7 sessions decline a proven NO at once')
+  assert.equal(recorded.result.accepted, false)
+})
 test('Symmetric routing keeps both clear majorities and combines only split reviews', async () => {
   const setup = { policy: 'consensus', disputePolicy: voting.consensusPolicy }
   for (const first of [0, 1, 2, 3, 4, 5]) {

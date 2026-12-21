@@ -301,18 +301,22 @@ function projectFiles(id, journal) {
       if (
         !entry.isFile() ||
         (!/[.](?:html|md|css|js|cjs|mjs|ts|jsx|tsx|txt|svg|py)$/i.test(n) &&
-          !(parts[0] === 'artifacts' && /^(?:acceptance|regression-\d+|stage-\d+|v\d+\.checks)\.json$/.test(n)))
+          !(
+            parts[0] === 'artifacts' &&
+            /^(?:acceptance|repair-v\d+|regression-\d+|stage-\d+|v\d+\.checks)\.json$/.test(n)
+          ))
       )
         continue
       const st = fs.lstatSync(abs)
       if (st.isSymbolicLink() || st.nlink !== 1 || st.size > 2000000) continue
       const session = parts[0] === 'artifacts' ? Number(parts[1]) : undefined
-      const version = Number(n.match(/^v(\d+)\./)?.[1])
+      const repair = n.startsWith('repair-v')
+      const version = Number(n.match(/^(?:repair-)?v(\d+)\./)?.[1])
       const milestone = Number(n.match(/^stage-(\d+)\.json$/)?.[1])
       const challenge = Number(n.match(/^regression-(\d+)\.json$/)?.[1])
       const type = n.endsWith('.checks.json')
         ? 'Test results'
-        : n === 'acceptance.json' || milestone || challenge
+        : n === 'acceptance.json' || milestone || challenge || repair
           ? 'Tests approved'
           : n === 'README.md'
             ? 'Ready for inspection'
@@ -324,7 +328,7 @@ function projectFiles(id, journal) {
             e.session === session &&
             e.type === type &&
             (!version || version === e.version) &&
-            (type !== 'Tests approved' || (e.challenge || 0) === (challenge || 0)) &&
+            (type !== 'Tests approved' || (Boolean(e.repair) === repair && (e.challenge || 0) === (challenge || 0))) &&
             (!milestone || e.milestone === milestone)
         )
       const owner = e ? (e.actor ?? 0) : null
