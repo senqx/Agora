@@ -7,6 +7,7 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 ### Changed
 
 - **Live teams.** The 95% accuracy goal is advisory across simulation, smoke tests and live projects. The optimizer accepts your own target. A team can launch with three or more members. With seven members, one author can submit to six independent reviewers.
+- **Corrections.** A rejected runnable pilot gets approved reproduction and preservation checks before another submission can reach review. [Ember Tiles](benchmarks/ember/README.md) includes the seven-agent roster and independent scorer.
 - **Delivery.** Staged consensus teams with an implementation binding build a pilot before planning enhancements. QA can investigate during review. One author owns each submission.
 - **Voting.** New consensus sessions use `consensus-v8`. A clear 80% decision in either direction can finish in one ballot, so a lone unproven NO no longer opens discussion. A split or a proven NO gets one anonymous discussion and revote. A proof that still stands returns the work for revision. Verified blockers and mandatory checks still apply. See [Voting](docs/voting.md).
 - **Local models.** Optional downloads now focus on Qwen3.6 27B and Gemma 4 31B. GPU mode checks for layer offload at startup. See [Models](docs/models.md) before upgrading.

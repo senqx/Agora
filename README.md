@@ -120,6 +120,7 @@ For comparisons, record the commit, policy, model assignments, concurrency limit
 
 | Experiment | Voters | What to compare |
 | --- | ---: | --- |
+| [Ember Tiles](benchmarks/ember/README.md) | 6 reviewers + 1 author | Compare pilot quality and correction regressions on the same ten checks using GPT, Claude or local models. |
 | [Estuary](benchmarks/estuary/README.md) | 21 | Run the same brief in isolated workspaces and compare results across models. |
 | [Orbit](benchmarks/orbit/README.md) | 15 | Inspect staged development, specialist roles and the effect of a predefined division of work. |
 
