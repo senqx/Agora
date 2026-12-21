@@ -65,7 +65,7 @@ A scenario is one behavior in Given, When, Then form.
 
 A path uses dots and array indexes, such as `board.1.3` for row 1, column 3. Every path must exist in the `state` schema and every expected value must fit it. Actions and selectors must come from the contract.
 
-`examples` turns one scenario into several. Write `"$name"` wherever a value changes, and give one object per case. Each row becomes its own scenario with the id `A3.1`, `A3.2` and so on.
+`examples` turns one scenario into several. Write `"$name"` wherever a value changes, and give one object per case. A whole `"$name"` string takes the value with its JSON type. Inside a longer string, such as `"cylinders.$i.stroke"`, the value becomes text. Each row becomes its own scenario with the id `A3.1`, `A3.2` and so on.
 
 ```json
 {

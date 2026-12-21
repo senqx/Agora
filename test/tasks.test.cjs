@@ -76,6 +76,20 @@ test('Scenarios use only the contract and expand examples into separate cases', 
     ['state', 'board.0', [4, 0, 0, 0]],
     ['state', 'score', 4]
   ])
+  // A placeholder inside a path becomes text. A whole placeholder keeps its JSON type.
+  const [row1] = scenarios.validateScenarios(
+    [
+      {
+        id: 'C1',
+        title: 'Cell',
+        given: given([2, 0, 0, 0]),
+        then: [{ state: 'board.$r.0', equals: '$v' }],
+        examples: [{ r: 0, v: 2 }]
+      }
+    ],
+    contract
+  )
+  assert.deepEqual(row1.then, [{ state: 'board.0.0', equals: 2 }])
   // unchanged compiles to the value that given set.
   assert.deepEqual(scenarios.compile(rows[6]).steps.at(-1), ['state', 'board', rows[6].given.board])
   const reject = (scenario, pattern) => assert.throws(() => scenarios.validateScenarios([scenario], contract), pattern)
@@ -294,6 +308,7 @@ test(
     const question = asked.questions[0]
     assert.match(question.text, /A3\.4 · Tiles slide in the pressed direction/)
     assert.deepEqual(question.options, ['Approve these acceptance tests.'])
+    assert.match(question.text, /An independent check questioned A1, so the orchestrator rechecked them\./)
     command('input', { request: question.id, text: 'Approve these acceptance tests.' })
     const done = await wait(hub, r => !r.running)
     const events = done.events.filter(e => e.session === 1)

@@ -221,8 +221,8 @@ async function tasks({
   const tester = choose(developers.length < actors.length ? developers : [developers[0]], /test|qa/i)
   const system = (agent, task) => 'You are A' + agent.id + ', ' + agent.role + '. ' + task
 
-  async function draft(request) {
-    event('Preparing', 'Drafting acceptance tests', { actor: 0, stage: 'Acceptance tests' })
+  async function draft(request, activity = 'Drafting acceptance tests') {
+    event('Preparing', activity, { actor: 0, stage: 'Acceptance tests' })
     const spec = await askJson(
       orchestrator,
       'Acceptance tests',
@@ -245,7 +245,7 @@ async function tasks({
     return spec
   }
   // An agent from another model family predicts the last expected value of every scenario
-  // without seeing it. Returns one line for each disagreement.
+  // without seeing it. Returns the scenarios it disagrees with.
   async function crossCheck(spec) {
     const rows = scenarios.validateSpec(spec).scenarios
     const checker = choose([orchestrator], /test|qa|review/i)
@@ -279,13 +279,7 @@ async function tasks({
     return rows.flatMap((s, i) =>
       scenarios.matches(s, values[i], scenarios.expectedValue(s))
         ? []
-        : [
-            s.id +
-              ': the draft expects ' +
-              JSON.stringify(scenarios.expectedValue(s)) +
-              ', the check predicts ' +
-              JSON.stringify(values[i])
-          ]
+        : [{ id: s.id, expected: scenarios.expectedValue(s), predicted: values[i] }]
     )
   }
   // Acceptance tests come from the project, unless this session adds a request to the brief.
@@ -309,14 +303,25 @@ async function tasks({
       let spec = await draft(request)
       // Correct the expectations an independent agent disagrees with before you see them.
       const disputed = await crossCheck(spec)
+      const ids = disputed.map(d => d.id).join(', ')
       if (disputed.length)
         spec = await draft(
           request +
             '\n\nYour draft:\n' +
             JSON.stringify(spec) +
             '\nAn independent check predicted different results:\n' +
-            disputed.join('\n') +
-            '\nRecheck each one against the brief and the load fields. Correct the wrong expectations and keep the right ones.'
+            disputed
+              .map(
+                d =>
+                  d.id +
+                  ': the draft expects ' +
+                  JSON.stringify(d.expected) +
+                  ', the check predicts ' +
+                  JSON.stringify(d.predicted)
+              )
+              .join('\n') +
+            '\nRecheck each one against the brief and the load fields. Correct the wrong expectations and keep the right ones.',
+          'Rechecking ' + ids + ' after an independent check predicted different results'
         )
       event('Acceptance scenarios', JSON.stringify(spec, null, 2), { actor: 0 })
       const rows = scenarios.validateSpec(spec).scenarios
@@ -328,6 +333,7 @@ async function tasks({
           scenarios.renderContract(spec.contract) +
           '\n\nScenarios\n' +
           rows.map(s => scenarios.render(s)).join('\n') +
+          (ids ? '\n\nAn independent check questioned ' + ids + ', so the orchestrator rechecked them.' : '') +
           '\n\nApprove them or describe what to change.',
         orchestrator,
         t,

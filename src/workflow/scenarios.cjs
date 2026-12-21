@@ -30,7 +30,7 @@ const guide = [
   'Scenario JSON: {"id":"A1","title":"short behavior","given":LOAD_OBJECT,"when":[{"key":"ArrowLeft"},{"click":"#new"},{"input":["#size","4"]}],"then":[EXPECTATION]}.',
   'EXPECTATION is one of {"state":"path","equals":VALUE}, {"state":"path","near":NUMBER,"within":TOLERANCE}, {"state":"path","unchanged":true}, {"text":"#id","equals":"text"}, {"visible":"#id","equals":true}, {"count":".tile","equals":2}.',
   'A path uses dots and array indexes, such as board.0.1. Omit given to start from the initial page. Use only keys, controls and display selectors from the contract.',
-  'For a table of cases add "examples":[{"name":VALUE}] and write "$name" where a value changes. Each row becomes its own scenario.'
+  'For a table of cases add "examples":[{"name":VALUE}] and write "$name" where a value changes, also inside a path such as cylinders.$i.stroke. Each row becomes its own scenario.'
 ].join('\n')
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const check = (ok, message) => {
@@ -139,10 +139,14 @@ function validateContract(contract) {
   return contract
 }
 
-// Replace every string "$name" with the value from one example row.
+// Replace "$name" with the value from one example row. A whole string "$name" keeps the
+// value's JSON type. Inside a longer string, such as "cylinders.$i.stroke", it becomes text.
 function fill(value, row) {
-  if (typeof value === 'string' && value.startsWith('$') && Object.hasOwn(row, value.slice(1)))
-    return row[value.slice(1)]
+  if (typeof value === 'string') {
+    const whole = value.match(/^\$(\w+)$/)
+    if (whole && Object.hasOwn(row, whole[1])) return row[whole[1]]
+    return value.replace(/\$(\w+)/g, (text, name) => (Object.hasOwn(row, name) ? String(row[name]) : text))
+  }
   if (Array.isArray(value)) return value.map(item => fill(item, row))
   if (plain(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fill(item, row)]))
   return value
