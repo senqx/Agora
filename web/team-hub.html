@@ -4292,7 +4292,7 @@
         (gate.reason ? esc(gate.reason) : 'All agents initialized.') +
         '</div><p class=small>Minimum ' +
         gate.minSize +
-        ' voters · odd team size · maximum 101. The orchestrator is separate.</p><div class="bar end"><button ' +
+        ' agents · maximum 101. The orchestrator is separate.</p><div class="bar end"><button ' +
         (gate.reason ? 'disabled' : '') +
         ' onclick="go(\'ready\')">Review team →</button></div></div></div>'
       roleForm()
@@ -4341,7 +4341,7 @@
           .join('') +
         '<div class=notice>Modeled minimum ' +
         (t.gate.score * 100).toFixed(2) +
-        '% · 95% required</div><p>' +
+        '% · advisory estimate</div><p>' +
         (t.channel === 'chat' ? 'In-app chat' : 'Task inbox') +
         ' · ' +
         esc(t.model) +

@@ -209,7 +209,7 @@ const commands = {
   async public({ a, b }) {
     const service = connect()
     if (!a) return out(await service('/public-models'))
-    return out(await service('/public-models', { op: a, id: b }))
+    return out(await service('/public-models', { op: a === 'start-gpu' ? 'start' : a, id: b, gpu: a === 'start-gpu' }))
   },
   async smoke({ a, b, c, d }) {
     const service = connect()
@@ -260,13 +260,8 @@ const commands = {
     }
     if (spec.orchestratorInit) spec.managerBrief = init(spec.orchestratorInit)
     for (const member of spec.agents) if (member?.initFile) member.brief = init(member.initFile)
-    if (
-      !spec.agents.length ||
-      spec.agents.length % 2 !== 1 ||
-      spec.agents.length > 101 ||
-      !spec.agents.every(x => x.role && x.brief)
-    )
-      throw Error('Supply an odd roster with roles and briefs.')
+    if (!spec.agents.length || spec.agents.length > 101 || !spec.agents.every(x => x.role && x.brief))
+      throw Error('Supply a roster with roles and briefs.')
     let t = await service('/setup', { action: 'create', name: spec.name })
     const change = async (action, args = {}) =>
       (t = await service('/setup', { action, id: t.id, version: t.version, ...args }))

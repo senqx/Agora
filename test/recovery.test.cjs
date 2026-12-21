@@ -1152,12 +1152,30 @@ test('One abstention in five allows consensus without discussion', async () => {
   assert(!log.some(e => e.type === 'Discussion'))
 })
 
-test('Current consensus discusses every NO, needs 80% explicit YES and escalates the rest', async t => {
+test('Symmetric routing keeps both clear majorities and combines only split reviews', async () => {
+  const setup = { policy: 'consensus', disputePolicy: voting.consensusPolicy }
+  for (const first of [0, 1, 2, 3, 4, 5]) {
+    const { log, result } = await split({ ...setup, first })
+    const divided = first === 2 || first === 3
+    assert.equal(log.filter(e => e.type === 'Assessment').length, 0)
+    assert.equal(log.filter(e => e.type === 'Ballot').length, divided ? 5 : 0)
+    assert.equal(
+      log.some(e => e.type === 'Disputed'),
+      divided
+    )
+    if (!divided) assert.equal(result.accepted, first >= 4)
+  }
+  const failed = await split({ ...setup, first: 3, check: { kind: 'browser', passed: false, text: 'Failed.' } })
+  assert.equal(failed.result.accepted, false)
+  assert.ok(!failed.log.some(e => e.type === 'Discussion' || e.type === 'Disputed'))
+})
+
+test('Historical v6 consensus discusses every NO, needs 80% explicit YES and escalates the rest', async t => {
   const { load } = install(t)
   const file = load('storage').journal(1)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const policy = 'consensus',
-    disputePolicy = voting.consensusPolicy
+    disputePolicy = 'consensus-v6'
   const uncertain = { vote: 'UNCERTAIN', evidence: 'E1', reason: 'The widget size is unspecified.' }
   const types = log => log.map(e => e.type)
   const audit = log => {
@@ -1243,9 +1261,9 @@ test('The orchestrator proposes a draft roster from the team purpose and the use
   const engineers = { name: 'Engineer', count: 9, work: 'Build the board, moves and merges.' }
   const testers = { name: 'Tester', count: 6, work: 'Write and run browser tests for every move.' }
   const why = 'Most seats build the game. Testers check moves and merges independently.'
-  // The first reply has 9 members, below the modeled minimum. The orchestrator corrects it once.
+  // The first reply has 2 members, too few for independent review. The orchestrator corrects it once.
   const replies = [
-    { roles: [engineers], why },
+    { roles: [{ ...engineers, count: 2 }], why },
     { roles: [engineers, testers], why }
   ]
   const requests = []
@@ -1280,7 +1298,7 @@ test('The orchestrator proposes a draft roster from the team purpose and the use
   team = await hub.setupCommand({ action: 'plan', id: team.id, version: team.version })
   assert.equal(requests.length, 2)
   assert.match(requests[0].messages[1].content, /2048 puzzle game/)
-  assert.match(requests[1].messages.at(-1).content, /odd total from 15 to 21/)
+  assert.match(requests[1].messages.at(-1).content, /total from 3 to 21/)
   assert.deepEqual(
     team.proposal.map(role => [role.name, role.count]),
     [
@@ -1656,7 +1674,7 @@ test('Generated parallel work replays in its recorded order without repeating an
 })
 
 test('The current consensus rule holds for every tally of up to 25 voters', () => {
-  const current = 'consensus-v5'
+  const current = voting.consensusPolicy
   for (let n = 1; n <= 25; n++)
     for (let yes = 0; yes <= n; yes++)
       for (let no = 0; yes + no <= n; no++)
@@ -1670,7 +1688,7 @@ test('The current consensus rule holds for every tally of up to 25 voters', () =
           const rule = voting.ballotRule('consensus', ballots, current)
           // Integer arithmetic only: 80% explicit YES, and a proven NO always blocks.
           assert.equal(rule.ratified, !proven && yes * 5 >= n * 4, label)
-          assert.equal(rule.disputed, !rule.ratified, label)
+          assert.equal(rule.disputed, !proven && yes * 5 < n * 4 && no * 5 < n * 4, label)
           // The order of the ballots never matters.
           assert.equal(voting.ballotRule('consensus', ballots.toReversed(), current).ratified, rule.ratified, label)
           // One more YES in place of an abstention never turns an approval into a rejection.
@@ -1679,4 +1697,53 @@ test('The current consensus rule holds for every tally of up to 25 voters', () =
             assert(voting.ballotRule('consensus', more, current).ratified, label)
           }
         }
+})
+
+test('Measured evidence is explicit in new private ballots and historical prompts are unchanged', async () => {
+  const actors = [1, 2, 3].map(id => ({ id, role: 'Tester' }))
+  const component = { fn: 'tick', examples: [[[719], 0]] }
+  const check = { kind: 'component', passed: true, text: 'One example passed.' }
+  for (const version of ['consensus-v5', voting.consensusPolicy]) {
+    const seen = []
+    const result = await voting.deliberate({
+      actors,
+      maker: actors[0],
+      policy: 'consensus',
+      disputePolicy: version,
+      executable: true,
+      goal: 'Wrap at 720.',
+      evidence: 'function tick(x){return (x+1)%720}',
+      question: 'Is the tick correct?',
+      meaning: 'Check tick only.',
+      check,
+      tests: voting.examples(component, true),
+      signal: new AbortController().signal,
+      call: async (a, system, prompt) => {
+        seen.push({ system, prompt })
+        return { raw: JSON.stringify({ vote: 'YES', evidence: 'E3', reason: 'The next angle is zero.' }) }
+      },
+      event: () => ({ id: 1 })
+    })
+    assert(result.accepted)
+    assert.equal(seen.length, 3)
+    for (const { system, prompt } of seen) {
+      assert.equal(prompt.includes('tick(719) returned 0'), version !== 'consensus-v5')
+      assert.equal(system.includes('Compare the measured result'), version !== 'consensus-v5')
+      assert.equal(prompt.includes('One example passed.'), version === 'consensus-v5')
+    }
+  }
+  assert.equal(voting.executionCard({ kind: 'scope', text: 'claimed success' }, voting.examples(component)), null)
+  assert.equal(voting.executionCard(check, voting.examples(component)), null)
+  assert.throws(() => voting.executionCard(check, [{ passed: false }]), /contradicts/)
+})
+test('A required execution failure cannot be overturned by unanimous v6 support', async () => {
+  const { result } = await split({
+    policy: 'consensus',
+    disputePolicy: voting.consensusPolicy,
+    executable: true,
+    first: 5,
+    check: { kind: 'browser', passed: false, text: 'A required check failed.' }
+  })
+  assert.equal(result.accepted, false)
+  assert.equal(result.comparison.blocked, true)
 })

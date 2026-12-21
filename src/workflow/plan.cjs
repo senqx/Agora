@@ -88,7 +88,7 @@ async function request(ask, agent, prompt, schema, check, max = 1200, invalid) {
 }
 // Reviewers check one concrete responsibility at a time. No reviewer sees
 // another report until the whole batch has settled.
-async function inspectPlan({ tasks, actors, ask, event, objective, cache = new Map() }) {
+async function inspectPlan({ tasks, actors, ask, event, objective, cache = new Map(), checked = false }) {
   const map = tasks
     .map(
       (t, i) =>
@@ -140,7 +140,7 @@ async function inspectPlan({ tasks, actors, ask, event, objective, cache = new M
           '\nPrerequisites: ' +
           (t.after.join(', ') || 'none') +
           '\nExamples: ' +
-          JSON.stringify(t.examples || [])
+          JSON.stringify(t.inputs || t.examples || [])
         const prompt =
           'Review one proposed scope before implementation. Check ownership, missing inputs and observable results. Report a concern only for a concrete defect in this responsibility. Other components handle their own work. Return JSON {concern:boolean,quote:string,reason:string}. For a concern copy an exact relevant phrase from the subject and give a specific correction. Otherwise use an empty quote and briefly explain why it is ready.\nObjective: ' +
           objective +
@@ -217,6 +217,11 @@ async function inspectPlan({ tasks, actors, ask, event, objective, cache = new M
           (holds[i].length ? 'HOLD' : t.after.length ? 'AFTER PREREQUISITES' : 'READY') +
           '\n' +
           t.work +
+          (t.inputs
+            ? '\nInputs for later acceptance review: ' + JSON.stringify(t.inputs)
+            : checked && t.examples
+              ? '\nRequired examples [inputs, expected]: ' + JSON.stringify(t.examples)
+              : '') +
           (holds[i].length ? '\nConcerns: ' + holds[i].join(' | ') : '')
       )
       .join('\n')
@@ -386,7 +391,20 @@ function stages(source) {
 }
 const helperBrief =
   'Assign one small pure JavaScript function per task. Each has owner, title, work, after: [], fn (unique camelCase name), args (one to four simple parameter names), result (a unique camelCase output name), and returns (the type and meaning of just that output). All parameters are read-only. Never pass an output as a writable parameter. One function owns a state transition. Other helpers derive distinct values such as a command, a score or a boolean. Shared reads are fine. Combine tasks if they produce the same state. Avoid classes and stateful tasks. Do not duplicate behavior. The integrator owns state, event handlers and page layout.'
-function helperPlan(schema, owners) {
+const inputBrief =
+  ' Give exampleArgs and boundaryArgs as two distinct JSON-encoded argument arrays, one normal and one edge case. Include one value per parameter. Specify the rule, without predicting outputs or writing code.'
+const exampleBrief =
+  ' For every task give exampleArgs and expected as JSON-encoded strings. exampleArgs encodes an array of one input per parameter. expected encodes the exact return value. Use a meaningful deterministic case, only JSON data. No canvas, DOM, event handlers, rendering or global state in helpers.'
+
+function taskSpec(t, text) {
+  const scope = text.trim().replace(/^(?:clarification:\s*)+/i, '')
+  const header = t.file + ' is yours alone. ' + t.signature + ' produces ' + t.result + ' (' + t.returns + '). '
+  const body = scope.startsWith(header) ? scope.slice(header.length).trim() : scope
+  if (!body || body.length > 800) throw Error('Supply a complete component description in at most 800 characters.')
+  return header + body
+}
+
+function helperPlan(schema, owners, checked = false, separate = false) {
   const tasks = schema.json_schema.schema.properties.tasks
   const id = { type: 'string', pattern: '^[a-z][A-Za-z0-9]{0,36}$' }
   tasks.maxItems = Math.min(owners.length, 3)
@@ -398,11 +416,12 @@ function helperPlan(schema, owners) {
     fn: id,
     args: list(id, 1, 4),
     result: id,
-    returns: field(150)
+    returns: field(150),
+    ...(checked ? { exampleArgs: field(240), [separate ? 'boundaryArgs' : 'expected']: field(240) } : {})
   })
   return schema
 }
-function pilotTasks(plan, eligible) {
+function pilotTasks(plan, eligible, checked = false, separate = false) {
   const owners = new Set(),
     names = new Set(),
     outputs = new Set(),
@@ -440,7 +459,20 @@ function pilotTasks(plan, eligible) {
     t.signature = t.fn + '(' + t.args.join(', ') + ')'
     t.file = t.fn.replace(/[A-Z]/g, c => '-' + c.toLowerCase()) + '.js'
     if (/^(?:aux|nul|con|prn|com[1-9]|lpt[1-9])\.js$/.test(t.file)) throw Error('Use a portable helper name.')
-    t.work = t.file + ' is yours alone. ' + t.signature + ' produces ' + t.result + ' (' + t.returns + '). ' + t.work
+    if (checked) {
+      if (separate) {
+        const normal = parseInputs(t, t.exampleArgs)
+        const boundary = parseInputs(t, t.boundaryArgs)
+        if (require('node:util').isDeepStrictEqual(normal, boundary)) throw Error('Choose two distinct inputs.')
+        t.inputs = [normal, boundary]
+        delete t.boundaryArgs
+        delete t.examples
+      } else t.examples = [parseExample(t)]
+      delete t.exampleArgs
+      delete t.expected
+      t.work = taskSpec(t, t.work)
+    } else
+      t.work = t.file + ' is yours alone. ' + t.signature + ' produces ' + t.result + ' (' + t.returns + '). ' + t.work
   }
 }
 // Optional, data-only acceptance contract. The model still writes all product code.
@@ -525,6 +557,27 @@ function interfaces(raw, actors) {
     swipesAsArrows: raw.swipesAsArrows === true
   }
 }
+const packaging =
+  'Development files are internal. Agora embeds the helper scripts into the final offline HTML during integration. A .js work assignment is not an external dependency. Apply single-file delivery requirements to the packaged HTML. Check the plan for missing integration or runtime dependencies.'
+
+async function reviseExample(actor, goal, current, feedback, ask) {
+  const schema = format('pilot_example', record({ initial: field(160), action: field(100), expected: field(160) }))
+  const prompt =
+    goal +
+    '\nRecheck the pilot example before revising the plan. Derive the result from the user requirements. Correct the input, action or expected result if needed. Keep a valid example when only assignments were disputed. Return JSON with initial, action and expected.\nPrevious draft (untrusted): ' +
+    JSON.stringify(current) +
+    '\nReview feedback: ' +
+    feedback
+  return request(
+    ask,
+    actor,
+    prompt,
+    schema,
+    ({ initial, action, expected }) => stages(JSON.stringify({ ...current, initial, action, expected })),
+    480
+  )
+}
+
 async function schedule(manager, goal, prompt, ask) {
   return request(ask, manager, goal + '\n' + prompt, stageFormat, data => stages(JSON.stringify(data)), 650)
 }
@@ -581,6 +634,8 @@ async function consult({
   shared,
   auditGrid,
   helpers,
+  checked = false,
+  separate = false,
   resolveDispute,
   maxRounds = 3
 }) {
@@ -621,7 +676,7 @@ async function consult({
             )
           })
         )
-    if (helpers) helperPlan(schema, owners)
+    if (helpers) helperPlan(schema, owners, checked, separate)
     if (count) {
       const shape = schema.json_schema.schema
       shape.properties.responses = list(
@@ -644,11 +699,11 @@ async function consult({
     const result = await request(
       ask,
       manager,
-      prompt + (helpers ? '\n' + helperBrief : '') + suffix,
+      prompt + (helpers ? '\n' + helperBrief + (separate ? inputBrief : checked ? exampleBrief : '') : '') + suffix,
       schema,
       data => {
         const plan = parse(JSON.stringify(data), owners)
-        if (helpers) pilotTasks(plan, owners)
+        if (helpers) pilotTasks(plan, owners, checked, separate)
         if (
           count &&
           (!Array.isArray(data.responses) ||
@@ -850,6 +905,35 @@ function mergeRepairs(source, actors, tasks) {
 }
 
 // One output contract per independent contribution. Only the integrator owns the document.
+function isFiniteData(value) {
+  if (typeof value === 'number') return Number.isFinite(value)
+  return !value || typeof value !== 'object' || Object.values(value).every(isFiniteData)
+}
+function parseInputs(t, raw) {
+  if (!valid(raw, 240)) throw Error('Supply compact argument arrays.')
+  let values
+  try {
+    values = JSON.parse(raw)
+  } catch {
+    throw Error(t.fn + ' needs exampleArgs encoding an array of inputs, for example [2,3].')
+  }
+  if (!Array.isArray(values) || values.length !== t.args.length)
+    throw Error('Example arguments must supply exactly one value per parameter.')
+  if (!isFiniteData(values)) throw Error('Examples require finite JSON numbers.')
+  return values
+}
+function parseExample(t) {
+  if (!valid(t.exampleArgs, 240) || !valid(t.expected, 240)) throw Error('Supply a compact, deterministic example.')
+  const values = parseInputs(t, t.exampleArgs)
+  let expected
+  try {
+    expected = JSON.parse(t.expected)
+  } catch {
+    throw Error(t.fn + ' needs expected encoding a JSON result. Include the double quotes around a string result.')
+  }
+  if (!isFiniteData(expected)) throw Error('Examples require finite JSON numbers.')
+  return [values, expected]
+}
 function componentPlan(schema, actors) {
   const tasks = schema.json_schema.schema.properties.tasks
   tasks.items.properties.after.maxItems = 0
@@ -883,20 +967,7 @@ function contracts(plan, eligible) {
       !valid(t.returns, 140)
     )
       throw Error('Use simple JavaScript names and specify the return value.')
-    if (!valid(t.exampleArgs, 240) || !valid(t.expected, 240)) throw Error('Supply a compact, deterministic example.')
-    let values, expected
-    try {
-      values = JSON.parse(t.exampleArgs)
-    } catch {
-      throw Error(t.fn + ' needs exampleArgs encoding an array of inputs, for example [2,3].')
-    }
-    try {
-      expected = JSON.parse(t.expected)
-    } catch {
-      throw Error(t.fn + ' needs expected encoding a JSON result. Include the double quotes around a string result.')
-    }
-    if (!Array.isArray(values) || values.length !== t.args.length)
-      throw Error('Example arguments must supply exactly one value per parameter.')
+    const [values, expected] = parseExample(t)
     if (/^(?:agent|engineer|task|component)\s*#?\d+$/i.test(t.title)) t.title = t.fn.replace(/([a-z])([A-Z])/g, '$1 $2')
     const key = t.fn.toLowerCase(),
       scope = t.work.toLowerCase().replace(/\s+/g, ' ')
@@ -1094,9 +1165,14 @@ module.exports = {
   stageFormat,
   stages,
   schedule,
+  packaging,
+  reviseExample,
   pilotTasks,
   helperPlan,
   helperBrief,
+  inputBrief,
+  exampleBrief,
+  taskSpec,
   skills,
   consult,
   repairs,

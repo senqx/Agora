@@ -78,7 +78,7 @@ function exact(s) {
   const win = x =>
     Math.min(
       1,
-      x.slice((a.length + 1) / 2).reduce((u, y) => u + y, 0)
+      x.slice(Math.floor(a.length / 2) + 1).reduce((u, y) => u + y, 0)
     )
   return { hist, acc: win(hist), iid: win(independent(a)) }
 }
@@ -151,9 +151,8 @@ function batch(s, n = 20000) {
   }
 }
 
-const minimum = 0.95
 function migrate(t) {
-  t.target = 95
+  t.target ??= 95
   t.route ??= 0
   t.fp ??= 0.5
   t.detect ??= 80
@@ -215,7 +214,7 @@ function qualify(t) {
     return { task, raw, valid, defective, floor: Math.min(valid, defective) }
   })
   let worst = rows.reduce((a, b) => (a.floor <= b.floor ? a : b))
-  return { rows, worst, pass: worst.floor >= minimum }
+  return { rows, worst, pass: worst.floor >= t.target / 100 }
 }
 // Sealed ballots are immutable. Every no vote opens a typed request.
 // A single proposal-level test is cached across duplicate reports.
@@ -564,13 +563,12 @@ function fullGate(t, h, base = qualify(t)) {
     return { ...r, review: r.floor, validStart, badStart, floor: Math.min(r.floor, validStart.good, badStart.good) }
   })
   let worst = rows.reduce((a, b) => (a.floor <= b.floor ? a : b))
-  return { rows, worst, pass: worst.floor >= minimum }
+  return { rows, worst, pass: worst.floor >= t.target / 100 }
 }
 function valid(t) {
   const index = (n, a) => Number.isInteger(n) && n >= 0 && n < a.length,
     prob = n => typeof n === 'number' && n >= 0 && n <= 100
   return (
-    t.target === 95 &&
     [0, 1].includes(t.route) &&
     prob(t.detect) &&
     prob(t.fp) &&
@@ -597,7 +595,7 @@ function valid(t) {
     t.seed <= 4294967295 &&
     Number.isSafeInteger(t.next) &&
     t.agents.length <= 101 &&
-    t.agents.length % 2 === 1 &&
+    t.agents.length > 0 &&
     new Set(t.agents.map(a => a.id)).size === t.agents.length &&
     t.agents.every(
       a =>
@@ -633,7 +631,6 @@ module.exports = {
   random,
   sampler,
   batch,
-  minimum,
   migrate,
   weightedFloor,
   qualify,

@@ -11,7 +11,7 @@ function validatePlan(c) {
     'Use odd sizes from 1 to 101, minimum first.'
   )
   requireThat(
-    integer(c.rounds, 1, 10) && number(c.goal, 95, 100) && number(c.defects, 0, 100),
+    integer(c.rounds, 1, 10) && number(c.goal, 0, 100) && number(c.defects, 0, 100),
     'Check target, defect rate and repair budget.'
   )
   requireThat(

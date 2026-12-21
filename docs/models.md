@@ -8,15 +8,34 @@ Start the service with `node agora.cjs serve`. Open Models in Team Hub or run th
 
 ```sh
 node agora.cjs public
-node agora.cjs public start qwen08
+node agora.cjs public start qwen27
 node agora.cjs public
 ```
 
-Choose qwen08 (Qwen3.5 0.8B), gemma1 (Gemma 3 1B IT), coder15 (Qwen2.5 Coder 1.5B Instruct) or qwen2 (Qwen3.5 2B). Review the linked model terms before installing. The first start downloads the selected Q4_K_M weights and a compatible llama.cpp runtime using curl and tar. The catalog pins revisions and verifies SHA-256 before use. Allow room for the download, the archive, the unpacked runtime and inference memory. Retrying resumes a partial download. If verification fails, check the file in .agora-models before replacing it. Preserve this private cache between restarts. You can set AGORA_LLAMA_SERVER to an absolute path to your own trusted executable.
+The two downloads are optional. Choose a single model on a 32 GB PC. Each agent can reuse that server. Use **Add model** to connect a different model or a server you manage without installing either download.
 
-Wait for Ready before assigning work. The first local model supplies the global default only when no bindings exist. Other providers remain available through Add model and the adapter contract below. Use Workspace to change an individual member after launch. Local servers listen on loopback starting at port 11920. Set AGORA_PUBLIC_PORT before first use to choose another base. AGORA_PUBLIC_SLOTS controls parallel contexts per model (1–8, default 2, 16384 tokens each). Start with one slot on memory-constrained systems. Each loaded model uses additional memory. AGORA_MODEL_SLOTS separately controls simultaneous smoke requests (default 2). More simultaneous requests can increase latency.
+| ID | Model | Weight download | Default port |
+| --- | --- | ---: | ---: |
+| qwen27 | [Qwen3.6 27B](https://huggingface.co/unsloth/Qwen3.6-27B-GGUF) | 16.8 GB | 11924 |
+| gemma31 | [Gemma 4 31B IT](https://huggingface.co/unsloth/gemma-4-31B-it-GGUF) | 18.3 GB | 11925 |
 
-Stop an idle model with `node agora.cjs public stop qwen08`. Stop preserves bindings and weights, so callers need to wait for another start. Exiting the service closes its managed inference children. Active installations with cached weights resume on startup. Independently hosted providers stay under their owner's control. Avoid stopping the service during work.
+**Sizing guidance.** Allow 20 GB of disk space per download. Reserve memory for context, the runtime, other applications and the OS. Start with one 16384-token slot. A practical CPU target is 8 modern physical cores, AVX2 on x64 or NEON on ARM64, and high memory bandwidth. These are recommendations, not a measured performance floor. Run the team smoke test before committing to a long task. No inference CPU minimum applies when using a separate server. On hosts with less than 48 GiB total RAM the installer requires stopping one managed model before loading another. For both together, plan for 64 GB and check available memory.
+
+**Upgrading.** Previously downloaded weights and bindings stay on disk. Retired catalog entries no longer auto-start. Reassign affected seats or serve the cached weights externally and register the server. New managed endpoints use offsets 4 and 5 to avoid reusing retired ports.
+
+Review the linked model terms before installing. The first start downloads the selected Q4_K_M weights and a compatible llama.cpp runtime using curl and tar. The catalog pins revisions and verifies SHA-256 before use. Allow room for the download, the archive, the unpacked runtime and inference memory. Retrying resumes a partial download. If verification fails, check the file in .agora-models before replacing it. Preserve this private cache between restarts. You can set AGORA_LLAMA_SERVER to an absolute path to your own trusted executable.
+
+### GPU acceleration
+
+In **Models**, stop the idle managed model, select **Enable GPU acceleration** and start it again. The terminal equivalent is `node agora.cjs public start-gpu qwen27`. Use `node agora.cjs public` to inspect the status and GPU layer count. Windows x64 uses the verified Vulkan build. Apple silicon uses Metal. Elsewhere set `AGORA_LLAMA_SERVER` to an absolute path to a trusted GPU build before serving Agora. Check that `llama-server --list-devices` lists your device. No driver is installed by Agora.
+
+The server chooses the layer count automatically. Agora requires a device and a positive offload report. If startup fails, clear the checkbox and start again. Successful starts remember the choice for automatic restart. The GPU can share memory bandwidth with the CPU. Compare the same prompt and output length before relying on a speedup. External providers control their own acceleration.
+
+### Running local models
+
+Wait for Ready before assigning work. The first local model supplies the global default only when no bindings exist. Other providers remain available through Add model and the adapter contract below. Use Workspace to change an individual member after launch. Local servers listen on loopback using a base of 11920 plus each model’s offset. Set AGORA_PUBLIC_PORT before first use to choose another base. AGORA_PUBLIC_SLOTS controls parallel contexts per model (1–8, default 1, 16384 tokens each). Start with one slot on memory-constrained systems. Each loaded model uses additional memory. AGORA_MODEL_SLOTS separately controls simultaneous smoke requests (default 2). More simultaneous requests can increase latency.
+
+Stop an idle model with `node agora.cjs public stop qwen27`. Stop preserves bindings and weights, so callers need to wait for another start. Exiting the service closes its managed inference children. Active installations with cached weights resume on startup. Independently hosted providers stay under their owner's control. Avoid stopping the service during work.
 
 ### Reading the smoke score
 
@@ -81,7 +100,7 @@ Initialize every member, then open Team smoke test on the final setup screen. Ex
 1. Enter 4–20 distinct decisions in pairs with equal numbers of expected approvals and rejections. Use concrete examples with enough context for a cold reviewer. Include realistic edge cases such as a test that would pass even if a reset button were broken.
 2. Optionally ask the orchestrator for draft examples. Check every label and edit ambiguous proposals. Keep a separate set of new cases for retesting. Reusing tuned cases inflates confidence.
 3. Run the test. Each voter receives its role, brief, goal and proposal independently. The expected answer stays with Agora. A00 coordinates and never votes. A missing or malformed response leaves that decision incomplete. Stop lets in-flight calls finish.
-4. Inspect agent matches and missed examples. A voter needs at least 75% on approvals and 75% on rejections separately. The team needs all ballots and at least 95% correct strict majorities. With fewer than 20 examples even one team error triggers review. These thresholds flag a small sample for human review. They do not certify future reliability.
+4. Inspect agent matches and missed examples. The report flags missing votes and individual approval or rejection accuracy below 75% for inspection. No score blocks launch. Interrupted or stale evaluations still need acknowledgement.
 5. Edit a brief or model and rerun, or explicitly keep the configuration. You can also skip the test. The existing modeled launch floor still applies. Smoke scores compare against human labels. Workspace agreement compares against team outcomes. Shared mistakes can produce high agreement and poor results.
 
 For the terminal, save a UTF-8 JSON array as cases.json. Each item has a text string and a boolean yes. The following example is for a team implementing an offline counter that starts at zero and increments by one.
@@ -108,6 +127,19 @@ node agora.cjs launch 1
 
 Use `smoke 1 assign PROVIDER MODEL` for a draft default, `smoke 1 stop` to cancel and `launch 1 --reviewed` only after reviewing a warning. Poll until complete. The latest result replaces the previous local Agora-smoke-ID.json. Save the CLI output separately for comparisons. A change to team context or assignments can mark it stale. Replacing weights behind an unchanged model ID requires a manual retest. Examples go to the providers you assigned and stay in local results. Keep sensitive content out of prompts and Git.
 
+
+## Seven-member software team
+
+Start the provider bridge below or register a local endpoint. Set a default binding and start Agora. In a separate terminal create the team with `node agora.cjs team-new examples/seven.json`. The example defines seven individual briefs and a separate orchestrator. It contains no provider credentials. Use the returned team ID in place of 0 and replace the example model IDs with ones the bridge serves.
+
+```sh
+node agora.cjs bind cli MODEL_FOR_AUTHOR 0 Implementation
+node agora.cjs bind cli MODEL_FOR_ORCHESTRATION 0 A00
+node agora.cjs bind cli MODEL_FOR_TESTS 0 Tester
+node agora.cjs agents 0
+```
+
+Create a project and run `node agora.cjs run PROJECT_ID --distributed` for the [pilot-first workflow](workflow.md). With one author and six reviewers, five matching votes reach 80%. Mandatory checks still apply. Use a fresh team for comparisons and record the exact bindings.
 
 ## Low-effort Codex and Claude bridge
 

@@ -17,7 +17,7 @@ const groups = {
     ],
     remove: ['NAME', 'Remove an unused provider.'],
     bridge: ['ADAPTER [PORT]', 'Run a trusted local adapter.'],
-    public: ['[start|stop ID]', 'List built-in models or manage a local model process.']
+    public: ['[start|start-gpu|stop ID]', 'List built-in models or manage a local model process.']
   },
   'Teams and projects': {
     teams: ['', 'List teams, states and voting seats.'],
@@ -183,7 +183,7 @@ function validate(op, values) {
     )
   )
     fail()
-  if (op === 'public' && a && (!['start', 'stop'].includes(a) || !b)) fail()
+  if (op === 'public' && a && (!['start', 'start-gpu', 'stop'].includes(a) || !b)) fail()
   if (
     op === 'run' &&
     b &&

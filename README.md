@@ -87,14 +87,14 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 | Stage | What the team does |
 | --- | --- |
 | Plan | The orchestrator builds the dependency graph. Independent tasks can run in parallel. Each dependent task receives the approved outputs it needs. |
-| Review | Every voter submits a private ballot. Any NO, or less than 80% YES, opens one anonymous discussion and a second ballot. A proven failure blocks the work. What the team cannot settle goes to the orchestrator and then to you. See [voting](docs/voting.md). |
+| Review | Every voter submits a private ballot. At least 80% YES approves and at least 80% NO returns the proposal for revision. Only a split triggers one anonymous exchange and a final private ballot. A proven failure blocks the work. What the team cannot settle goes to the orchestrator and then to you. See [voting](docs/voting.md). |
 | Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. If a tester maintains a test that fails on the build, you decide whether the test stands. |
 | Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |
 | Escalate | After bounded retries, the orchestrator asks for your direction. Your answer is binding. The resulting work still goes through review and testing. |
 
 For the scorekeeper, a reset test that starts at zero can pass even if the button does nothing. Agora runs a control that omits the last action. If the assertion still passes, the test has failed to show that the action matters. [Read the correction rules](docs/corrections.md).
 
-**Measure correctness separately from agreement.** Agents can share the same blind spot. The 95% team admission threshold depends on assumptions about agent performance. Treat an approved build as ready for inspection and verify important behavior independently.
+**Measure correctness separately from agreement.** Agents can share the same blind spot. Our research target is 95% measured accuracy on previously unseen cases. No reliability score blocks a run. Launch with three or more members and measure them on representative tasks. Treat an approved build as ready for inspection and verify important behavior independently.
 
 <details>
 <summary><strong>Monitor a run or answer a blocked team from the terminal</strong></summary>

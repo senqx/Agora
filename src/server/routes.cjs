@@ -80,7 +80,7 @@ function createRouter(hub) {
         const c = get ? null : await readBody(req, 65536)
         if (smokeRoute) return send(await smoke.command(Number(smokeRoute[1]), c))
         if (!get) {
-          if (c.op === 'start') publicModels.start(c.id)
+          if (c.op === 'start') publicModels.start(c.id, c.gpu)
           else if (c.op === 'stop') {
             requireThat(!liveRuns.size && !smoke.active.size, 'Wait until active work finishes.')
             publicModels.stop(c.id)

@@ -439,10 +439,7 @@ function createHub({ host, instance, pages }) {
         }
       } else if (c.action === 'launch') {
         const evaluation = smoke.view(t.id)
-        if (
-          evaluation.report &&
-          (evaluation.stale || evaluation.report.status !== 'complete' || evaluation.report.review)
-        )
+        if (evaluation.report && (evaluation.stale || evaluation.report.status !== 'complete'))
           requireThat(
             c.acknowledge === evaluation.reviewKey,
             'Review the smoke results before choosing whether to launch.'
@@ -867,8 +864,6 @@ function createHub({ host, instance, pages }) {
     requireThat(team, 'Assign a launched team first.')
     storage.dir('projects', String(p.id))
     const file = journalFile(p.id)
-    // A live session must stay controllable even if its team no longer passes
-    // admission. Only a new start depends on the gate.
     if (liveRuns.get(p.id)?.restoring) throw Error('Restoring the saved activity. Wait for verification.')
     const live = liveRuns.get(p.id)
     if (live && ['pause', 'resume', 'suspend', 'input', 'stop'].includes(c.op)) {
@@ -876,8 +871,6 @@ function createHub({ host, instance, pages }) {
       const allowed = lastActivity.get(p.id)?.workflow.actions || []
       requireThat(allowed.includes(c.op), 'That action is unavailable in the current state.')
     }
-    if (!['pause', 'resume', 'input', 'stop', 'suspend'].includes(c.op))
-      requireThat(team.admitted(), 'Team does not pass the modeled admission test.')
     if (c.op === 'pause' || c.op === 'resume') {
       const run = liveRuns.get(p.id)
       requireThat(run && !run.signal.aborted, 'No running job')
@@ -972,7 +965,7 @@ function createHub({ host, instance, pages }) {
       r.team === p.team && JSON.stringify(actors) === JSON.stringify(r.actors),
       'Roster changed. Start a new project for this roster.'
     )
-    requireThat(actors.length % 2 === 1 && actors.length >= 3, 'An odd roster of at least three is required.')
+    requireThat(actors.length >= 3, 'At least three agents are required.')
     requireThat(c.registry || goodText(c.model, 140), 'Specify the local model ID.')
     if (!restoring) r.mesh = structuredClone(team.channels())
     const view = shelf(teams.find(t => t.id === p.team))
@@ -1019,6 +1012,15 @@ function createHub({ host, instance, pages }) {
         config.providers.some(x => x.managed && x.name === registry.resolve(p.team, null, config).provider))
     session.staged = session.distributed && !session.auditGrid && !session.resume && c.op !== 'repair'
     if (!session.resume && !session.auditGrid && c.op !== 'repair') session.planPolicy = 'collective-v1'
+    if (session.distributed && session.votingPolicy === 'consensus' && !session.auditGrid)
+      session.authorPolicy = 'single-v1'
+    if (session.staged) {
+      session.componentPolicy = 'contract-v1'
+      session.pilotPolicy = 'reviewable-v1'
+    }
+    if (session.staged && c.interfaces === undefined && session.votingPolicy === 'consensus')
+      if (session.implementation) session.pilotPolicy = 'direct-v1'
+      else session.criteriaPolicy = 'criteria-v2'
     if (c.interfaces !== undefined) {
       requireThat(
         session.staged && session.implementation,
@@ -1067,6 +1069,10 @@ function createHub({ host, instance, pages }) {
       }
       session.parent = { session: prior.session, version: prior.version, digest: prior.digest }
     }
+    requireThat(
+      actors.length % 2 || (restoring ? r.sessions.at(-1) : session).votingPolicy === 'consensus',
+      'Legacy majority review requires odd teams.'
+    )
     session.mesh = structuredClone(r.mesh)
     if (restoring) {
       recovery.verifyTeam(r, actors, team.channels(), session)
@@ -1301,31 +1307,32 @@ function createHub({ host, instance, pages }) {
         const file = 'v' + approved.version + '.html'
         const folder = 'data/projects/' + p.id + '/artifacts/' + session.id + '/'
         const launch = 'Open ' + file + ' in a modern browser. No installation or server is required.'
-        write(
-          'README.md',
-          [
-            '# ' + p.name,
-            '## Launch',
-            launch,
-            '## Goal',
-            p.brief,
-            '## Acceptance criteria',
-            p.criteria,
-            '## Verification',
-            'From the Agora directory run `node agora.cjs check ' +
-              p.id +
-              ' ' +
-              session.id +
-              ' ' +
-              approved.version +
-              '`.',
-            'SHA-256 ' + approved.digest
-          ].join('\n\n') + '\n'
-        )
+        if (!session.authorPolicy)
+          write(
+            'README.md',
+            [
+              '# ' + p.name,
+              '## Launch',
+              launch,
+              '## Goal',
+              p.brief,
+              '## Acceptance criteria',
+              p.criteria,
+              '## Verification',
+              'From the Agora directory run `node agora.cjs check ' +
+                p.id +
+                ' ' +
+                session.id +
+                ' ' +
+                approved.version +
+                '`.',
+              'SHA-256 ' + approved.digest
+            ].join('\n\n') + '\n'
+          )
         const text =
           'Ready for inspection in ' + folder + ' relative to Agora. ' + launch + ' See README.md in the same folder.'
         await postToProject({ role: 'assistant', text, receipt: session.id + '-ready' })
-        emit('Ready for inspection', text)
+        emit('Ready for inspection', text, session.authorPolicy ? { actor: approved.documentAuthor } : {})
       })
       .catch(e => {
         if (recording.replaying) {

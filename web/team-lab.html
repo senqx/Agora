@@ -697,9 +697,8 @@
       }
     }
 
-    const minimum = 0.95
     function migrate(t) {
-      t.target = 95
+      t.target ??= 95
       t.route ??= 0
       t.fp ??= 0.5
       t.detect ??= 80
@@ -758,7 +757,7 @@
         return { task, raw, valid, defective, floor: Math.min(valid, defective) }
       })
       let worst = rows.reduce((a, b) => (a.floor <= b.floor ? a : b))
-      return { rows, worst, pass: worst.floor >= minimum }
+      return { rows, worst, pass: worst.floor >= t.target / 100 }
     }
     // Sealed ballots are immutable. Every no vote opens a typed request.
     // A single proposal-level test is cached across duplicate reports.
@@ -1011,7 +1010,7 @@
         return { ...r, review: r.floor, validStart, badStart, floor: Math.min(r.floor, validStart.good, badStart.good) }
       })
       let worst = rows.reduce((a, b) => (a.floor <= b.floor ? a : b))
-      return { rows, worst, pass: worst.floor >= minimum }
+      return { rows, worst, pass: worst.floor >= t.target / 100 }
     }
     function ticketGate(x) {
       // A paused sequence keeps its original ex ante evaluation if the policy has not changed.
@@ -1026,11 +1025,11 @@
         ])
       let offset = x.policy === stamp ? 0 : x.tries
       let v = path(s, r, x.role, x.limit - offset, null, offset).at(-1)
-      return { pass: admission.pass && v.good >= minimum, stamp, v }
+      return { pass: admission.pass && v.good >= s.target / 100, stamp, v }
     }
     function enough(n) {
       return admission.rows.every(
-        r => r.review >= minimum && [0, 1].every(p => path(s, r, hub.role, n, p).at(-1).good >= minimum)
+        r => r.review >= s.target / 100 && [0, 1].every(p => path(s, r, hub.role, n, p).at(-1).good >= s.target / 100)
       )
     }
     function gateView() {
@@ -1040,14 +1039,15 @@
         '<details class="gate ' +
           (admission.pass ? 'pass' : 'hold') +
           '"><summary><b>' +
-          (admission.pass ? 'Ready' : 'Run locked') +
-          ' · 95% end-to-end minimum</b> &nbsp; ' +
+          'Simulation · advisory target ' +
+          s.target +
+          '%</b> &nbsp; ' +
           esc(s.tasks[w.task]) +
           ' · ' +
           pct(w.floor) +
           ' · ' +
           hub.limit +
-          ' repairs · Inspect all tasks</summary><p>Each task must pass both review checks and deliver a valid accepted result on at least 95% of runs for either starting condition. Escalation counts as unresolved. ' +
+          ' repairs · Inspect all tasks</summary><p>Compare both review outcomes and delivery estimates with the selected target. You can run any configuration. Escalation counts as unresolved. ' +
           (s.rule ? 'Weighted values are conservative bounds.' : '') +
           '</p><div class=scroll><table><tr><th>Task</th><th>Accept valid</th><th>Reject defect</th><th>Deliver from valid</th><th>Deliver from defect</th><th>Gate</th></tr>' +
           admission.rows
@@ -1064,7 +1064,7 @@
                 '</td><td>' +
                 pct(r.badStart.good) +
                 '</td><td>' +
-                (r.floor >= minimum ? 'Pass' : 'Blocked') +
+                (r.floor >= s.target / 100 ? 'Meets target' : 'Below target') +
                 '</td></tr>'
             )
             .join('') +
@@ -1119,7 +1119,9 @@
         'view',
         '<section><div class=row><h2>' +
           esc(s.tasks[s.task]) +
-          ' · Outcomes by retry budget</h2><button id=best ' +
+          ' · Outcomes by retry budget</h2><label>Advisory target % <input type=number min=0 max=100 step=any value="' +
+          s.target +
+          '" onchange="if(this.value && this.checkValidity()){s.target=Number(this.value);render()}"></label><button id=best ' +
           (!first ? 'disabled' : '') +
           '>Use minimum · ' +
           (first ? first.i : 'none') +
@@ -1379,9 +1381,8 @@
     const waitStep = () => new Promise(r => setTimeout(r, 420))
     async function repair(id, once = false) {
       let x = hub.items[id - 1]
-      if (phase || !x || x.status !== 'Queued' || !fullGate(s, hub).pass) return
+      if (phase || !x || x.status !== 'Queued') return
       let decision = ticketGate(x)
-      if (!decision.pass) return
       x.policy = decision.stamp
       focusId = id
       page = 4
@@ -1450,7 +1451,7 @@
       let items = sorted.filter(x => filterState === 'All' || filterState === x.status)
       let x = items.find(x => x.id === focusId) || items[0]
       focusId = x?.id || 0
-      let off = phase || !admission.pass ? 'disabled' : ''
+      let off = phase ? 'disabled' : ''
       const pick = (id, label, arr, j) =>
         '<label>' + label + '<select id="' + id + '">' + opts(arr, j) + '</select></label>'
       const action = (caption, fn, attr = '') => '<button ' + attr + ' onclick="' + fn + '">' + caption + '</button>'
@@ -1471,7 +1472,7 @@
           Array.from({ length: maxRepairs }, (_, i) => i + 1),
           hub.limit - 1
         ) +
-        '</div><p>Each submission is a new simulated proposal. Its success probability is the assigned agent’s skill in that task. Deceptive agents always submit defective versions. The full team votes again, including the author. The 95% floor applies to each review type and the complete correction process. Existing tickets keep their own budgets.</p></details>'
+        '</div><p>Each submission is a new simulated proposal. Its success probability is the assigned agent’s skill in that task. Deceptive agents always submit defective versions. The full team votes again, including the author. Estimates never prevent a run. Existing tickets keep their own budgets.</p></details>'
       let form =
         '<details class=panel id=compose><summary>＋ Create ticket</summary><form id=newTicket><div class=tools>' +
         pick('kind', 'Type', types, 0) +
@@ -1486,7 +1487,7 @@
         action(
           next ? 'Run next · #' + next.id : 'Queue empty',
           'repair(' + (next?.id || 0) + ')',
-          next && ticketGate(next).pass ? off + ' class=primary' : 'disabled'
+          next ? off + ' class=primary' : 'disabled'
         ) +
         '</div><p>Queued work runs by priority, oldest first within a priority. Backlog plans wait for you.</p><div class=tools>' +
         pick('stateFilter', 'Show', ['All', ...states], ['All', ...states].indexOf(filterState)) +
@@ -1528,7 +1529,6 @@
         let owner = ownerFor(x),
           canRun = x.status === 'Queued' && x.tries < x.limit
         let gate = ticketGate(x)
-        if (!gate.pass) off = 'disabled'
         let controls = canRun
           ? action('Run one attempt', 'repair(' + x.id + ',true)', off) +
             action('Run to stop', 'repair(' + x.id + ')', off + ' class=primary')
@@ -1566,9 +1566,9 @@
           ) +
           '</div>' +
           (canRun && !gate.pass
-            ? '<p class=bad>Locked · ticket success ' +
+            ? '<p class=bad>Estimated ticket success ' +
               pct(gate.v.good) +
-              '. Check the global gate, repair role and ticket budget.</p>'
+              '. Review the repair role and ticket budget.</p>'
             : '') +
           '<div class=tools>' +
           controls +
@@ -1761,7 +1761,7 @@
     function explanation() {
       $('view').insertAdjacentHTML(
         'afterbegin',
-        '<section><h2>Per-review component of the 95% rule</h2><p>Let A be ballot accuracy, U the probability all ballots are correct and Z the probability all are wrong. A valid proposal survives with probability A − (A − U) × false alarm rate. A defective proposal is rejected with probability A + (1 − A − Z) × detection rate. Unanimous approvals skip the check. All calculations use fractions.</p><p>For weighted votes we round each correct weight down to units of 1/32 and count only sums strictly above half the original total, with a small numerical margin. This yields a lower bound. The app uses this bound for admission, never the random trial estimate.</p><h2>Sealed peer broadcast</h2><p>After private ballots are sealed, dissenters request checks. Peers use one common test outcome and independently reduce the same complete event set. Each replica sees a different delivery order with a duplicate. IDs deduplicate ballots and weights are added in roster order. Central mode routes requests through one coordinator and uses one tally.</p><p>Determinism requires the same ballots and test result. This local simulation assumes reliable delivery, fixed identities and a trusted test runner. It does not implement distributed Byzantine agreement. A deceptive voter can vote incorrectly but cannot forge check results.</p></section>'
+        '<section><h2>Per-review reliability estimate</h2><p>Let A be ballot accuracy, U the probability all ballots are correct and Z the probability all are wrong. A valid proposal survives with probability A − (A − U) × false alarm rate. A defective proposal is rejected with probability A + (1 − A − Z) × detection rate. Unanimous approvals skip the check. All calculations use fractions.</p><p>For weighted votes we round each correct weight down to units of 1/32 and count only sums strictly above half the original total, with a small numerical margin. This yields a lower bound. The app reports this bound separately from the random trial estimate.</p><h2>Sealed peer broadcast</h2><p>After private ballots are sealed, dissenters request checks. Peers use one common test outcome and independently reduce the same complete event set. Each replica sees a different delivery order with a duplicate. IDs deduplicate ballots and weights are added in roster order. Central mode routes requests through one coordinator and uses one tally.</p><p>Determinism requires the same ballots and test result. This local simulation assumes reliable delivery, fixed identities and a trusted test runner. It does not implement distributed Byzantine agreement. A deceptive voter can vote incorrectly but cannot forge check results.</p></section>'
       )
     }
 
@@ -1832,7 +1832,6 @@
       const index = (n, a) => Number.isInteger(n) && n >= 0 && n < a.length,
         prob = n => typeof n === 'number' && n >= 0 && n <= 100
       return (
-        t.target === 95 &&
         [0, 1].includes(t.route) &&
         prob(t.detect) &&
         prob(t.fp) &&
@@ -2191,8 +2190,7 @@
             : '<p>Rejecting agents send bug reports or change requests after voting. Choose a defective proposal to try it.</p>') +
           '</section>'
       )
-      $('run').disabled = !!phase || !admission.pass
-      if (!admission.pass) txt('run', 'Locked · below 95%')
+      $('run').disabled = !!phase
       $('truth').disabled = !!phase
       $('run').onclick = run
       paired()
@@ -2218,7 +2216,7 @@
       )
     }
     async function run() {
-      if (phase || !fullGate(s, hub).pass) return
+      if (phase) return
       let seed = (s.seed + Math.imul(++seq, 2654435761)) >>> 0
       let truth = ($('truth').selectedIndex === 0 && random(seed ^ 1234567)() < 0.5) || $('truth').selectedIndex === 1
       last = null

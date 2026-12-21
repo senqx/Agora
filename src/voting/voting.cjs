@@ -18,7 +18,8 @@ const protocol = 'deliberation-v2'
 // reasoned            Every ballot carries a short reason. A fix is optional.
 // escalates           Any NO opens discussion. A final ballot without approval goes to the Orchestrator.
 // rejects             Which ballots reach the author as rejections.
-const consensusPolicy = 'consensus-v5'
+const consensusPolicy = 'consensus-v7'
+const explicitSupport = { verified: true, provenBlocks: true, reasoned: true, escalates: true, rejects: 'no' }
 const policies = {
   'margin-v1': { rejects: 'not-yes' },
   'verified-v2': { verified: true, rejects: 'not-yes' },
@@ -39,7 +40,9 @@ const policies = {
   },
   // At least 80% explicit YES and no proven NO. Any NO opens discussion. A final ballot
   // without approval goes to the Orchestrator's resolution vote and then to the user.
-  [consensusPolicy]: { verified: true, provenBlocks: true, reasoned: true, escalates: true, rejects: 'no' }
+  'consensus-v5': explicitSupport,
+  'consensus-v6': { ...explicitSupport, assisted: true },
+  [consensusPolicy]: { ...explicitSupport, assisted: true, symmetric: true }
 }
 // Sessions saved before rules were recorded behave like margin-v1 or consensus-v2.
 function policyOf(version) {
@@ -362,7 +365,7 @@ function compare(first, last, check, version = protocol, disputePolicy, challeng
     byId = new Map(first.map(b => [b.actor, b.yes]))
   if (
     !n ||
-    !(n % 2) ||
+    (!(n % 2) && !policyOf(disputePolicy).symmetric) ||
     byId.size !== n ||
     last.length !== n ||
     new Set(last.map(b => b.actor)).size !== n ||
@@ -463,7 +466,7 @@ const evidenceCard = evidence => compact(evidence, 3400)
 // Only visible submitted clauses can establish a conflict. Scope restates the
 // requirement and removed lines describe the previous revision.
 function submittedClauses(proposal, material, evidence) {
-  const shown = proposal?.collective ? evidence : evidenceCard(evidence)
+  const shown = proposal?.collective || proposal?.pilotSource ? evidence : evidenceCard(evidence)
   if (!proposal) return shown
   const lines = [proposal.summary.slice(0, 420), material]
   for (const file of proposal.files) {
@@ -476,6 +479,32 @@ function submittedClauses(proposal, material, evidence) {
     .filter(line => line.trim() && shown.includes(line))
     .join('\n ')
 }
+// Only runtime checks supply the observation card. Neither a proposal nor a peer claim
+// can promote a planned example into a measured result.
+function executionCard(check, tests) {
+  if (!check) return null
+  if (check.kind === 'observation') return check.text
+  if (!['component', 'layout', 'browser'].includes(check.kind) || typeof check.passed !== 'boolean') return null
+  const measured = tests.filter(t => typeof t.passed === 'boolean')
+  if (!measured.length) return null
+  if (check.passed && measured.some(t => !t.passed)) throw Error('Execution summary contradicts a failed test')
+  if (check.kind !== 'component') return check.text
+  const lines = measured.map(t => {
+    const [call, assertion] = t.steps
+    if (!t.passed || call?.[0] !== 'call' || assertion?.[0] !== 'equals') throw Error('Invalid verified example')
+    return (
+      t.id +
+      ' ' +
+      call[1] +
+      '(' +
+      call[2].map(x => JSON.stringify(x)).join(', ') +
+      ') returned ' +
+      JSON.stringify(assertion[1])
+    )
+  })
+  return 'Browser execution for this submission. Only the listed inputs were checked.\n' + lines.join('\n')
+}
+
 function packet(goal, evidence, check, tests, direction = '') {
   const cards = { E1: compact(goal, 1350) + direction, E2: evidenceCard(evidence) }
   if (check) cards.E3 = compact(check.text, 1200)
@@ -555,6 +584,7 @@ function ballotRule(policy, ballots, disputePolicy) {
     return { disputed: !approved, ratified: approved }
   }
   const proven = ballots.some(b => b.originalVote === 'NO' && b.proof)
+  if (rule.symmetric) return { disputed: !proven && !enough(yes) && !enough(no), ratified: !proven && enough(yes) }
   if (rule.escalates) return { disputed: proven || !enough(yes), ratified: !proven && enough(yes) }
   // consensus-v4 credits each advisory NO as an approval. The private vote stays NO.
   const effectiveApprovals = rule.advisoryNoApproves
@@ -571,6 +601,8 @@ function reviewReason(policy, initial, { check, tests = [], resolutionOf, disput
     // A validated challenge blocks directly. A resolution ballot never opens another discussion.
     if (challenge || resolutionOf) return null
     const rule = ballotRule(policy, initial, disputePolicy)
+    if (policyOf(disputePolicy).symmetric)
+      return check?.passed !== false && rule.disputed ? 'Neither side reached 80%' : null
     if (policyOf(disputePolicy).escalates) {
       if (tally(initial).no) return 'Objection'
       return rule.ratified ? null : 'Below 80% explicit support'
@@ -656,17 +688,22 @@ async function deliberate({
   resolutionOf,
   proposalId,
   retryReview,
+  independent = false,
   executable = false,
+  probe,
   examine
 }) {
   const verified = verifiesClaims(disputePolicy)
-  const cards = packet(goal, evidence, check, tests, direction),
+  const observation = policyOf(disputePolicy).assisted ? executionCard(check, tests) : null
+  const cards = packet(goal, evidence, observation ? { ...check, text: observation } : check, tests, direction),
     ids = Object.keys(cards)
-  // The plan ballot must include every component, including those in the middle.
-  if (proposal?.collective) cards.E2 = evidence
+  // Reviewers need the entire plan or runnable source, including the middle.
+  if (proposal?.collective || proposal?.pilotSource) cards.E2 = evidence
+  const voters = independent ? actors.filter(a => a.id !== maker.id) : actors
+  if (!voters.length) throw Error('No independent reviewers available')
   const q = event('Voting', question, {
     question,
-    expected: actors.length,
+    expected: voters.length,
     maker: maker.id,
     ...(resolutionOf ? { resolutionOf, proposalId } : {}),
     proposal,
@@ -700,17 +737,22 @@ async function deliberate({
       canChallenge,
       reasoned
     )
-    const system = prompts.system({
-      consensus: shortBallot,
-      rule,
-      stage,
-      meaning,
-      executable,
-      verified,
-      resolution: !!resolutionOf,
-      challenge: canChallenge
-    })
-    const jobs = actors.map(async (a, i) => {
+    const system =
+      (rule.symmetric && stage === 'final'
+        ? 'Independently check the anonymous arguments before voting. Give your assessment as the ballot reason. '
+        : '') +
+      prompts.system({
+        consensus: shortBallot,
+        rule,
+        stage,
+        meaning,
+        executable,
+        verified,
+        resolution: !!resolutionOf,
+        challenge: canChallenge,
+        measured: !!observation
+      })
+    const jobs = voters.map(async (a, i) => {
       signal.throwIfAborted()
       const focus = (a.brief?.split('\n\n')[1] || a.brief || a.role).slice(0, 155)
       const claim = discussion ? claims[i % claims.length] : undefined
@@ -804,7 +846,11 @@ async function deliberate({
     })
     return { id: q.id, accepted: false, unavailable: true, comments: [] }
   }
-  const initial = await phase('initial')
+  // Keep exploratory QA isolated from the first private ballot. Join both jobs before a decision.
+  const [qa, first] = await Promise.allSettled([probe?.(q.id), phase('initial')])
+  if (first.status === 'rejected') throw first.reason
+  if (qa.status === 'rejected') throw qa.reason
+  const initial = first.value
   if (initial.includes(null)) return incomplete()
   const challenge =
     examine && initial.some(b => b.challenge) ? await examine({ ballots: initial, decision: q.id }) : undefined
@@ -820,9 +866,15 @@ async function deliberate({
       claims,
       ...(policy !== 'full' ? { review } : {})
     })
-    const assessments = await phase('discussion', claims)
+    const assessments = rule.symmetric ? [] : await phase('discussion', claims)
     if (assessments.includes(null)) return incomplete()
-    const responses = verified ? verifiedClaims(assessments, cards, true) : mix(assessments)
+    const responses = rule.symmetric
+      ? qa.value
+        ? [qa.value]
+        : []
+      : verified
+        ? verifiedClaims(assessments, cards, true)
+        : mix(assessments)
     event('Final voting', 'Final private vote', { ...base, responses })
     ballots = await phase('final', claims, responses)
     if (ballots.includes(null)) return incomplete()
@@ -839,7 +891,7 @@ async function deliberate({
   let accepted = comparison.accepted,
     resolution
   const outcome = ballotRule(policy, ballots, disputePolicy)
-  if (challenge) accepted = false
+  if (challenge || (rule.symmetric && blocked)) accepted = false
   else if (resolutionOf || (shortBallot && !outcome.disputed)) accepted = outcome.ratified && !blocked
   else if (outcome.disputed) {
     resolution = await disputes.resolve({
@@ -884,6 +936,8 @@ async function deliberate({
             cards.E2,
           meaning:
             'Only vote YES for explicit agreement with the proposed action. Evaluate the proposal against the original objective.',
+          // A resolution concerns the proposed action, so do not apply the original pass/fail gate to it.
+          ...(observation ? { check: { kind: 'observation', text: cards.E3 }, tests } : {}),
           submission: plan.reason,
           resolutionOf: q.id,
           proposalId
@@ -953,5 +1007,6 @@ module.exports = {
   testCards,
   examples,
   packet,
+  executionCard,
   submittedClauses
 }

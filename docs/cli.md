@@ -35,7 +35,7 @@ node agora.cjs help run --json
 | `unbind [TEAM [TARGET]]` | Remove one binding. With no arguments this clears the global default. A team ID alone clears its default. |
 | `remove NAME` | Remove an unused provider. |
 | `bridge ADAPTER [PORT]` | Run a trusted local adapter. |
-| `public [start\|stop ID]` | List built-in models or manage a local model process. |
+| `public [start\|start-gpu\|stop ID]` | List built-in models or manage a local model process. |
 
 ## Teams and projects
 

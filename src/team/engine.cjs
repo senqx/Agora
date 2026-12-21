@@ -11,7 +11,6 @@ const {
   exact,
   random,
   sampler,
-  minimum,
   migrate,
   newMesh,
   trimMesh,
@@ -175,8 +174,8 @@ function createEngine(file, meta, latestRun, hub) {
   }
   function peerTeam(t, excluded, proposal) {
     const agents = t.agents.filter(a => a.id !== excluded)
-    if (!(agents.length % 2)) agents.splice((proposal - 1) % agents.length, 1)
-    requireThat(agents.length >= 3, 'At least three independent voters are required.')
+    if (agents.length > 2 && !(agents.length % 2)) agents.splice((proposal - 1) % agents.length, 1)
+    requireThat(agents.length >= 2, 'At least two independent voters are required.')
     return { ...t, agents, rule: 0 }
   }
   function policyVote(panel, truth, seed) {
@@ -188,16 +187,13 @@ function createEngine(file, meta, latestRun, hub) {
     }
     return { ids: panel.agents.map(a => a.id), rounds, passed: rounds.filter(x => x.passed).length >= 2 }
   }
-  function taskFloor(t, creator, worker, proposal, repeat = false) {
+  function taskFloor(t, creator, worker, proposal) {
     const idea = exact(peerTeam(t, creator, proposal)).acc
     const policy = idea * idea * (3 - 2 * idea)
     const peer = peerTeam(t, worker.id, proposal)
     const x = exact(peer),
-      oneValid = x.acc - ((x.acc - x.hist.at(-1)) * t.fp) / 100,
-      oneDefective = x.acc + ((1 - x.acc - x.hist[0]) * t.detect) / 100
-    const boost = x => (repeat ? x * x * (3 - 2 * x) : x)
-    const valid = boost(oneValid),
-      defective = boost(oneDefective)
+      valid = x.acc - ((x.acc - x.hist.at(-1)) * t.fp) / 100,
+      defective = x.acc + ((1 - x.acc - x.hist[0]) * t.detect) / 100
     const p = skill(worker, t.task),
       good = p * valid,
       bad = (1 - p) * (1 - defective),
@@ -214,7 +210,6 @@ function createEngine(file, meta, latestRun, hub) {
     j.comments.push({ time: now(), by, text })
   }
   function proposeTask(c) {
-    requireThat(model.gate.pass, '95% admission failed')
     requireThat(c.revision === db.revision, 'Policy changed. Reload the board.')
     requireThat(goodText(c.title, 120) && [0, 1, 2, 3].includes(c.priority), 'Enter a title and priority.')
     const t = model.t,
@@ -235,15 +230,7 @@ function createEngine(file, meta, latestRun, hub) {
     requireThat(worker, 'Choose an assignee on this team.')
     requireThat(db.jobs.filter(unfinished).length < 100, 'Queue full')
     const proposal = (db.proposalSeq || 0) + 1
-    let floor = taskFloor(t, creator, worker, proposal)
-    const repeat = floor < minimum
-    if (repeat) floor = taskFloor(t, creator, worker, proposal, true)
-    requireThat(
-      floor >= minimum,
-      'This assignment models ' +
-        (100 * floor).toFixed(2) +
-        '% reliability, below 95%. Choose a stronger assignee or revise the team policy.'
-    )
+    const floor = taskFloor(t, creator, worker, proposal)
     const seed = (t.seed + Math.imul(proposal, 0x6d2b79f5)) >>> 0
     const merit = random(seed ^ 0x27d4eb2d)() < 0.75
     const vote = policyVote(peerTeam(t, creator, proposal), merit, seed)
@@ -275,7 +262,6 @@ function createEngine(file, meta, latestRun, hub) {
     const j = {
       ...idea,
       id,
-      repeat,
       voters: peerTeam(t, worker.id, proposal).agents.map(a => a.id),
       mesh: structuredClone(db.mesh),
       library: shared(meta),
@@ -439,7 +425,6 @@ function createEngine(file, meta, latestRun, hub) {
     })
   }
   function preview() {
-    if (!model.gate.pass) return null
     const saved = db
     try {
       previewing = true
@@ -464,7 +449,7 @@ function createEngine(file, meta, latestRun, hub) {
   }
   let votingPaused = false
   function tick() {
-    if (votingPaused || db.paused || !model.gate.pass || db.jobs.some(j => j.measured && !j.done)) return
+    if (votingPaused || db.paused || db.jobs.some(j => j.measured && !j.done)) return
     let j =
       active() ||
       db.jobs
@@ -616,8 +601,8 @@ function createEngine(file, meta, latestRun, hub) {
       let next = { ...db, s: t, role: 0, limit: b.k, floor: false, revision: db.revision + 1 }
       let verified = assess(next)
       requireThat(
-        verified.gate.worst.floor + 1e-14 >= o.config.goal / 100 && verified.gate.pass,
-        'The full admission check failed.'
+        verified.gate.worst.floor + 1e-14 >= o.config.goal / 100,
+        'This plan misses your selected reliability target.'
       )
       next.mesh = newMesh()
       next.previousPolicy = {
@@ -638,7 +623,7 @@ function createEngine(file, meta, latestRun, hub) {
 
   function measured(action, c) {
     if (action === 'start') {
-      requireThat(model.gate.pass && !db.jobs.length, 'Benchmark needs a fresh admitted team')
+      requireThat(!db.jobs.length, 'Benchmark needs a fresh team')
       const j = {
         id: ++db.seq,
         measured: true,
@@ -767,7 +752,7 @@ function createEngine(file, meta, latestRun, hub) {
       next.revision++
       db = next
       model = updated
-      post('Operator', 'Engine', 'Saved policy ' + db.revision + ' · ' + (model.gate.pass ? 'admitted' : 'locked'))
+      post('Operator', 'Engine', 'Saved policy ' + db.revision)
     } else if (c.action === 'submit' || c.action === 'proposeTask') {
       proposeTask(c)
     } else if (c.action === 'withdrawVote' || c.action === 'continueTask') {
@@ -947,7 +932,6 @@ function createEngine(file, meta, latestRun, hub) {
     people,
     channels,
     measured,
-    admitted: () => model.gate.pass,
     projectWork: id => db.jobs.some(j => j.projectId === id && !j.done),
     roleColors: () => db.s.colors,
     roleNames: () => db.s.roles,

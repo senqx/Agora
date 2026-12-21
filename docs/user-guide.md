@@ -24,7 +24,7 @@ Use a second terminal in the same directory for the remaining commands. Set the 
 
 Choose one path.
 
-- **Built-in catalog.** Open **Models** and start a model, or run `node agora.cjs public` and then `node agora.cjs public start qwen08`. Check model terms and disk space first. A download may take several gigabytes. Wait for the model to report Ready.
+- **Built-in catalog.** Open **Models** and start a model, or run `node agora.cjs public` and then `node agora.cjs public start qwen27`. Check model terms and disk space first. For a 32 GB PC choose one model. Allow 20 GB free on disk. See [model choices](models.md). Wait for the model to report Ready.
 - **Existing server.** Start your OpenAI-compatible service and register its local address. The example below uses port 11434. Replace it with the port of your service.
 - **Other APIs.** Run a trusted [bridge or gateway](models.md#provider-and-adapter-contract) locally. A gateway can forward prompts and project data to a paid or external service. Confirm its settings before sending work.
 
@@ -96,7 +96,7 @@ node agora.cjs status 1
 node agora.cjs disputes 1
 ```
 
-Every agent votes privately. Any NO, or less than 80% YES, starts one anonymous review and a second ballot. A proven failure blocks the work. If the team still cannot agree, the orchestrator proposes a resolution and everyone votes once more. If that fails, reply in the orchestrator chat or use the **actual request ID** in `node agora.cjs answer 1 REQUEST_ID "Your direction"`. Your direction is binding. Mandatory checks still apply. Read [voting](voting.md) and [states, thresholds and escalation](decisions-and-recovery.md).
+Every agent votes privately. At least 80% YES approves and at least 80% NO returns the proposal for revision. Only a split triggers one anonymous exchange and a final private ballot. A proven failure blocks the work. If the team still cannot agree, the orchestrator proposes a resolution and everyone votes once more. If that fails, reply in the orchestrator chat or use the **actual request ID** in `node agora.cjs answer 1 REQUEST_ID "Your direction"`. Your direction is binding. Mandatory checks still apply. Read [voting](voting.md) and [states, thresholds and escalation](decisions-and-recovery.md).
 
 ## 6. Inspect delivery
 

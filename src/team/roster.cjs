@@ -38,11 +38,11 @@ const format = {
 function instructions() {
   return (
     'You are the orchestrator of a new Agora team. Propose the smallest team that can deliver the described work ' +
-    'and review it independently. Every member votes on every decision, so give each role a distinct responsibility. ' +
+    'and review it independently. Authors abstain from reviewing their own work, so give each role a distinct responsibility. ' +
     'Return JSON only: {"roles":[{"name":"Engineer","count":5,"work":"one sentence responsibility"}],"why":"one or two sentences"}. ' +
     'Use 1 to ' +
     palette.length +
-    ' roles and an odd total from ' +
+    ' roles and a total from ' +
     minSize +
     ' to ' +
     largest +
@@ -63,8 +63,7 @@ function validRoster(value) {
     if (!goodText(role.work, 160)) throw Error('Describe each responsibility in one sentence.')
   }
   const total = roles.reduce((sum, role) => sum + role.count, 0)
-  if (total % 2 === 0 || total < minSize || total > largest)
-    throw Error('Use an odd total from ' + minSize + ' to ' + largest + ' members.')
+  if (total < minSize || total > largest) throw Error('Use a total from ' + minSize + ' to ' + largest + ' members.')
   if (!goodText(value.why, 400)) throw Error('Explain the structure in one or two sentences.')
   return {
     roles: roles.map((role, index) => ({

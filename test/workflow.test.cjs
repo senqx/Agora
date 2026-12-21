@@ -148,7 +148,7 @@ test('Workspace preferences tolerate blocked writes and do not restore deleted l
   prefs.setItem('theme', 'dark')
   assert.equal(prefs.getItem('theme'), 'dark')
 })
-test('A locked team retains live controls and a failed session cannot write late events', async t => {
+test('A team below the simulation target retains live controls and a failed session cannot write late events', async t => {
   const { root, load } = installation(t)
   const hub = load('hub').createHub({ host: '127.0.0.1' })
   let admitted = true
@@ -189,8 +189,6 @@ test('A locked team retains live controls and a failed session cannot write late
   assert.ok(worker.signal.aborted)
   worker.reject(worker.signal.reason)
   await new Promise(resolve => setImmediate(resolve))
-  assert.throws(() => control('start'), /admission/)
-  admitted = true
   control('start')
   worker.reject(Error('One model failed'))
   await new Promise(resolve => setImmediate(resolve))
