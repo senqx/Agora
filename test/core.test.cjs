@@ -317,6 +317,10 @@ async function contract(mode, project, operator) {
     scopeCalls = 0,
     challenged = false
   const messages = []
+  const separate = mode === 'stageCriteria' || mode === 'stageRevised'
+  const revise = mode === 'stageRevised'
+  const checked = revise || separate || mode === 'stageContract'
+  let draftCount = 0
   const staged = mode.startsWith('stage')
   const assisted = staged || mode === 'helpers' || mode === 'alternatives'
   const service = http.createServer(async (req, res) => {
@@ -333,6 +337,8 @@ async function contract(mode, project, operator) {
     const cmd = input.at(-1).content.replace(/^Project requirements from the operator:[\s\S]*?\n\n/, '')
     messages.push(cmd)
     let content = 'Isolated protocol fixture'
+    if (input[0].content.startsWith('Derive acceptance criteria'))
+      content = JSON.stringify({ first: 3, second: 1, reason: 'Add one' })
     if (mode !== 'duplicate' && cmd.startsWith('As Planner')) content += ' ' + messages.length
     if (cmd.startsWith('Evaluate') || cmd.startsWith('Begin')) {
       assert.match(cmd, /Start with YES or NO|Return one JSON object/)
@@ -473,6 +479,16 @@ async function contract(mode, project, operator) {
           '{"cases":[{"name":"Load","actions":[],"assertion":{"kind":"count","selector":"body","expected":"1"}}]}'
       if (cmd.includes('Return only a complete standalone')) content = '<html><body>Widget</body></html>'
       if (staged) {
+        if (input[0].content.includes('Design one exploratory check'))
+          content = JSON.stringify({
+            cases: [
+              {
+                name: 'Click',
+                actions: [{ kind: 'click', selector: '#add', value: '' }],
+                assertion: { kind: 'text', selector: '#out', expected: '1' }
+              }
+            ]
+          })
         if (cmd.includes('As Planner'))
           content = JSON.stringify({
             plan: 'Increment a number',
@@ -480,7 +496,12 @@ async function contract(mode, project, operator) {
               {
                 owner: 4,
                 title: 'Increment',
-                work: 'Add one',
+                work: checked ? 'Add one and update global state.' : 'Add one',
+                ...(separate
+                  ? { exampleArgs: '[2]', boundaryArgs: '[0]' }
+                  : checked
+                    ? { exampleArgs: '[2]', expected: '3' }
+                    : {}),
                 after: [],
                 fn: 'increment',
                 args: ['n'],
@@ -490,8 +511,12 @@ async function contract(mode, project, operator) {
             ]
           })
         if (cmd.startsWith('Write the body inside function increment')) content = JSON.stringify({ body: 'return n+1' })
-        if (cmd.startsWith('Implement exactly one pure function increment'))
-          content = 'function increment(n) {return n+1}'
+        if (
+          cmd.startsWith('Implement exactly one pure function increment') ||
+          (checked && cmd.startsWith('Resolve this finding'))
+        )
+          content =
+            checked && !draftCount++ ? 'function increment(n) {return n-1}' : 'function increment(n) {return n+1}'
         if (input[0].content.includes('Create ONLY the static HTML'))
           content =
             mode === 'stageInterfaces' && !layoutAttempts++
@@ -507,7 +532,7 @@ async function contract(mode, project, operator) {
             pilot: 'One click to increment.',
             initial: '0',
             action: 'Click increment',
-            expected: '1',
+            expected: revise ? 'stale-result' : '1',
             update: 'Add reset.'
           })
         if (cmd.includes('Return only a complete standalone')) {
@@ -524,7 +549,7 @@ async function contract(mode, project, operator) {
             alternatives: proposals.map(word => ({ defect: 'Fault on startup', start: 2, end: 2, replacement: word }))
           })
         }
-        if (cmd.includes('Write executable')) {
+        if (cmd.includes('Write executable') && !input[0].content.includes('Design one exploratory check')) {
           const scenario = (id, n) => ({
             name: id,
             actions: [{ kind: 'click', selector: '#' + id }],
@@ -568,7 +593,10 @@ async function contract(mode, project, operator) {
         quote: 'Add one',
         reason: 'Clarify whether the original value changes.'
       })
-    if (cmd.includes('Resolve the cited scope concerns'))
+    if (
+      cmd.includes('Resolve the cited scope concerns') ||
+      cmd.includes('Write the complete replacement specification')
+    )
       content = JSON.stringify({ output: 'Return a new number. For 2 return 3 without mutating inputs.' })
     if (input[0].content.startsWith('Confirm the assignment'))
       content = JSON.stringify({ plan: 'Follow the assigned contract.', answer: 'assigned component' })
@@ -584,6 +612,24 @@ async function contract(mode, project, operator) {
               evidence: 'E2'
             }
       )
+    if (revise && input[0].content.includes('action ('))
+      content = JSON.stringify({ action: 'revise', reason: 'Correct the expected result.' })
+    else if (revise && cmd.includes('Recheck the pilot example'))
+      content = JSON.stringify({ initial: '0', action: 'Click increment', expected: 'corrected-result' })
+    else if (
+      revise &&
+      !cmd.includes('Adopt the orchestrator') &&
+      input[0].content.startsWith('All supplied documents') &&
+      cmd.includes('stale-result') &&
+      !input[0].content.includes('Assess the assigned')
+    )
+      content = JSON.stringify({
+        vote: 'NO',
+        kind: 'concern',
+        reason: 'The submitted example is wrong.',
+        evidence: 'E2',
+        correction: 'Correct the result.'
+      })
     if (mode === 'stageChallenge' && input[0].content.includes('submit NO kind challenge') && !challenged) {
       challenged = true
       content = JSON.stringify({
@@ -620,7 +666,7 @@ async function contract(mode, project, operator) {
     })
   })
   await new Promise(ok => service.listen(0, '127.0.0.1', ok))
-  const actors = Array.from({ length: 21 }, (_, i) => ({
+  const actors = Array.from({ length: mode === 'stageDirect' ? 7 : 21 }, (_, i) => ({
     role: i === 0 ? 'Engineer' : i === 1 ? 'Tester' : 'Designer',
     id: i + 1,
     brief: 'Test only'
@@ -637,15 +683,33 @@ async function contract(mode, project, operator) {
     }))
   }
   if (staged) session.staged = true
+  if (mode === 'stageDirect')
+    Object.assign(session, {
+      authorPolicy: 'single-v1',
+      pilotPolicy: 'direct-v1',
+      componentPolicy: 'contract-v1',
+      blockerPolicy: 'owner-v1'
+    })
   if (['stageRouting', 'stageReport', 'stageUnknown'].includes(mode)) session.blockerPolicy = 'owner-v1'
-  if (mode === 'stageInterfaces' || ['stageConsensus', 'stageChallenge'].includes(mode)) {
+  if (separate) session.criteriaPolicy = 'criteria-v2'
+  if (revise || separate) session.pilotPolicy = 'reviewable-v1'
+  if (checked) session.componentPolicy = 'contract-v1'
+  if (
+    checked ||
+    mode === 'stageDirect' ||
+    mode === 'stageInterfaces' ||
+    ['stageConsensus', 'stageChallenge'].includes(mode)
+  ) {
     session.planPolicy = 'collective-v1'
     session.votingProtocol = deliberation.protocol
-    session.votingPolicy = ['stageConsensus', 'stageChallenge'].includes(mode) ? 'consensus' : 'adaptive'
-    if (['stageConsensus', 'stageChallenge'].includes(mode))
+    session.votingPolicy =
+      mode === 'stageDirect' || separate || ['stageConsensus', 'stageChallenge'].includes(mode)
+        ? 'consensus'
+        : 'adaptive'
+    if (mode === 'stageDirect' || separate || ['stageConsensus', 'stageChallenge'].includes(mode))
       Object.assign(session, {
         evidencePolicy: 'executable-v1',
-        orchestrated: true,
+        orchestrated: !separate,
         disputePolicy: deliberation.consensusPolicy,
         blockerPolicy: 'owner-v1'
       })
@@ -712,6 +776,8 @@ async function contract(mode, project, operator) {
   }
   let error
   const runChecks = async (s, h, signal, inspect, options) => {
+    if (checked && JSON.parse(s)[0]?.name === 'increment')
+      return [{ name: 'increment', passed: h.includes('return n+1'), error: 'example 2 must yield 3' }]
     if (mode === 'stageChallenge' && JSON.parse(s).length === 2 && JSON.parse(s)[0]?.name.startsWith('Regression ')) {
       const [test] = JSON.parse(s)
       return [
@@ -822,6 +888,7 @@ async function contract(mode, project, operator) {
       write: (name, src) => {
         if (project) project.write(name, src)
         if (name.endsWith('.html')) files.push(name)
+        if (name === 'README.md') r.readme = src
       },
       signal: new AbortController().signal,
       auth: () => ''
@@ -1314,6 +1381,30 @@ test('Verified consensus distributes scope inspection but votes on the developme
   assert.ok(events.some(e => e.type === 'Scope cleared'))
   assert.ok(events.some(e => e.type === 'Test results'))
 })
+test('Direct pilot review starts with inspected source and still requires QA and release', async () => {
+  const c = await contract('stageDirect')
+  assert.ifError(c.error)
+  const votes = c.events.filter(e => e.type === 'Voting')
+  assert.ok(c.events.find(e => e.type === 'Pilot inspection').id < votes[0].id)
+  assert.ok(votes[0].proposal.pilotSource)
+  const probe = c.events.find(e => e.type === 'QA observation')
+  assert.equal(probe.digest, votes[0].check.digest)
+  assert.ok(probe.id < c.events.find(e => e.type === 'Decision').id)
+  assert.match(votes[0].cards.E2, /<html>.*Widget 1.*<[/]html>/s)
+  assert.ok(c.events.find(e => e.type === 'Tests approved').id < votes.at(-1).id)
+  assert.match(votes.at(-2).question, /handoff/)
+  assert.match(votes.at(-1).question, /README/)
+  assert.match(votes[1].question, /plan/)
+  assert.equal(votes.at(-1).cards.E2, c.r.readme)
+  assert.ok(c.r.readme.includes('v1.html'))
+  for (const vote of votes) {
+    const ballots = c.events.filter(e => e.type === 'Initial ballot' && e.decision === vote.id)
+    assert.equal(vote.expected, 6)
+    assert.equal(ballots.length, vote.expected)
+    assert.ok(!ballots.some(b => b.actor === vote.maker))
+  }
+})
+
 test('Data-only interface contracts separate layout, behavior and integration without full document generation', async () => {
   const c = await contract('stageInterfaces')
   assert.ifError(c.error)
@@ -2821,4 +2912,134 @@ test('A page that patches built-ins cannot read expected values or forge a brows
   )
   assert.match(results[0].error, /^Step 2 · #score expected/)
   assert.match(results[1].error, /^Step 2 · #score expected/)
+})
+
+test('Automatic pilot replaces superseded scope and checks drafts before opening a ballot', async () => {
+  const { error, events, messages } = await contract('stageContract')
+  assert.ifError(error)
+  const cleared = events.find(e => e.type === 'Scope cleared')
+  assert.match(cleared.specification, /Return a new number/)
+  assert(!cleared.specification.includes('update global state'))
+  const planVote = events.find(e => e.type === 'Voting' && e.proposal?.collective)
+  assert.match(planVote.cards.E2, /Required examples.*\[\[\[2\],3\]\]/)
+  const failure = events.find(e => e.type === 'Invalid contribution')
+  const verified = events.find(e => e.type === 'Component verified')
+  const votes = events.filter(e => e.type === 'Voting' && e.question.includes('complete Increment'))
+  assert.equal(votes.length, 1)
+  assert(failure.id < verified.id && verified.id < votes[0].id)
+  assert.match(failure.text, /example 2 must yield 3/)
+  assert.match(votes[0].cards.E1, /Return a new number/)
+  assert.doesNotMatch(JSON.stringify(votes[0].cards), /update global state|n-1/)
+  assert.equal(votes[0].tests[0].passed, true)
+  assert(
+    messages.some(
+      m => m.includes('Return a new number') && m.includes('increment(n)') && !m.includes('update global state')
+    )
+  )
+})
+test('Automatic helper contracts need an executable example with matching arity', () => {
+  const plan = require('../src/workflow/plan.cjs')
+  const task = {
+    owner: 1,
+    title: 'Increment',
+    fn: 'increment',
+    args: ['n'],
+    result: 'next',
+    returns: 'number',
+    work: 'Add one',
+    after: []
+  }
+  const validate = fields => plan.pilotTasks({ tasks: [{ ...task, ...fields }] }, [{ id: 1 }], true)
+  assert.throws(() => validate({ exampleArgs: '[1e999]', expected: '2' }), /finite/)
+  assert.throws(() => validate({}), /example/)
+  assert.throws(() => validate({ exampleArgs: '[]', expected: '2' }), /parameter/)
+  assert.throws(() => validate({ exampleArgs: '[1]', expected: 'oops' }), /JSON result/)
+})
+
+test('Separate acceptance review gates implementation and keeps approved cases on repair', async () => {
+  const { events, messages, error } = await contract('stageCriteria')
+  assert.ifError(error)
+  const proposed = events.find(e => e.type === 'Criteria proposed')
+  const approved = events.filter(e => e.type === 'Criteria approved')
+  assert.equal(approved.length, 1)
+  const criteria = approved[0]
+  assert.deepEqual(criteria.examples, [
+    [[2], 3],
+    [[0], 1]
+  ])
+  assert.ok(proposed.id < criteria.decision && criteria.decision < criteria.id)
+  assert.ok(criteria.id < events.find(e => e.type === 'Invalid contribution').id)
+  const prompts = messages.filter(m => m.includes('Apply the specification to each call'))
+  assert.equal(prompts.length, 21)
+  for (const p of prompts) {
+    assert.match(p, /increment\(2\) and increment\(0\)/)
+    assert.doesNotMatch(p, /return n|global state|Expected return values/)
+  }
+  const vote = events.find(e => e.type === 'Voting' && e.question.includes('complete Increment'))
+  assert.equal(vote.tests.length, 2)
+})
+test('Independent expectations preserve complete typed vectors and refuse ties', async () => {
+  const { derive } = require('../src/workflow/criteria.cjs')
+  const run = async values =>
+    derive({
+      scope: 'Rule',
+      count: 2,
+      actors: values.map((_, id) => ({ id })),
+      call: async a => ({
+        raw: JSON.stringify({ reason: 'Rule', first: JSON.parse(values[a.id])[0], second: JSON.parse(values[a.id])[1] })
+      })
+    })
+  const x = await run(['[1,true]', '["1",true]', '[1]'])
+  assert.equal(x.candidate, null)
+  assert.equal(x.rows[2].invalid, true)
+  const y = await run(['[{"a":1,"b":2},null]', '[{"b":2,"a":1},null]', '[0,0]'])
+  assert.deepEqual(y.candidate, [{ a: 1, b: 2 }, null])
+})
+
+test('Private prediction channels enforce required keys, native values and one retry', async () => {
+  const { derive } = require('../src/workflow/criteria.cjs')
+  const valid = { first: [0, 1], second: false, reason: 'Two distinct outcomes' }
+  for (const invalid of [
+    null,
+    { ...valid, extra: 1 },
+    { ...valid, reason: ' ' },
+    { ...valid, reason: 'x'.repeat(241) },
+    { outputs: '[1,2]', reason: 'No' }
+  ]) {
+    let attempts = 0
+    const { candidate } = await derive({
+      actors: [{ id: 1 }],
+      count: 2,
+      scope: 'Two calls',
+      call: async (a, system, user, schema) => {
+        assert.deepEqual(schema.json_schema.schema.required, ['first', 'second', 'reason'])
+        assert.equal(schema.json_schema.schema.additionalProperties, false)
+        return { raw: JSON.stringify(++attempts === 1 ? invalid : valid) }
+      }
+    })
+    assert.equal(attempts, 2)
+    assert.deepEqual(candidate, [[0, 1], false])
+  }
+  const legacy = await derive({
+    actors: [{ id: 1 }],
+    scope: 'Two calls',
+    count: 2,
+    policy: 'criteria-v1',
+    call: async () => ({ raw: '{"outputs":"[true,null]","reason":"Rule","edge":""}' })
+  })
+  assert.deepEqual(legacy.candidate, [true, null])
+})
+test('Pilot revision replaces the rejected example in both cards and preserves packaging context', async () => {
+  const { events, error, messages } = await contract('stageRevised')
+  const votes = events.filter(e => e.type === 'Voting' && e.question.startsWith('Approve this development plan'))
+  assert.ifError(error)
+  assert.equal(votes.length, 2)
+  assert.match(votes[0].cards.E2, /stale-result/)
+  for (const key of ['E1', 'E2']) {
+    assert.match(votes[1].cards[key], /corrected-result/)
+    assert.doesNotMatch(votes[1].cards[key], /stale-result/)
+    assert.match(votes[1].cards[key], /embeds the helper scripts/)
+  }
+  assert.ok(messages.some(m => m.includes('Review one proposed scope') && m.includes('embeds the helper scripts')))
+  assert.equal(events.filter(e => e.type === 'Stage plan' && e.revised).length, 1)
 })

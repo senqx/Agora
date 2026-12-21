@@ -18,7 +18,12 @@ function audit(id) {
   const roster = new Set(r.actors.map(a => a.id))
   assert.equal(r.project, id)
   assert.equal(roster.size, r.actors.length)
-  assert(!roster.has(0) && roster.size % 2 === 1, 'Voting roster must be odd and exclude A00')
+  assert(
+    !roster.has(0) &&
+      roster.size > 0 &&
+      (roster.size % 2 || r.sessions.every(s => voting.policyOf(s.disputePolicy).symmetric)),
+    'Invalid voting roster'
+  )
   const rounds = new Map(),
     files = [],
     sessions = [],
@@ -130,7 +135,7 @@ function audit(id) {
       q?.executable &&
         !q.challenge &&
         q.phase === 'initial' &&
-        q.initial.size === roster.size &&
+        q.initial.size === q.eligible.size &&
         q.session === e.session &&
         q.check?.kind === 'browser' &&
         q.check.passed &&
@@ -231,7 +236,7 @@ function audit(id) {
         q.session === e.session &&
         !q.unavailable &&
         !q.end &&
-        q.voters.size < roster.size,
+        q.voters.size < q.eligible.size,
       'Invalid incomplete resolution'
     )
     q.unavailable = true
@@ -240,7 +245,7 @@ function audit(id) {
   function checkDispute(e) {
     const q = rounds.get(e.sourceDecision)
     assert(
-      q && !q.end && !q.resolutionOf && q.session === e.session && q.voters.size === roster.size,
+      q && !q.end && !q.resolutionOf && q.session === e.session && q.voters.size === q.eligible.size,
       'Invalid disputed decision'
     )
     const ballots = [...q.voters.values()]
@@ -335,6 +340,21 @@ function audit(id) {
       assert(e.cards.E2.includes(parent.plan.text), 'Resolution text differs from proposal')
       parent.resolutionVote = e.id
     }
+    if (voting.policyOf(sessionsById.get(e.session)?.disputePolicy).assisted) {
+      const tests = e.tests || []
+      if (e.resolutionOf) {
+        const original = rounds.get(e.resolutionOf)
+        if (voting.executionCard(original.check, original.tests || [])) {
+          assert.equal(e.check?.kind, 'observation')
+          assert.equal(e.check.text, original.cards.E3, 'Resolution changed the observed result')
+          assert.deepEqual(tests, original.tests, 'Resolution changed executed tests')
+        }
+      }
+      const observation = voting.executionCard(e.check, tests)
+      const cards = voting.packet('', '', observation ? { text: observation } : e.check, tests)
+      assert.equal(e.cards.E3, cards.E3, 'Execution evidence differs from its recorded check')
+      assert.equal(e.cards.E4, cards.E4, 'Test evidence differs from its recorded cases')
+    }
     if (e.check?.kind === 'suite') {
       const verified = proofs.get(e.check.verification)
       assert(
@@ -355,7 +375,10 @@ function audit(id) {
     }
     // Scope questions may be followed by a sentence clarifying boundaries.
     assert(typeof e.question === 'string' && /\S\?(?:\s|$)/.test(e.question), 'Decision missing a question')
-    assert.equal(e.expected, roster.size)
+    const eligible = new Set(roster)
+    if (sessionsById.get(e.session)?.authorPolicy === 'single-v1') eligible.delete(e.maker)
+    assert(eligible.size > 0)
+    assert.equal(e.expected, eligible.size)
     assert.equal(e.protocol, sessionsById.get(e.session)?.votingProtocol, 'Protocol mismatch')
     rounds.set(e.id, {
       id: e.id,
@@ -373,6 +396,7 @@ function audit(id) {
       cards: e.cards,
       tests: e.tests,
       submission: e.submission,
+      eligible,
       phase: 'initial',
       initial: new Map(),
       discussion: new Set()
@@ -391,17 +415,29 @@ function audit(id) {
     )
     if (e.type === 'Discussion') {
       assert(
-        q.phase === 'initial' && q.initial.size === roster.size && e.claims.length,
+        q.phase === 'initial' && q.initial.size === q.eligible.size && e.claims.length,
         'Missing initial responses or repeated discussion'
       )
       if (voting.verifiesClaims(q.disputePolicy))
-        assert.deepEqual(e.claims, voting.reviewClaims([...q.initial.values()], q.cards, q.disputePolicy))
+        // Live voting uses Promise.all in roster order. The first duplicate claim supplies its evidence.
+        assert.deepEqual(
+          e.claims,
+          voting.reviewClaims(
+            [...q.eligible].map(id => q.initial.get(id)),
+            q.cards,
+            q.disputePolicy
+          )
+        )
       q.phase = 'discussion'
     } else if (e.type === 'Final voting') {
-      assert(q.phase === 'discussion' && q.discussion.size === roster.size, 'Incomplete or repeated exchange')
+      assert(
+        q.phase === 'discussion' &&
+          q.discussion.size === (voting.policyOf(q.disputePolicy).symmetric ? 0 : q.eligible.size),
+        'Incomplete or repeated exchange'
+      )
       q.phase = 'final'
     } else {
-      assert(roster.has(e.actor) && q.phase === e.stage, 'Unexpected reviewer or phase')
+      assert(q.eligible.has(e.actor) && q.phase === e.stage, 'Unexpected reviewer or phase')
       verifyMessage(e, q, e.type === 'Assessment')
       if (e.type === 'Initial ballot') {
         assert(q.phase === 'initial' && !q.initial.has(e.actor) && typeof e.yes === 'boolean')
@@ -419,7 +455,7 @@ function audit(id) {
     assert.equal(q.session, e.session)
     assert.equal(q.question, e.question)
     if (e.type === 'Ballot') {
-      assert(roster.has(e.actor) && !q.voters.has(e.actor), 'Duplicate or unknown voter')
+      assert(q.eligible.has(e.actor) && !q.voters.has(e.actor), 'Duplicate or unknown voter')
       assert.equal(typeof e.yes, 'boolean')
       if (!q.protocol) assert(e.reason?.trim())
       if (q.protocol) {
@@ -430,16 +466,19 @@ function audit(id) {
     } else {
       if (e.singleRound) {
         assert(
-          q.protocol === voting.protocol && q.phase === 'initial' && q.initial.size === roster.size && !q.voters.size,
+          q.protocol === voting.protocol &&
+            q.phase === 'initial' &&
+            q.initial.size === q.eligible.size &&
+            !q.voters.size,
           'Invalid single round'
         )
         assert.equal(voting.reviewReason(q.policy, [...q.initial.values()], q), null, 'Required review skipped')
         q.voters = new Map(q.initial)
         q.phase = 'single'
       }
-      assert.equal(q.voters.size, roster.size)
-      assert.equal(e.ballots.length, roster.size)
-      assert.equal(new Set(e.ballots.map(b => b.actor)).size, roster.size)
+      assert.equal(q.voters.size, q.eligible.size)
+      assert.equal(e.ballots.length, q.eligible.size)
+      assert.equal(new Set(e.ballots.map(b => b.actor)).size, q.eligible.size)
       for (const b of e.ballots) assert.equal(q.voters.get(b.actor).yes, b.yes)
       q.yes = [...q.voters.values()].filter(x => x.yes).length
       if (q.protocol) {
@@ -473,8 +512,10 @@ function audit(id) {
         let expected = q.comparison.accepted
         assert.equal(e.resolutionOf, q.resolutionOf)
         const rule = voting.ballotRule(q.policy, e.ballots, q.disputePolicy)
-        if (q.challenge) expected = false
-        else if (q.resolutionOf || (q.policy === 'consensus' && !rule.disputed))
+        if (q.challenge || (voting.policyOf(q.disputePolicy).symmetric && q.comparison.blocked)) {
+          assert(!e.resolution && !q.dispute)
+          expected = false
+        } else if (q.resolutionOf || (q.policy === 'consensus' && !rule.disputed))
           expected = rule.ratified && !q.comparison.blocked
         else if (q.dispute || (q.disputePolicy && rule.disputed)) {
           assert(q.resolved && e.resolution?.event === q.resolved.id, 'Dispute not resolved')
@@ -483,7 +524,7 @@ function audit(id) {
           expected = q.resolved.action === 'proceed'
         } else assert(!e.resolution)
         assert.equal(expected, e.yes, 'Effective decision mismatch')
-      } else assert.equal(e.yes, q.yes > roster.size / 2, 'Majority mismatch')
+      } else assert.equal(e.yes, q.yes > q.eligible.size / 2, 'Majority mismatch')
       if (q.maker != null) {
         assert((q.maker === 0 || roster.has(q.maker)) && q.maker === e.maker, 'Mismatched author')
         assert.deepEqual(
@@ -500,7 +541,31 @@ function audit(id) {
     }
   }
   // Feedback reaches the author once. Submitted and approved files match their hashes.
+  const documents = new Map()
   function checkFiles(e) {
+    if (e.type === 'Documentation approved') {
+      const doc = fs.readFileSync(
+        storage.dir('projects', String(id), 'artifacts', String(e.session), 'README.md'),
+        'utf8'
+      )
+      const vote = [...rounds.values()].findLast(q => q.session === e.session && !q.resolutionOf)
+      assert(
+        vote?.accepted &&
+          vote.maker === e.actor &&
+          vote.cards.E2 === doc &&
+          checks.hash(doc) === e.hash &&
+          doc.endsWith('SHA-256 ' + e.digest + '\n'),
+        'README differs from approved document'
+      )
+      documents.set(e.session, e)
+    }
+    if (e.type === 'Approved' && sessionsById.get(e.session)?.authorPolicy === 'single-v1') {
+      const d = documents.get(e.session)
+      assert(
+        d && d.actor === e.documentAuthor && d.digest === e.digest && d.version === e.version,
+        'Documentation missing for approved build'
+      )
+    }
     if (e.type === 'Feedback delivered') {
       const q = rounds.get(e.sourceDecision)
       assert(
@@ -579,7 +644,7 @@ function audit(id) {
             : null
         const unverified = voting.advisoryCount(q)
         const defaultApprovals = round.filter(e => e.type === 'Ballot' && e.yes && e.defaulted).length
-        const complete = new Set(dispatched.map(e => e.actor)).size === roster.size
+        const complete = new Set(dispatched.map(e => e.actor)).size === q.eligible.size
         // An interruption can fall between a decision and its feedback. That also
         // holds when the operator later discarded the interruption.
         const cut =
@@ -608,7 +673,9 @@ function audit(id) {
           explicitApprovals: counts?.yes ?? q.yes - defaultApprovals - (q.comparison?.raw?.finalUnsupported || 0),
           unverified,
           defaultApprovals,
-          no: voting.verifiedConsensus(q.disputePolicy) ? counts.no - unverified : (counts?.no ?? roster.size - q.yes),
+          no: voting.verifiedConsensus(q.disputePolicy)
+            ? counts.no - unverified
+            : (counts?.no ?? q.eligible.size - q.yes),
           abstained: counts?.abstained ?? 0,
           seconds: Math.round((Date.parse(q.end) - Date.parse(q.start)) / 1000),
           dispatchMilliseconds: complete ? Date.parse(dispatched.at(-1).time) - Date.parse(dispatched[0].time) : null,

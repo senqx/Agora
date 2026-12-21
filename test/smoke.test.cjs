@@ -6,9 +6,11 @@ const cases = Array.from({ length: 8 }, (_, i) => ({ text: 'decision ' + i, yes:
 test('reject unbalanced, duplicated and unlabeled smoke cases', () => {
   for (const x of [cases.slice(0, 4), cases.concat(cases), [{}, ...cases.slice(1)]]) assert.throws(() => validate(x))
 })
-test('odd majority, separate sensitivity floors, and missing votes', () => {
+test('even and odd rosters, separate sensitivity floors, and missing votes', () => {
   const agents = Array.from({ length: 21 }, () => ({ answers: cases.map(c => c.yes) }))
-  assert.throws(() => assess(cases, agents.slice(1)))
+  assert.equal(assess(cases, agents.slice(1)).team.percent, 100)
+  const divided = agents.slice(1).map((a, i) => ({ answers: a.answers.map(answer => (i < 10 ? answer : !answer)) }))
+  assert.ok(assess(cases, divided).outcomes.every(value => value === null))
   agents[0].answers[0] = agents[0].answers[1] = false
   const first = assess(cases, agents)
   assert.equal(first.team.percent, 100)
@@ -333,4 +335,11 @@ test('a fenced explanation is read like a bare one', () => {
     message: { content: fence + 'json\n' + JSON.stringify(reply) + '\n' + fence }
   })
   assert.equal(parsed.failure, reply.failure)
+})
+
+test('A team score below 95% does not require a review', () => {
+  const agents = Array.from({ length: 7 }, () => ({ answers: cases.map((row, i) => (i === 0 ? !row.yes : row.yes)) }))
+  const report = assess(cases, agents)
+  assert.equal(report.team.percent, 87.5)
+  assert.equal(report.review, false)
 })

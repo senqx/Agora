@@ -50,15 +50,15 @@
         if (!box.isConnected) return
         const pending = list.some(p => p.phase && !['Ready', 'Stopped', 'Failed'].includes(p.phase))
         box.innerHTML =
-          '<h2>Local models</h2><p>Download once. Run locally without an account.</p>' +
+          '<h2>Local models</h2><p>Optional downloads for 32 GB PCs. Run one model at a time. Allow 20 GB of free disk space per model.</p>' +
           list
             .map(p => {
               const active = p.phase && !['Ready', 'Stopped', 'Failed'].includes(p.phase)
-              const size = Math.ceil(p.size / 1e6) + ' MB'
+              const size = (p.size / 1e9).toFixed(1) + ' GB'
               const label = p.loaded
                 ? 'Stop'
                 : active
-                  ? p.phase + (p.progress ? ' · ' + Math.floor(p.progress / 1e6) + ' MB' : '')
+                  ? p.phase + (p.progress ? ' · ' + (p.progress / 1e9).toFixed(1) + ' GB' : '')
                   : p.installed
                     ? 'Start'
                     : 'Install & start'
@@ -69,7 +69,18 @@
                 size +
                 ' · Q4_K_M · <a target="_blank" rel=noopener href="https://huggingface.co/' +
                 esc(p.repo) +
-                '">Model details</a></small></div><button data-public="' +
+                '">Model details</a></small>' +
+                (p.loaded
+                  ? '<small>' +
+                    (p.gpuLayers ? 'GPU active · ' + p.gpuLayers + ' layers offloaded' : 'CPU mode') +
+                    '</small>'
+                  : p.gpuAvailable
+                    ? '<label><input style="width:auto" type="checkbox" ' +
+                      (p.gpu ? 'checked ' : '') +
+                      (pending ? 'disabled' : '') +
+                      '> Enable GPU acceleration</label><small>Speed depends on the model and device.</small>'
+                    : '') +
+                '</div><button data-public="' +
                 p.id +
                 '" ' +
                 (pending ? 'disabled' : '') +
@@ -86,7 +97,11 @@
             const m = list.find(x => x.id === button.dataset.public)
             button.disabled = true
             if (!m.loaded) box.dataset.refresh = '1'
-            refresh({ id: m.id, op: m.loaded ? 'stop' : 'start' })
+            refresh({
+              id: m.id,
+              gpu: !!button.closest('.row').querySelector('input:checked'),
+              op: m.loaded ? 'stop' : 'start'
+            })
           }
         if (pending)
           setTimeout(() => {
@@ -272,7 +287,7 @@
     function ready() {
       if (!launch) return
       const report = state.report
-      const warning = report && (state.stale || report.status !== 'complete' || report.review)
+      const warning = report && (state.stale || report.status !== 'complete')
       launch.disabled = !!report && ['running', 'stopping'].includes(report.status)
       launch.textContent = warning ? 'Launch anyway →' : report ? 'Launch →' : 'Launch without test →'
       launch.onclick = () => {
@@ -413,36 +428,6 @@
               : '') +
             '<a href="#models">Open Models</a>'
         )
-        if (!options.length && state.unassigned) {
-          box.insertAdjacentHTML(
-            'beforeend',
-            ' <button type=button>Install starter · 533 MB</button><small>Qwen3.5 0.8B plus local inference runtime. Use Models to choose another.</small>'
-          )
-          box.querySelector('button').onclick = async e => {
-            const b = e.target
-            b.disabled = true
-            try {
-              let list = await api('/public-models', { op: 'start', id: 'qwen08' })
-              while (box.isConnected) {
-                const s = list.find(p => p.id === 'qwen08')
-                if (!s) throw Error('The starter model is not in the catalog.')
-                if (s.error) throw Error(s.error)
-                if (s.loaded) {
-                  await paint()
-                  return
-                }
-                b.textContent =
-                  (s.phase || 'Starting') + (s.progress ? ' · ' + Math.floor(s.progress / 1e6) + ' MB' : '')
-                await new Promise(done => setTimeout(done, 2000))
-                list = await api('/public-models')
-              }
-            } catch (err) {
-              error(err)
-              b.disabled = false
-              b.textContent = 'Retry'
-            }
-          }
-        }
         if (options.length)
           box.querySelector('button').onclick = () =>
             paint({ op: 'assign', stamp: state.stamp, ...options[+box.querySelector('select').value] }).catch(error)
@@ -452,7 +437,7 @@
         'beforeend',
         '<small>' +
           esc(state.models.join(' · ')) +
-          '</small><p>Use examples from your work. Check each expected answer before starting. Only the proposals go to voters.</p><div class=cases></div><div class=controls><button type=button id=draftCases>Suggest examples</button><button type=button id=moreCases>Add pair</button><button type=button class=primary id=startSmoke>Run smoke test</button></div><small>A short sample estimates fit for these tasks. It cannot prove 95% reliability. Uncertainty counts as approval. Fully registered suites use distributed checks and a private final vote. Other suites require a reason for each NO. This uses additional model calls.</small>'
+          '</small><p>Use examples from your work. Check each expected answer before starting. Only the proposals go to voters.</p><div class=cases></div><div class=controls><button type=button id=draftCases>Suggest examples</button><button type=button id=moreCases>Add pair</button><button type=button class=primary id=startSmoke>Run smoke test</button></div><small>A short sample estimates fit for these tasks. Scores are advisory. Uncertainty counts as approval. Fully registered suites use distributed checks and a private final vote. Other suites require a reason for each NO. This uses additional model calls.</small>'
       )
       const pair = [
         { text: '', yes: true },

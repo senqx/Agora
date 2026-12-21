@@ -1,8 +1,37 @@
 # Voting
 
+[Acceptance review](workflow.md#agree-on-acceptance-criteria) uses the same private votes and dispute policy as implementation review. A prediction nominates a result. Only an approved decision makes it a required check.
+
 [Workflow](workflow.md) · [Decisions and recovery](decisions-and-recovery.md) · [Core decisions](core-decisions.md#voting)
 
-Every voting agent reviews each decision privately. The orchestrator does not vote. This page is the reference for the default `consensus` policy, recorded in new sessions as `consensus-v5`.
+Eligible agents review each decision privately. New distributed consensus teams exclude the author. With seven agents, five of six peers can approve or return a submission. A 3–3 or 4–2 split triggers anonymous review. No author approval is inferred. The orchestrator does not vote. This page is the reference for the default `consensus` policy, recorded in new sessions as `consensus-v7`.
+
+## Execution evidence
+
+When the browser has checked the submitted version, reviewers receive measured facts in E3 and test cases in E4. For example, a verified call can report “tick(719) returned 0”. A planned test has no measured result. Agora supplies this information to every private voter and preserves it for discussion and resolution. The original result constrains the work. The resolution ballot evaluates the proposed next action.
+
+Use the observation for the input it covers. Check the test against the requirement and look for missing cases. A voter who suspects an additional defect can submit an executable challenge on a supported build. Passing a sample does not certify other inputs or approve delivery. A failed mandatory check still requires a repair, even after unanimous approval. The explicit 80% support rule and private ballots remain unchanged.
+
+## Review channels
+
+The orchestrator sends the smallest request needed for each decision. Each agent answers privately with one JSON object. The transport supplies actor, ticket and decision IDs. Do not repeat IDs, add greetings, use Markdown fences or include another agent’s answer. The user can still speak naturally to the orchestrator.
+
+| Channel | Expected reply | Authority |
+| --- | --- | --- |
+| Prediction | Two native JSON results and one reason | Nominates a candidate |
+| Ballot | Vote, evidence card and reason, with optional correction or enabled challenge | Counts toward consensus |
+| Discussion | One private ballot with an assessment of anonymous reasons | Settles the split or escalates |
+| Execution | Observed result from the runner | Enforces approved checks |
+
+For example, given `increment(2)` and `increment(0)`, a prediction in `criteria-v2` is
+
+```json
+{"first":3,"second":1,"reason":"Add one to each input."}
+```
+
+Use exactly these three keys. Preserve the JSON type of each result. A number and its text representation are different answers. A list is a JSON array. Keep both results together within 1,000 serialized characters and the reason within 240. No extra fields. Agora requests constrained generation where available and always validates the response locally. A format error or truncation permits one private retry. A repeated failure is recorded as invalid and excluded from nomination. No missing result becomes an approval. If there is no unique leading pair, the orchestrator requests clarification. A valid format does not certify correct reasoning.
+
+Saved `criteria-v1` sessions keep the original encoded output list and edge suggestion for replay.
 
 ## Ballots
 
@@ -22,11 +51,10 @@ A NO is **proven** when it cites an executed test that failed, or when its brows
 
 A decision passes when at least 80% of all voters say YES and no voter has a proven NO. Abstentions count in the denominator.
 
-1. **First ballot.** Every voter answers privately. With no NO and at least 80% YES, the decision passes at once.
-2. **Discussion.** Any NO, or less than 80% YES, opens one anonymous exchange. Each voter checks one of the reasons from either side against the evidence. Names, votes and totals stay hidden.
-3. **Second ballot.** Every voter answers privately again. The same rule decides.
-4. **Orchestrator.** If the decision still fails, an independent agent checks the dispute. The orchestrator sees every reason and proposes to proceed or to revise. Every voter votes once on that proposal, under the same rule and without another discussion.
-5. **User.** If the team rejects the proposal, or the vote is incomplete, the orchestrator asks you. Your answer is binding.
+1. **First ballot.** With no verified blocker, at least 80% YES approves and at least 80% NO returns the proposal for revision.
+2. **Split vote.** Agora removes duplicate arguments and hides names, votes and totals. Each voter checks the arguments and gives a final private ballot with a reason in one model call.
+3. **Orchestrator.** If neither side reaches 80% on the final ballot, an independent reviewer investigates. The orchestrator proposes a resolution and the team votes on it once.
+4. **User.** If the team rejects the proposal, or the vote is incomplete, the orchestrator asks you. Your answer is binding.
 
 Mandatory checks apply throughout. A failed required check, a proven NO or a validated challenge blocks the submission whatever the vote.
 
@@ -34,14 +62,14 @@ Mandatory checks apply throughout. A failed required check, a proven NO or a val
 | --- | --- | --- |
 | 15 YES | Passes | Approved |
 | 14 YES, 1 UNCERTAIN | Passes | Approved |
-| 14 YES, 1 NO | Discussion | Approved if 12 or more still say YES and the NO is unproven |
+| 14 YES, 1 unproven NO | Passes | Approved |
 | 11 YES, 4 UNCERTAIN | Discussion | Orchestrator proposal if fewer than 12 say YES again |
-| 15 NO | Discussion | Orchestrator proposal, then your decision |
-| 14 YES, 1 proven NO | Discussion | Blocked until the defect is repaired |
+| 15 NO | Declined | Return to owner |
+| 14 YES, 1 proven NO | Declined | Blocked until the defect is repaired |
 
 ## Why this rule
 
-Agora is built for imperfect models. One weak voter can still notice a defect that every other voter missed, so any NO earns a discussion. An unproven objection cannot veto alone, because a mistaken voter would then block correct work forever. A proven failure always blocks. Disagreement that the team cannot settle reaches a person instead of being decided by default. The trade-offs are recorded in [core decisions](core-decisions.md#voting).
+Agora is built for imperfect models. One weak voter can still notice a defect that every other voter missed, so verified failures take priority over vote counts. An unproven objection cannot veto alone, because a mistaken voter would then block correct work forever. A proven failure always blocks. Disagreement that the team cannot settle reaches a person instead of being decided by default. The trade-offs are recorded in [core decisions](core-decisions.md#voting).
 
 ## Records and reports
 
@@ -57,6 +85,8 @@ Each session stores the rule it started with. Recovery and audit replay a sessio
 | `consensus-v2` | At least 80% YES and no NO. |
 | `consensus-v3` | At least 80% YES and no proven NO. Low support declines without reaching the orchestrator. |
 | `consensus-v4` | An unproven NO counts as an approval. Fifteen unproven NOs could pass. Replaced by `consensus-v5`. |
+| `consensus-v5` | Same thresholds as v6, with the previous prompts and summary cards. |
+| `consensus-v6` | Any NO opens discussion. A failure to approve escalates. |
 | `margin-v1`, `verified-v2` | Majority rules of the older `full` and `adaptive` policies. |
 
 To compare policies, start the service with `AGORA_VOTING_POLICY=full` or `AGORA_VOTING_POLICY=adaptive`. The setting applies to new sessions only.

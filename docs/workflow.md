@@ -4,6 +4,20 @@
 
 Follow a project from [planning](#planning-feedback-and-skills) through [assignments](#confirming-assignments), [voting](#private-ballots), [testing](#when-each-role-starts) and [repairs](#concurrent-repairs). Use [run controls and utilization](#run-controls-and-utilization) to interpret the time a team spends working.
 
+## Pilot first
+
+For a new distributed browser project using consensus and no explicit component interfaces, bind the team's strongest coding model to **Implementation**. Agora uses that binding for the first engineer's standalone pilot. The operator chooses the strongest model. Agora does not infer ability from model size.
+
+The direct-v1 workflow skips preliminary component proposals. Static checks and three sandbox loads precede the first private vote. Reviewers receive the brief and the full candidate source. While the team votes, a tester drafts one interaction check for the sandbox. Its unapproved expectation is advisory. The final ballot on a split can inspect the observation, and formal QA can reuse it. A malformed probe supplies no evidence. A positive decision opens formal QA only. A startup failure or declined pilot returns to engineering within the same three-attempt budget. QA proposes executable smoke tests and a second agent explores an additional path. The existing test verification, regression checks and handoff vote still apply. A saved candidate can be inspected even when delivery is blocked.
+
+Without this binding, the staged planning workflow below still applies. Explicit interfaces retain component review. Recovery follows the saved session policy.
+
+## Single author, collective verification
+
+New distributed consensus sessions use `single-v1`. Each artifact has one owner. The first engineer owns the pilot and targeted corrections. For a direct pilot, the planner or orchestrator proposes the completion plan once the pilot passes review. A tester writes smoke tests and a second specialist checks a different path. A documentation specialist, planner or designer writes the usage instructions. Agora adds exact launch and verification details before the README vote. Handoff requires both technical and documentation approval. Rejected work returns to its owner.
+
+Bind **Implementation** to the strongest available author model. Agora uses the configured model for drafting and the individual model on each reviewing seat. It does not infer which model is strongest. Owners cannot vote on their own artifacts. When the orchestrator proposes a resolution, all agent seats vote. Older sessions keep their recorded rules.
+
 ## Monitoring a team
 
 Team Hub → Hub settings sets the maximum number of current teams, including drafts. The default is five. Lowering it preserves existing teams. Team IDs use the smallest free nonnegative integer. An unassigned project uses null. Project IDs remain separate. A team URL can refer to a different team after deletion. Save the project history before deleting or reusing a team.
@@ -59,7 +73,7 @@ Look for `Read-back` and `Read-back result` in the operator journal. The discuss
 
 ## Private ballots
 
-Every voter returns a private JSON ballot that cites an evidence card and gives a short reason. YES approves. NO reports a problem and may suggest a fix. UNCERTAIN abstains. Any NO, or less than 80% YES, opens one anonymous discussion and a second ballot. A NO that cites an executed failure blocks approval. Decisions the team cannot settle go to the orchestrator and then to the user. [Voting](voting.md) gives the full rule with examples.
+Every voter returns a private JSON ballot that cites an evidence card and gives a short reason. YES approves. NO reports a problem and may suggest a fix. UNCERTAIN abstains. At least 80% YES approves and at least 80% NO returns the proposal for revision. Only a split triggers one anonymous exchange and a final private ballot. A NO that cites an executed failure blocks approval. Decisions the team cannot settle go to the orchestrator and then to the user. [Voting](voting.md) gives the full rule with examples.
 
 During the discussion each voter checks one anonymous reason, from either side, against the evidence. Reasons remain opinions until verified. A confirmed browser challenge blocks handoff and adds a regression test. Required executable checks apply even with unanimous support.
 
@@ -167,6 +181,22 @@ Team library displays the latest revision of each shared Markdown file by projec
 
 ### Bounded engineering contributions
 
-For a distributed single-page project with a dedicated Planner and implementation model, the general plan now requests two to four independent helper functions where the team size permits. Each has one owner, name, arguments and result contract. Layout, input wiring and lifecycle belong to integration. The specialized grid path is unchanged. The interface is part of the reviewed scope.
+New staged sessions record `componentPolicy: contract-v1`. Existing checkpoints keep their original prompts and replay rules. The automatic planner assigns up to three independent pure JavaScript helpers. The integrator owns the page, rendering, event handlers and persistent state.
 
-Each helper gets 1,600 output tokens with one compact 2,400-token retry per attempt. Bodies are limited to 2,200 characters. The planner supplies one example input and expected JSON result per function. The runtime checks syntax, then executes that example inside the isolated browser before review. A failed example returns to its owner. A malformed or truncated body never enters a vote. Only unresolved work retries within the existing four-attempt limit. The integrator can retry a truncated document once at the same 6,500-token ceiling. A valid body does not establish correctness. Browser checks and voting still gate delivery.
+Each helper has one active specification. For a held task, the owner submits a complete replacement for review. Approval replaces the text used by the engineer, reviewers and integrator. The signature, owner, dependencies, return type and mandatory examples stay fixed. The journal retains the previous proposal and records the approved text on the **Scope cleared** event. Component-specific directions stay with their ticket.
+
+### Revise a pilot example
+
+In new staged projects, the pilot example stays provisional until plan approval. After rejection the planner rechecks the initial state, action and expected result against the original request and review feedback. A changed example replaces the old one in the next review. The activity log retains both versions. Without a planner the orchestrator can submit one revised plan. Operator-supplied interfaces and mandatory checks stay fixed. Saved sessions keep their original review sequence.
+
+The development workspace can contain JavaScript helper files. Agora embeds their code in the offline HTML during integration. When the user requests one file, reviewers check that the packaged result works independently. A separate development file alone does not establish a violation. A delivered HTML file that depends on a separate script still fails.
+
+### Agree on acceptance criteria
+
+New automatic staged plans with consensus voting use [`criteria-v2`](voting.md#review-channels). The planner describes each pure helper and provides two distinct JSON argument arrays in `exampleArgs` and `boundaryArgs`. For an increment helper, these might be `"[2]"` and `"[0]"`. The team reviews the plan together. A held scope must clear before its acceptance review.
+
+Before engineering starts, each agent independently predicts the two results in order, and gives a short reason. Reviewers see the component rule and inputs without implementation output or peer answers. Invalid replies get one retry. Agora compares complete typed vectors, ignoring object key order. The unique most frequent vector becomes a proposal. The team votes on it separately for each helper. A tie or a declined proposal requires clarification before a single new derivation attempt. If that fails, work stops. Reviewers can suggest additional cases in their ballot. Suggestions remain advisory.
+
+The approved pair of examples stays fixed through repairs. An increment that returns zero for zero fails before its implementation ballot if the team agreed on one. An incorrect shared prediction can also reject correct code. Keep independent integration and regression tests. Explicit operator interfaces retain their supplied examples. Older sessions replay their original sequence.
+
+Agora checks syntax and executes the examples in the isolated browser before opening a component ballot. A wrong result, exception or input mutation returns the draft to its owner. The failed draft consumes no team vote. A **Component verified** event records the passing source digest and example count. Reviewers receive the tested cases and results. Passing an example only establishes that case. Integration, smoke tests and regression checks still apply.

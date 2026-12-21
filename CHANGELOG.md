@@ -6,7 +6,10 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 
 ### Changed
 
-- **Voting.** New sessions use `consensus-v5`. Any NO, or less than 80% YES, opens one anonymous discussion and a second ballot. Only explicit YES votes count toward the 80%. A decision that still fails goes to the orchestrator’s resolution vote and then to the user. `consensus-v4` counted an unproven NO as an approval, so fifteen NO votes could pass. See [Voting](docs/voting.md).
+- **Live teams.** The 95% accuracy goal is advisory across simulation, smoke tests and live projects. The optimizer accepts your own target. A team can launch with three or more members. With seven members, one author can submit to six independent reviewers.
+- **Delivery.** Staged consensus teams with an implementation binding build a pilot before planning enhancements. QA can investigate during review. One author owns each submission.
+- **Voting.** New consensus sessions use `consensus-v7`. A clear 80% decision in either direction can finish in one ballot. A split gets one anonymous discussion and revote. Verified blockers and mandatory checks still apply. See [Voting](docs/voting.md).
+- **Local models.** Optional downloads now focus on Qwen3.6 27B and Gemma 4 31B. GPU mode checks for layer offload at startup. See [Models](docs/models.md) before upgrading.
 - **Workspace data** moves from the installation root into `data/`. The first command after the upgrade moves existing teams, projects, the library, chat history, model settings and plugin settings. It stops if a service from the old layout is still running or if both copies exist.
 - **Code layout.** Modules are grouped by area under `src/cli`, `src/server`, `src/team`, `src/workflow`, `src/voting`, `src/browser`, `src/models`, `src/chat` and `src/storage`. Run `node src/storage/audit.cjs PROJECT_ID` instead of `node src/audit.cjs PROJECT_ID`.
 - **Documentation.** The operator guide is split into [operator guide](docs/operator-guide.md), [models](docs/models.md), [operations](docs/operations.md) and [plugins](docs/plugins.md). [Voting](docs/voting.md) is the single reference for the decision rule.

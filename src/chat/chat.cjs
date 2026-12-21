@@ -421,7 +421,6 @@ async function chat({
             'Project, roster or models changed. Ask for a fresh suggestion.'
           )
           check(!busy(), 'The team already has a running project.')
-          check(engine.admitted(), 'Team does not pass the modeled admission test.')
           check(a.op === 'create' || current()?.status === 'Active', 'Choose an active project.')
         }
         validate()
@@ -544,36 +543,32 @@ async function chat({
           ' draft. You can review it in Team library before publishing.'
       } else if (['create', 'start', 'repair'].includes(step.action)) {
         check(!busy() && stamp === snapshot(), 'The team changed while planning. Review its status and ask again.')
-        if (!engine.admitted())
-          answer = 'The team does not pass the modeled admission test. Review the team settings before launch.'
-        else {
-          const report = await readiness(id, actors)
-          if (!report.ok) {
-            answer = report.summary
-            checks = report.results
-          } else {
-            // Never accept model-supplied IDs, bindings, approvals, routes or execution flags.
-            const op = step.action
-            proposal = {
-              op,
-              id: require('node:crypto').randomUUID(),
-              project: p?.name || step.name,
-              brief: p?.brief || step.brief,
-              criteria: p?.criteria || step.criteria,
-              direction: step.direction || undefined,
-              feedback: step.feedback
-            }
-            answer =
-              op === 'repair'
-                ? 'I’ll ask the Planner to draft a repair task for review.'
-                : (op === 'create'
-                    ? 'I’ll create a project for ' + team.name + '.'
-                    : 'I’ll start a fresh session for ' + p.name + '.') +
-                  ' All ' +
-                  actors.length +
-                  ' agents will review the task draft before implementation.'
-            if (a) answer += ' Review the brief before sharing. The team receives the approved text only.'
+        const report = await readiness(id, actors)
+        if (!report.ok) {
+          answer = report.summary
+          checks = report.results
+        } else {
+          // Never accept model-supplied IDs, bindings, approvals, routes or execution flags.
+          const op = step.action
+          proposal = {
+            op,
+            id: require('node:crypto').randomUUID(),
+            project: p?.name || step.name,
+            brief: p?.brief || step.brief,
+            criteria: p?.criteria || step.criteria,
+            direction: step.direction || undefined,
+            feedback: step.feedback
           }
+          answer =
+            op === 'repair'
+              ? 'I’ll ask the Planner to draft a repair task for review.'
+              : (op === 'create'
+                  ? 'I’ll create a project for ' + team.name + '.'
+                  : 'I’ll start a fresh session for ' + p.name + '.') +
+                ' All ' +
+                actors.length +
+                ' agents will review the task draft before implementation.'
+          if (a) answer += ' Review the brief before sharing. The team receives the approved text only.'
         }
       }
 

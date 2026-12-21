@@ -4,7 +4,17 @@ function selectRuntime(session, actor, ballot, type) {
   const writing =
     !ballot &&
     session.implementation &&
-    ['Patch', 'Contribution', 'Acceptance scenarios', 'Implementation', 'Layout'].includes(type)
+    (['Patch', 'Contribution', 'Acceptance scenarios', 'Implementation', 'Layout'].includes(type) ||
+      (session.authorPolicy === 'single-v1' &&
+        [
+          'Delivery plan',
+          'Documentation',
+          'Stage plan',
+          'Proposal',
+          'Design',
+          'Task revision',
+          'Exploratory QA'
+        ].includes(type)))
   const assigned = writing ? session.implementation : session.assignments.find(s => s.actor === actor)
   return { ...assigned, actor, mode: ballot ? 'vote' : writing ? 'implementation' : 'team' }
 }

@@ -88,6 +88,18 @@ test('Dispute counts separate independent evidence, ratified proposals, user dir
   assert.equal(decisions.at(-1).source, 'pending')
   assert.equal(decisions[2].id, 3)
 })
+test('Optional public catalog and Orbit use current model IDs', () => {
+  const catalog = require('../src/models/public-models.cjs')
+  const models = catalog.list()
+  assert.deepEqual(
+    models.map(m => m.id),
+    ['qwen27', 'gemma31']
+  )
+  assert.throws(() => catalog.start('qwen08'), /Unknown public model/)
+  for (const [, provider, name] of require('../benchmarks/orbit/team.json').models)
+    assert.ok(models.some(m => provider === 'agora_' + m.id && name === m.name))
+})
+
 test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 120000 }, async t => {
   const root = fs.mkdtempSync(path.join(repo, 'agora-test-'))
   const reserved = http.createServer(),
@@ -188,6 +200,25 @@ test('Clean Orbit setup, workspace isolation and safe CLI defaults', { timeout: 
   assert.equal((await teams()).length, 1)
   await orbit('reset')
   assert.deepEqual(await teams(), [])
+  const seven = JSON.parse(await cli('team-new', path.join(repo, 'examples/seven.json')))
+  assert.equal(seven.status, 'live')
+  assert.equal((await teams())[0].overview.agents, 7)
+  const propose = async id => {
+    const response = await fetch(url + '/team/' + id + '/command', {
+      method: 'POST',
+      headers: { origin: url, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'proposeTask', revision: 0, priority: 1, title: 'Review a sandbox feature' })
+    })
+    const state = await response.json()
+    assert.equal(response.status, 200, state.error)
+    assert.ok(state.model.gate.worst.floor < 0.95)
+  }
+  await propose(seven.id)
+  const small = JSON.parse(fs.readFileSync(path.join(repo, 'examples/seven.json'), 'utf8'))
+  small.name = 'Beta'
+  small.agents = small.agents.slice(0, 3)
+  fs.writeFileSync(path.join(root, 'small.json'), JSON.stringify(small))
+  await propose(JSON.parse(await cli('team-new', 'small.json')).id)
   assert.deepEqual(await (await fetch(url + '/projects')).json(), [])
 })
 test('Fresh portable instance with two fixture models, all ballots and comparison', { timeout: 360000 }, async t => {
@@ -355,7 +386,10 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.match(runtime.instance, /^[0-9a-f-]{36}$/)
   await assert.rejects(cli('serve'), /in use/)
   assert.deepEqual(await (await fetch(url + '/runtime')).json(), runtime)
-  assert.equal(JSON.parse(await cli('public')).length, 4)
+  assert.deepEqual(
+    JSON.parse(await cli('public')).map(m => m.id),
+    ['qwen27', 'gemma31']
+  )
   assert.equal(JSON.parse(await cli('smoke', '1')).unassigned, 0)
   const plugins = JSON.parse(await cli('plugins', '1'))
   assert(plugins.length >= 3 && plugins.every(p => !p.enabled))
@@ -831,4 +865,42 @@ test('Quoted prose is never read as an option', () => {
   assert.throws(() => parse(['answer', '1', '2', ' ']), { exitCode: 2 })
   assert.throws(() => parse(['finish', '--force']), { exitCode: 2 })
   assert.throws(() => parse(['project-new', '0', '--name', 'A brief', 'Works']), { exitCode: 2 })
+})
+
+test('A seven-member live team can launch below the simulated target', () => {
+  const { assessDraft } = require('../src/team/setup.cjs')
+  const team = {
+    channel: 'chat',
+    model: 'Base',
+    roles: [{ name: 'Engineer', color: '#4485ed' }],
+    repairRole: 0,
+    members: Array.from({ length: 7 }, () => ({ ready: true, role: 0, brief: 'Implement and review', effort: 0 }))
+  }
+  const check = assessDraft(team)
+  assert.equal(check.reason, '')
+  assert.ok(check.score > 0 && check.score < 0.95)
+  assert.match(assessDraft({ ...team, members: team.members.slice(0, 2) }).reason, /more voting agents/)
+  team.members[0].ready = false
+  assert.match(assessDraft(team).reason, /Initialize/)
+})
+test('GPU status requires positive runtime evidence of offloaded layers', () => {
+  const { offloadedLayers } = require('../src/models/public-models.cjs')
+  assert.equal(offloadedLayers('load_tensors: offloaded 23/45 layers to GPU'), 23)
+  assert.equal(offloadedLayers('load_tensors: offloaded 0/45 layers to GPU'), 0)
+  assert.equal(offloadedLayers('Vulkan0: available'), 0)
+})
+
+test('Sandbox optimizer accepts targets below the research goal', () => {
+  const { validatePlan } = require('../src/team/optimizer.cjs')
+  const config = {
+    min: 3,
+    max: 7,
+    rounds: 3,
+    defects: 10,
+    options: [
+      { model: 'Fixture', family: 'Test', effort: 0, cap: 7, price: 1, fix: 1, accuracy: 65, repair: 65, share: 0 }
+    ]
+  }
+  for (const goal of [0, 60, 95, 100]) validatePlan({ ...config, goal })
+  for (const goal of [-1, 101]) assert.throws(() => validatePlan({ ...config, goal }))
 })

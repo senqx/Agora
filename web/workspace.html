@@ -4034,12 +4034,12 @@
       put(
         'pg4',
         '<section><div class=row><h2>Model and effort catalog</h2><button id=fromActive>Load active models</button></div><p>Enter one row per available model and effort. Costs are per agent call in a common unit, such as dollars or GPU seconds. The starting prices are examples. Each task uses the same skill assumptions.</p><form id=optForm><div class=scroll><table><thead><tr><th>Model</th><th>Effort</th><th>Family</th><th>Review cost</th><th>Repair cost</th><th>Review %</th><th>Repair %</th><th>Family share %</th><th>Max agents</th><th></th></tr></thead><tbody id=menu></tbody></table></div><div class=tools><button type=button id=addOption>+ Model</button><button type=button id=flat>Set all skills to 75%</button></div><p>Keep different effort levels of the same model in one family. Use the same shared-draw rate across that family. Higher effort changes accuracy only if you enter different estimates.</p><div class=tools>' +
-          num('goal', 'Reliability target %', 95, 100, 'any') +
+          num('goal', 'Reliability target %', 0, 100, 'any') +
           num('min', 'Min voters', 1, 101, 2) +
           num('max', 'Max voters', 1, 101, 2) +
           num('rounds', 'Max repairs', 1, 10, 1) +
           num('defects', 'Defective starts %', 0, 100, 'any') +
-          '<button class=primary id=optGo>Find minimum cost</button><button type=button id=optStop>Stop</button></div><small id=planNotice></small></form><p id=assumptions></p><details><summary>What is optimized?</summary><p>Search all allowed odd sizes and integer counts per row, all eligible repair lead types, and repair budgets up to the cap. One voting agent handles all repairs. Equal voting, honest agents and independent attempts are assumed. Methods cycle in catalog order. Each row supplies a common accuracy for all tasks. The active policy supplies team-wide dependence, method dependence and check error rates.</p><p>Expected cost = initial review + expected repairs × (one repair + full panel review). The starting mix affects cost, never admission. The original proposal, external checks and human escalation are excluded. Admission requires both review outcomes and both end-to-end starting scenarios to pass. Search can take a long time for large menus. A stopped search never certifies an optimum.</p></details></section><section><div class=row><h2>Search result</h2><div class=tools><button id=undoPlan>Restore previous team</button><button id=applyPlan class=primary>Apply recommendation</button></div></div><div id=solution></div></section>'
+          '<button class=primary id=optGo>Find minimum cost</button><button type=button id=optStop>Stop</button></div><small id=planNotice></small></form><p id=assumptions></p><details><summary>What is optimized?</summary><p>Search all allowed odd sizes and integer counts per row, all eligible repair lead types, and repair budgets up to the cap. One voting agent handles all repairs. Equal voting, honest agents and independent attempts are assumed. Methods cycle in catalog order. Each row supplies a common accuracy for all tasks. The active policy supplies team-wide dependence, method dependence and check error rates.</p><p>Expected cost = initial review + expected repairs × (one repair + full panel review). The starting mix affects cost only. The original proposal, external checks and human escalation are excluded. The optimizer compares both review outcomes and both starting scenarios with your chosen target. Search can take a long time for large menus. A stopped search never certifies an optimum.</p></details></section><section><div class=row><h2>Search result</h2><div class=tools><button id=undoPlan>Restore previous team</button><button id=applyPlan class=primary>Apply recommendation</button></div></div><div id=solution></div></section>'
       )
       config.options.forEach(addOption)
       $('addOption').onclick = () => {
@@ -4697,7 +4697,6 @@
         $('projectUpdates').replaceChildren()
         $('proposeBtn').textContent = '＋ Propose task'
         $('proposeBtn').onclick = () => proposalForm()
-        $('proposeBtn').disabled = !state.model.gate.pass
       }
       if (viewedTask && taskDialog.open) updateTicket()
     }
@@ -5080,27 +5079,24 @@
       put(
         'stats',
         card(
-          '95% process gate',
-          gate.pass ? 'Ready' : 'Locked',
+          'Modeled reliability',
+          pct(gate.worst.floor),
           'Weakest · ' + esc(t.tasks[gate.worst.task]) + ' ' + pct(gate.worst.floor)
         ) +
           card('Valid delivery', pct(v.good), 'Defective original') +
           card('Defect accepted', pct(v.bad), 'Cumulative probability') +
           card('Escalation', pct(v.left), t.rule ? 'Conservative scenario' : 'Unresolved at the limit')
       )
-      $('send').disabled = !gate.pass
       $('save').disabled = d.jobs.some(j =>
         ['Queued', 'QueuedFix', 'Decision', 'Working', 'Repair', 'Review', 'Verify'].includes(j.status)
       )
       text(
         'activity',
-        !gate.pass
-          ? 'Locked by the modeled 95% floor. Review the policy.'
-          : d.paused
-            ? 'Paused between steps'
-            : running
-              ? '#' + running.id + ' · ' + running.status + ' · v' + running.version + ' · ' + running.title
-              : 'Waiting for work · ' + d.jobs.filter(j => j.status === 'Queued').length + ' queued'
+        d.paused
+          ? 'Paused between steps'
+          : running
+            ? '#' + running.id + ' · ' + running.status + ' · v' + running.version + ' · ' + running.title
+            : 'Waiting for work · ' + d.jobs.filter(j => j.status === 'Queued').length + ' queued'
       )
       let queue =
         d.jobs
@@ -5203,7 +5199,7 @@
               ['75% honest minimum alone · equal majority only', pct(c.worst) + ' floor']
             ]
           ) +
-          '<p>The last row allows arbitrary dependence. An incorrect majority requires at least half the panel rounded up to be wrong. Divide expected errors (one per deceptive voter and 0.25 per honest voter) by that count to bound failure. No assumptions about shared draws are needed.</p><p>Only the configured model controls admission. This is a simulation, not a measured reliability guarantee. Review and repair skill are separate assumptions. Shared mistakes across retries are not modeled.</p>'
+          '<p>The last row allows arbitrary dependence. An incorrect majority requires at least half the panel rounded up to be wrong. Divide expected errors (one per deceptive voter and 0.25 per honest voter) by that count to bound failure. No assumptions about shared draws are needed.</p><p>Modeled reliability is advisory. This is a simulation, not a measured reliability guarantee. Review and repair skill are separate assumptions. Shared mistakes across retries are not modeled.</p>'
       )
       put(
         'attempts',
@@ -9104,8 +9100,6 @@
       text('ecoSource', mode)
       text('ecoCount', j ? tag + ' · ' + stages[f?.status] : 'No active ticket')
       $('goLive').disabled = !inReplay
-      $('demo').disabled = !d.model.gate.pass
-      $('openQueue').disabled = !d.model.gate.pass
       for (const key of ['mapView', 'teamView', 'layout'])
         $(key).setAttribute(
           'aria-pressed',
@@ -9122,11 +9116,7 @@
           '</b> requests</span><span><b>' +
           queued.length +
           '</b> queued now</span><span>' +
-          (inReplay
-            ? 'Historical view · queue controls affect live service'
-            : d.model.gate.pass
-              ? '95% gate passed'
-              : 'Queue locked') +
+          (inReplay ? 'Historical view · queue controls affect live service' : 'Sandbox') +
           '</span>'
       )
       let options =

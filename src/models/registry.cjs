@@ -108,6 +108,7 @@ const runtime = [
   'src/workflow/ballots.cjs',
   'src/workflow/changes.cjs',
   'src/workflow/develop.cjs',
+  'src/workflow/criteria.cjs',
   'src/workflow/plan.cjs',
   'src/workflow/prompts.cjs',
   'src/workflow/runtime.cjs',

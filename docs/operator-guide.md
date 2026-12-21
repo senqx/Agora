@@ -128,7 +128,7 @@ The sole orchestrator has an amber conductor and a protected role. The other ide
 
 A project has a name, brief, acceptance criteria, an optional assigned team and a revision number. Unassigned projects are saved independently. An assigned brief shorter than 15 trimmed characters, or criteria shorter than eight, triggers a clarification. This is a length-based intake check. It cannot determine whether a long specification is actually clear. A clarification response is saved along with the resulting status. A concurrent edit with a stale revision is rejected. Refresh and reapply the change.
 
-Choose an active, launched team. An odd roster of at least three and a passing simulated admission gate are required. The admission gate models assumptions about performance. It cannot certify the accuracy of a new endpoint. The runner freezes the model selection for the session. Use the same roster when continuing a live project. Start a separate project after altering the team's roster or instructions. One active local session is allowed per team.
+Choose an active, launched team. The consensus workflow allows even and odd rosters. The simulated admission gate still applies. Legacy majority workflows require odd rosters. The admission gate models assumptions about performance. It cannot certify the accuracy of a new endpoint. The runner freezes the model selection for the session. Use the same roster when continuing a live project. Start a separate project after altering the team's roster or instructions. One active local session is allowed per team.
 
 ### Execution sequence
 
@@ -159,7 +159,7 @@ The orchestrator assigns owners and prerequisites. Inspect Dependency graph in t
 
 Ready independent assignments can run in parallel. Each owner works on one task per batch. Testing waits for a runnable submission. In-flight model requests settle before review. Work resumes after the pending decisions. Already accepted contributions survive retries. The runner supports one live project per team.
 
-The default [consensus policy](voting.md) collects one private ballot from every voter. Any NO, or less than 80% YES, opens one anonymous exchange and a revote. Decisions the team cannot settle go to the Orchestrator and then to the user. A confirmed browser challenge blocks handoff and adds a regression test. See [challenge limits and evidence](workflow.md#executable-challenges).
+The default [consensus policy](voting.md) collects one private ballot from every voter. At least 80% YES approves and at least 80% NO returns the proposal for revision. Only a split triggers one anonymous exchange and a final private ballot. Decisions the team cannot settle go to the Orchestrator and then to the user. A confirmed browser challenge blocks handoff and adds a regression test. See [challenge limits and evidence](workflow.md#executable-challenges).
 
 Under the legacy full policy, a development decision has three phases. Each voter first submits a private ballot. Next each seat investigates an anonymous argument. Finally every voter receives a digest of the claims and assessments and casts a private final ballot. No intermediate tally is sent to the team. A normal decision uses three model calls per voter before retries. The service dispatches each phase concurrently. The provider may queue them.
 

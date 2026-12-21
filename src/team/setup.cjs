@@ -80,7 +80,7 @@ function planFor(t) {
   }
   let lean = /budget|low cost|cheap|smallest|lean|minim|cost|small team/i.test(risk)
   let large = !lean && /large|complex|enterprise|huge|multiple|scale|parallel|production|release/i.test(text)
-  let n = large ? 21 : minSize
+  let n = large ? 21 : lean ? 7 : 15
   let counts = {
     balanced: [6, 4, 3, 2],
     audit: [4, 3, 6, 2],
@@ -105,7 +105,7 @@ function planFor(t) {
       Object.assign(proposal[3], { name: 'API designer', work: 'define request, response and error contracts' })
   }
   if (large) why += ' I suggest 21 voters for the broader scope.'
-  else why += ' I suggest ' + n + ' voters, the smallest odd roster that passes our current simulation.'
+  else why += ' I suggest ' + n + ' voters, with separate responsibilities for delivery and review.'
   return { proposal, why, d }
 }
 function conversation(t) {
@@ -248,18 +248,8 @@ function buildRoster(t) {
     revision: 0
   }
 }
-function minimumSize() {
-  for (let n = 1; n <= 101; n += 2) {
-    let d = buildRoster({
-      members: Array.from({ length: n }, () => ({ role: 0, brief: 'Review', effort: 0 })),
-      model: 'Base',
-      roles: [{ name: 'Reviewer', color: palette[0] }],
-      repairRole: 0
-    })
-    if (fullGate(d.s, d).pass) return n
-  }
-}
-const minSize = minimumSize()
+// One author and at least two independent reviewers.
+const minSize = 3
 function assessDraft(t) {
   const n = t.members.length,
     ready = t.members.filter(a => a.ready).length
@@ -269,19 +259,16 @@ function assessDraft(t) {
       ? 'Choose a structure or create a role.'
       : n < minSize
         ? 'Add ' + (minSize - n) + ' more voting agents to reach the minimum.'
-        : !(n % 2)
-          ? 'Add or remove one voter to avoid ties.'
-          : !t.members.some(a => a.role === t.repairRole)
-            ? 'Assign an agent to the repair role.'
-            : ready !== n
-              ? 'Initialize ' + (n - ready) + ' remaining agents.'
-              : ''
+        : !t.members.some(a => a.role === t.repairRole)
+          ? 'Assign an agent to the repair role.'
+          : ready !== n
+            ? 'Initialize ' + (n - ready) + ' remaining agents.'
+            : ''
   let score = null
   if (!reason) {
     let d = buildRoster(t)
     let g = fullGate(d.s, d)
     score = g.worst.floor
-    if (!g.pass) reason = 'Below 95% modeled reliability.'
   }
   return { minSize, n, ready, reason, score }
 }

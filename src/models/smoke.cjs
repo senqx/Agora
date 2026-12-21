@@ -133,9 +133,9 @@ function score(cases, answers) {
 }
 function assess(rows, agents) {
   const cases = validate(rows)
-  check(agents.length % 2 === 1, 'An odd roster is required.')
+  check(agents.length > 0, 'At least one reviewer is required.')
   const outcomes = cases.map((row, i) =>
-    agents.some(a => typeof a.answers[i] !== 'boolean')
+    agents.some(a => typeof a.answers[i] !== 'boolean') || agents.filter(a => a.answers[i]).length * 2 === agents.length
       ? null
       : agents.filter(a => a.answers[i]).length > agents.length / 2
   )
@@ -146,7 +146,7 @@ function assess(rows, agents) {
     team,
     results,
     outcomes,
-    review: results.some(a => !a.meets) || team.missing > 0 || team.percent < 95
+    review: results.some(a => !a.meets) || team.missing > 0
   }
 }
 function create({ inspect, atomic, complete, dir = data }) {
