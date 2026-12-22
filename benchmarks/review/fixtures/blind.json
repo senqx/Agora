@@ -1,0 +1,280 @@
+{
+  "actors": [
+    {
+      "id": 16,
+      "brief": "Review the submitted function against the specification for all listed calls.",
+      "role": "Single reviewer"
+    },
+    {
+      "id": 1,
+      "brief": "Trace the exact JavaScript evaluation of each call.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 2,
+      "brief": "Check return types and edge conditions.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 3,
+      "brief": "Check the algorithm against the requirement.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 4,
+      "brief": "Look for a failing input among the supplied calls.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 5,
+      "brief": "Verify the output of each example by hand.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 6,
+      "brief": "Consider whether the output matches the user-visible contract.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 7,
+      "brief": "Review the submitted function for logical correctness.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 8,
+      "brief": "Check whether a single counterexample disproves the claim.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 9,
+      "brief": "Read the requirement literally before deciding.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 10,
+      "brief": "Check indexing, order and boundary cases.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 11,
+      "brief": "Test the smallest supplied input and the others.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 12,
+      "brief": "Derive the expected answers independently before comparison.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 13,
+      "brief": "Review consistency of the result format and meaning.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 14,
+      "brief": "Check whether the code handles every listed input correctly.",
+      "role": "Team reviewer"
+    },
+    {
+      "id": 15,
+      "brief": "Trace the data transformation, preserving duplicates and order as required.",
+      "role": "Team reviewer"
+    }
+  ],
+  "cases": [
+    {
+      "id": 1,
+      "goal": "Count started 25-minute billing blocks, with a minimum of one even for zero minutes. Judge only the return values of these JavaScript calls: check(0); check(25); check(26).",
+      "source": "function check(minutes){return Math.max(1, Math.ceil(minutes/25))}"
+    },
+    {
+      "id": 2,
+      "goal": "Return the first unused positive desk number starting at one. The input lists occupied desks. Judge only the return values of these JavaScript calls: check([1,3]); check([2,3]); check([]).",
+      "source": "function check(used){return Math.max(0,...used)+1}"
+    },
+    {
+      "id": 3,
+      "goal": "Return whether a and b overlap. Each is a [start,end] interval, including start and excluding end. Judge only the return values of these JavaScript calls: check([0,2],[2,5]); check([4,6],[3,5]); check([1,3],[4,5]).",
+      "source": "function check(a,b){return a[0]<=b[1] && b[0]<=a[1]}"
+    },
+    {
+      "id": 4,
+      "goal": "Group an array into consecutive pairs. Keep a trailing singleton. Judge only the return values of these JavaScript calls: check([5,6,7]); check([]); check([1,2]).",
+      "source": "function check(xs){return Array.from({length:Math.ceil(xs.length/2)},(_,i)=>xs.slice(2*i,2*i+2))}"
+    },
+    {
+      "id": 5,
+      "goal": "Replace every run of whitespace with one space and discard leading and trailing whitespace. Judge only the return values of these JavaScript calls: check(\"  Ada  Li  \"); check(\"a\\tb  c\"); check(\"   \").",
+      "source": "function check(s){return s.trim().replace(/\\s+/g,\" \")}"
+    },
+    {
+      "id": 6,
+      "goal": "Return unique product codes in order of first appearance, ignoring case and keeping original spelling. Judge only the return values of these JavaScript calls: check([\"XY\",\"xy\",\"Q\"]); check([\"a\",\"a\"]); check([]).",
+      "source": "function check(xs){return [...new Set(xs.map(x=>x.toLowerCase()))]}"
+    },
+    {
+      "id": 7,
+      "goal": "Return the middle value of an odd nonempty array of numbers after sorting numerically. Judge only the return values of these JavaScript calls: check([2,10,3]); check([9,8,1]); check([0]).",
+      "source": "function check(xs){return xs.slice().sort()[Math.floor(xs.length/2)]}"
+    },
+    {
+      "id": 8,
+      "goal": "Produce a list of cumulative sums in input order. Judge only the return values of these JavaScript calls: check([1,-3,5]); check([]); check([0,4]).",
+      "source": "function check(xs){return xs.map((_,i)=>xs.slice(0,i+1).reduce((a,b)=>a+b,0))}"
+    },
+    {
+      "id": 9,
+      "goal": "Return the second largest distinct integer or null when it does not exist. Judge only the return values of these JavaScript calls: check([4,4,0]); check([-3,-1]); check([8,8]).",
+      "source": "function check(xs){return [...new Set(xs)].sort((a,b)=>b-a)[1]??null}"
+    },
+    {
+      "id": 10,
+      "goal": "Count occurrences of the substring \"aa\", including overlaps. Judge only the return values of these JavaScript calls: check(\"aaa\"); check(\"baab\"); check(\"aaaa\").",
+      "source": "function check(s){return s.split(\"aa\").length-1}"
+    },
+    {
+      "id": 11,
+      "goal": "Return the index of the first value strictly greater than the threshold or -1 if there is none. Judge only the return values of these JavaScript calls: check([4,5,6],5); check([7,4],5); check([],3).",
+      "source": "function check(xs,t){return xs.findIndex(x=>x>t)}"
+    },
+    {
+      "id": 12,
+      "goal": "Return all values after the last zero. If there is no zero, return the whole array. Judge only the return values of these JavaScript calls: check([1,0,2,0,3]); check([7,8]); check([0]).",
+      "source": "function check(xs){return xs.slice(xs.indexOf(0)+1)}"
+    },
+    {
+      "id": 13,
+      "goal": "Convert a duration in seconds to [whole minutes, leftover seconds]. Judge only the return values of these JavaScript calls: check(59); check(60); check(122).",
+      "source": "function check(s){return [Math.round(s/60),s%60]}"
+    },
+    {
+      "id": 14,
+      "goal": "Return the dot product of two equal-length arrays. Empty arrays give zero. Judge only the return values of these JavaScript calls: check([1,2],[3,4]); check([2],[-3]); check([],[]).",
+      "source": "function check(a,b){return a.reduce((n,x,i)=>n+x*b[i],0)}"
+    },
+    {
+      "id": 15,
+      "goal": "Return a new list with all null values removed. Keep false, zero and empty strings. Judge only the return values of these JavaScript calls: check([0,null,false,1]); check([\"\",null]); check([]).",
+      "source": "function check(xs){return xs.filter(Boolean)}"
+    },
+    {
+      "id": 16,
+      "goal": "Convert the supplied lowercase hyphen-separated words to lower camel case. Judge only the return values of these JavaScript calls: check(\"dry-run\"); check(\"red-green-blue\"); check(\"word\").",
+      "source": "function check(s){return s.replace(/-([a-z])/g,(_,x)=>x.toUpperCase())}"
+    },
+    {
+      "id": 17,
+      "goal": "Mask all characters except the last three with stars. Leave strings shorter than three unchanged. Judge only the return values of these JavaScript calls: check(\"ABCDE\"); check(\"AB\"); check(\"123\").",
+      "source": "function check(s){return \"*\".repeat(Math.max(0,s.length-3))+s.slice(-3)}"
+    },
+    {
+      "id": 18,
+      "goal": "Return how many times a number is strictly lower than the immediately previous number. Judge only the return values of these JavaScript calls: check([5,5,3]); check([2,4,1]); check([]).",
+      "source": "function check(xs){return xs.filter((x,i)=>i>0&&x<=xs[i-1]).length}"
+    },
+    {
+      "id": 19,
+      "goal": "Return a copy rotated one place to the left. Empty input produces an empty array. Judge only the return values of these JavaScript calls: check([2,3,4]); check([1]); check([]).",
+      "source": "function check(xs){return xs.slice(1).concat(xs.slice(0,1))}"
+    },
+    {
+      "id": 20,
+      "goal": "Return the first missing month number in a sorted sequence beginning with January (1). Return 13 if all twelve occur. Judge only the return values of these JavaScript calls: check([1,2,4]); check([1,2]); check([]).",
+      "source": "function check(xs){return xs.findIndex((x,i)=>x!==i+1)+1}"
+    },
+    {
+      "id": 21,
+      "goal": "Return zero-based page index for a one-based record number and positive page size. Judge only the return values of these JavaScript calls: check(1,4); check(4,4); check(9,4).",
+      "source": "function check(record,size){return Math.floor(record/size)}"
+    },
+    {
+      "id": 22,
+      "goal": "Count words of at least three letters in text containing only letters and spaces. Judge only the return values of these JavaScript calls: check(\"one  to three\"); check(\"a b\"); check(\"cat\").",
+      "source": "function check(s){return s.split(\" \").filter(w=>w.length>=3).length}"
+    },
+    {
+      "id": 23,
+      "goal": "Return the sum of the largest two entries, counting repeated values separately. At least two entries are present. Judge only the return values of these JavaScript calls: check([7,7,2]); check([-1,-2,-3]); check([3,8]).",
+      "source": "function check(xs){return [...new Set(xs)].sort((a,b)=>b-a).slice(0,2).reduce((a,b)=>a+b,0)}"
+    },
+    {
+      "id": 24,
+      "goal": "Round a nonnegative size up to the next multiple of eight. An existing multiple stays unchanged. Judge only the return values of these JavaScript calls: check(0); check(16); check(19).",
+      "source": "function check(n){return n+(8-n%8)%8}"
+    },
+    {
+      "id": 25,
+      "goal": "Determine whether the text is a palindrome, ignoring case and spaces. Judge only the return values of these JavaScript calls: check(\"A ba\"); check(\"Abba\"); check(\"abc\").",
+      "source": "function check(s){return s.toLowerCase().split(\"\").reverse().join(\"\")===s.toLowerCase()}"
+    },
+    {
+      "id": 26,
+      "goal": "Return the count of distinct pairs of equal adjacent entries, counting each position in at most one pair, scanning from the left. Judge only the return values of these JavaScript calls: check([1,1,1]); check([4,4,3,3]); check([1]).",
+      "source": "function check(xs){return xs.filter((x,i)=>i>0&&xs[i-1]===x).length}"
+    },
+    {
+      "id": 27,
+      "goal": "Return all positive divisors of a positive integer in ascending order. Judge only the return values of these JavaScript calls: check(6); check(1); check(7).",
+      "source": "function check(n){return Array.from({length:n},(_,i)=>i+1).filter(k=>n%k===0)}"
+    },
+    {
+      "id": 28,
+      "goal": "Return the first character occurring exactly once, or null if none exists. Judge only the return values of these JavaScript calls: check(\"abba\"); check(\"aabcc\"); check(\"abac\").",
+      "source": "function check(s){return [...s].find(c=>s.indexOf(c)===s.lastIndexOf(c))??null}"
+    },
+    {
+      "id": 29,
+      "goal": "Discard all entries that occur more than once. Keep the remaining entries in their input order. Judge only the return values of these JavaScript calls: check([2,2,1,4]); check([3,3]); check([]).",
+      "source": "function check(xs){return [...new Set(xs)]}"
+    },
+    {
+      "id": 30,
+      "goal": "Return the largest difference between successive integers in absolute value. With fewer than two entries return zero. Judge only the return values of these JavaScript calls: check([8,2,5]); check([1]); check([]).",
+      "source": "function check(xs){return Math.max(0,...xs.slice(1).map((v,i)=>Math.abs(v-xs[i])))}"
+    },
+    {
+      "id": 31,
+      "goal": "Return the index of the last occurrence of the minimum value in a nonempty array. Judge only the return values of these JavaScript calls: check([1,2,1]); check([4,2,3]); check([0]).",
+      "source": "function check(xs){return xs.lastIndexOf(Math.min(...xs))}"
+    },
+    {
+      "id": 32,
+      "goal": "Count substrings separated by commas, including empty fields. Even the empty string represents one field. Judge only the return values of these JavaScript calls: check(\"a,,b\"); check(\"c,d\"); check(\"\").",
+      "source": "function check(s){return s.split(\",\").filter(x=>x.length).length}"
+    }
+  ],
+  "order": [
+    21,
+    14,
+    2,
+    27,
+    19,
+    30,
+    4,
+    25,
+    13,
+    32,
+    5,
+    7,
+    23,
+    17,
+    10,
+    28,
+    6,
+    29,
+    12,
+    20,
+    15,
+    11,
+    22,
+    31,
+    26,
+    16,
+    18,
+    3,
+    8,
+    9,
+    24,
+    1
+  ]
+}
