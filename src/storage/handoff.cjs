@@ -103,10 +103,7 @@ function inspect(bundle) {
       recovery.same(mesh, seed.mesh),
     'Invalid team connections'
   )
-  const targets = [
-    ...seed.assignments,
-    ...(seed.implementation ? [{ ...seed.implementation, actor: 'Implementation' }] : [])
-  ]
+  const targets = seed.assignments
   check(
     seed.assignments.length === members.length + 1 &&
       seed.assignments.every((a, i) => a.actor === i) &&
@@ -127,10 +124,6 @@ function inspect(bundle) {
       'Invalid artifact'
     )
     names.add(key)
-  }
-  for (const e of r.events.filter(e => e.type === 'Tests approved' && e.repair)) {
-    const suite = files.find(f => f.session === e.session && f.name === 'repair-v' + e.version + '.json')
-    check(suite && sha(suite.body) === e.suiteHash, 'Repair checks missing or changed.')
   }
   for (const e of r.events.filter(e => e.type === 'Submitted')) {
     const source = files.find(f => f.session === e.session && f.name === 'v' + e.version + '.html')

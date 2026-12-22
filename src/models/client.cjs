@@ -278,10 +278,7 @@ function createModelClient({ session, actors, signal, gate, meter, recording, re
   // Every assigned model must exist on its provider before work starts.
   async function checkModels() {
     const seen = new Map()
-    for (const spec of [
-      ...session.assignments,
-      ...(session.implementation ? [{ ...session.implementation, actor: 0 }] : [])
-    ]) {
+    for (const spec of session.assignments) {
       if (!seen.has(spec.provider)) seen.set(spec.provider, await request(spec, '/models'))
       if (!seen.get(spec.provider).data?.some(m => m.id === spec.model))
         throw Error('Missing model ' + spec.model + ' on ' + spec.provider)

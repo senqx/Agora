@@ -16,6 +16,7 @@ Version 0.1 kept these files beside `agora.cjs`. The first command after an upgr
 | Agora-chat-N.json | Orchestrator conversations for team N |
 | projects/index.json | Project briefs, criteria, status, team assignment and history |
 | projects/N/journal.json | Live roster, session assignments, ticket records, question/answer history and digests |
+| projects/N/tests.json | Approved acceptance tests for project N. See [formats](formats.md#session-files). |
 | projects/N/artifacts/S/vV.html | Source for project N, session S, version V |
 | projects/N/history/*.json.gz | Compressed session and project history |
 | library/team-N/ | Generated Markdown, manifest and per-agent skill references |

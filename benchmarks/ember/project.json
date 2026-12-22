@@ -1,5 +1,5 @@
 {
   "name": "Ember Tiles",
-  "brief": "A standalone HTML puzzle game with 4x4 sliding tiles, merge mechanics, score tracking, win/loss states, and light/dark themes. Includes inline CSS/JS, executable browser tests, and README launch instructions.",
-  "criteria": "1. Single HTML file runs offline with arrow key controls and merge logic.\n2. Score updates on merges; win triggers at 2048; game over triggers when no moves remain.\n3. Light and dark themes toggleable.\n4. Includes inline executable tests and README with launch steps."
+  "brief": "A standalone HTML puzzle game with 4x4 sliding tiles, merge mechanics, score tracking, win/loss states, and light/dark themes.",
+  "criteria": "1. Single HTML file runs offline with arrow key controls and merge logic.\n2. Score updates on merges; win triggers at 2048; game over triggers when no moves remain.\n3. Light and dark themes toggleable."
 }

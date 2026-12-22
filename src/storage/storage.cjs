@@ -197,18 +197,8 @@ function history(id, key) {
   return data
 }
 
-const suite = (id, session, stage, challenge) =>
-  safe(
-    'projects',
-    number(id),
-    'artifacts',
-    number(session),
-    challenge
-      ? 'regression-' + number(challenge) + '.json'
-      : stage
-        ? 'stage-' + number(stage) + '.json'
-        : 'acceptance.json'
-  )
+// The approved browser suite of a session. Later regression additions stay in the same file.
+const suite = (id, session) => safe('projects', number(id), 'artifacts', number(session), 'acceptance.json')
 
 // Operator history only. Model prompts never consume the ledger or archive.
 const sha = value => require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -258,6 +248,7 @@ function milestone(e) {
     'Scope cleared': 'Scope cleared',
     'Criteria proposed': 'Expected results proposed',
     'Criteria approved': 'Acceptance criteria approved',
+    Triage: 'Hidden test triaged',
     'Component verified': 'Component examples passed',
     'Skill proposal': 'Project skill',
     'Plan rationale': 'Plan revised',

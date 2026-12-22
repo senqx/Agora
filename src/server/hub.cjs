@@ -22,12 +22,11 @@ const smokeTests = require('../models/smoke.cjs')
 const plugins = require('../chat/plugins.cjs')
 const assistant = require('../chat/chat.cjs')
 const voting = require('../voting/voting.cjs')
-const disputes = require('../voting/disputes.cjs')
-const planning = require('../workflow/plan.cjs')
 const projectFiles = require('../workflow/workspace.cjs')
+const scenarios = require('../workflow/scenarios.cjs')
 const checks = require('../browser/checks.cjs')
 // Loaded on use so that a test can replace the development worker.
-const developer = () => require('../workflow/develop.cjs')
+const worker = () => require('../workflow/tasks.cjs')
 function createHub({ host, instance, pages }) {
   storage.migrate()
   const indexFile = pathLib.join(data, 'Agora-teams.json'),
@@ -577,6 +576,8 @@ function createHub({ host, instance, pages }) {
 
   const projectFile = storage.catalog()
   let projects = storage.readJson(projectFile, [])
+  // The acceptance tests the user approved for a project. Every task session starts from them.
+  const testsFile = id => storage.safe('projects', String(id), 'tests.json')
   for (const p of projects) if (p.status === 'Unassigned') p.team = null
   function importRun(r) {
     if (r?.team == null || r.status !== 'passed' || projects.some(p => p.run === r.team)) return
@@ -718,6 +719,15 @@ function createHub({ host, instance, pages }) {
       requireThat(!engines.get(p.team)?.projectWork(p.id), 'Finish the outstanding project tasks first.')
       p.status = c.action === 'archive' ? 'Archived' : 'Finished'
       record(p.status)
+    } else if (c.action === 'tests') {
+      // Without tests, the next task session asks the orchestrator to draft them for your approval.
+      if (c.tests === null) fs.rmSync(testsFile(p.id), { force: true })
+      else {
+        const spec = { contract: c.tests?.contract, scenarios: c.tests?.scenarios }
+        scenarios.validateSpec(spec)
+        atomic(testsFile(p.id), spec)
+      }
+      record(c.tests === null ? 'Acceptance tests cleared' : 'Acceptance tests replaced')
     } else throw Error('That action is unavailable for this project.')
     p.revision++
     if (['archive', 'finish'].includes(c.action)) storage.snapshot(p, journal(p.id), c.action)
@@ -771,7 +781,7 @@ function createHub({ host, instance, pages }) {
     const bindings = config.bindings.filter(b => b.team !== String(id))
     const missing = []
     for (const target of targets) {
-      const key = target.actor === 'Implementation' ? target.actor : 'A' + String(target.actor).padStart(2, '0')
+      const key = 'A' + String(target.actor).padStart(2, '0')
       const provider = config.providers.find(x => x.name === target.provider)
       if (!provider) missing.push(key + ' · ' + target.model)
       else bindings.push({ team: String(id), target: key, provider: provider.name, model: target.model })
@@ -969,66 +979,26 @@ function createHub({ host, instance, pages }) {
     requireThat(c.registry || goodText(c.model, 140), 'Specify the local model ID.')
     if (!restoring) r.mesh = structuredClone(team.channels())
     const view = shelf(teams.find(t => t.id === p.team))
-    const handoffs = assignments.forRun(view, actors, old, registry.load())
     let session = {
       id: r.sessions.length + 1,
       start: new Date().toISOString(),
       model: c.model,
-      endpoint: base.origin + '/v1'
+      endpoint: base.origin + '/v1',
+      // Every session runs src/workflow/tasks.cjs under the current voting rule. Audit and
+      // recovery read these fields, so each session records them.
+      workflowPolicy: 'tasks-v1',
+      reviewPolicy: 'independent-v1',
+      votingProtocol: voting.protocol,
+      votingPolicy: 'consensus',
+      disputePolicy: voting.consensusPolicy,
+      evidencePolicy: 'executable-v1'
     }
+    if (restoring)
+      requireThat(
+        r.recovery.seed.workflowPolicy === 'tasks-v1',
+        'This interruption belongs to a retired workflow. Stop the project to discard it, then start a new session.'
+      )
     const config = registry.load()
-    const implementation = config.bindings.find(x => x.team === String(p.team) && x.target === 'Implementation')
-    if (c.registry && implementation) {
-      const provider = config.providers.find(x => x.name === implementation.provider)
-      requireThat(provider, 'Implementation endpoint unavailable')
-      session.implementation = {
-        provider: provider.name,
-        endpoint: registry.local(provider.url),
-        model: implementation.model
-      }
-    }
-    session.votingProtocol = voting.protocol
-    session.blockerPolicy = 'owner-v1'
-    session.orchestrated = true
-    session.votingPolicy = process.env.AGORA_VOTING_POLICY || 'consensus'
-    session.disputePolicy = session.votingPolicy === 'consensus' ? voting.consensusPolicy : disputes.policy
-    if (session.votingPolicy === 'consensus') session.evidencePolicy = 'executable-v1'
-    requireThat(
-      ['consensus', 'adaptive', 'full'].includes(session.votingPolicy),
-      'AGORA_VOTING_POLICY must be consensus, adaptive or full.'
-    )
-    session.implementationThinking = process.env.AGORA_IMPLEMENTATION_THINKING === '1'
-    session.auditGrid = c.auditGrid === true
-    session.resume = c.resume === true
-    if (session.resume)
-      requireThat(
-        r.sessions.length && !r.sessions.at(-1).staged,
-        'Start a new staged session. Legacy integration resume cannot restore a staged run.'
-      )
-    session.distributed =
-      c.distributed === true ||
-      (c.distributed === undefined &&
-        c.registry === true &&
-        config.providers.some(x => x.managed && x.name === registry.resolve(p.team, null, config).provider))
-    session.staged = session.distributed && !session.auditGrid && !session.resume && c.op !== 'repair'
-    if (!session.resume && !session.auditGrid && c.op !== 'repair') session.planPolicy = 'collective-v1'
-    if (session.distributed && session.votingPolicy === 'consensus' && !session.auditGrid)
-      session.authorPolicy = 'single-v1'
-    if (session.staged) {
-      session.componentPolicy = 'contract-v1'
-      session.pilotPolicy = 'reviewable-v1'
-    }
-    if (session.staged && c.interfaces === undefined && session.votingPolicy === 'consensus')
-      if (session.implementation) session.pilotPolicy = 'direct-v1'
-      else session.criteriaPolicy = 'criteria-v2'
-    if (c.interfaces !== undefined) {
-      requireThat(
-        session.staged && session.implementation,
-        'A component contract requires distributed mode and an implementation model.'
-      )
-      const engineers = actors.filter(a => /engineer|develop|programmer/i.test(a.role))
-      session.interfaces = planning.interfaces(c.interfaces, engineers.slice(1))
-    }
     session.assignments = [null, ...actors].map(a => ({
       actor: a?.id || 0,
       ...(c.registry
@@ -1038,41 +1008,16 @@ function createHub({ host, instance, pages }) {
     if (c.direction) session.direction = c.direction
     session.model = session.assignments[0].model
     session.endpoint = session.assignments[0].endpoint
-    let prior = null
+    // A repair continues from the latest approved version. The report also updates the acceptance tests.
     if (c.op === 'repair') {
       requireThat(goodText(c.feedback, 1800), 'Describe the observed error in 1800 characters or less.')
-      const submission = developer().repairSource(r.events)
-      requireThat(submission, 'No previous submission.')
-      const src = fs.readFileSync(storage.artifact(p.id, submission.session, submission.version), 'utf8')
-      requireThat(
-        crypto.createHash('sha256').update(src).digest('hex') === submission.digest,
-        'Previous version hash mismatch'
-      )
-      prior = {
-        src,
-        feedback: c.feedback.trim(),
-        session: submission.session,
-        version: submission.version,
-        digest: submission.digest
-      }
-      const sourceSession = r.sessions.find(s => s.id === submission.session)
-      requireThat(
-        !sourceSession?.staged ||
-          r.events.some(e => e.session === submission.session && e.type === 'Tests approved' && e.final),
-        'This staged build has not reached final verification. Restart the staged run to complete it.'
-      )
-      const approved = r.events.findLast(e => e.session === submission.session && e.type === 'Tests approved')
-      if (approved) {
-        prior.suite = fs.readFileSync(storage.suite(p.id, submission.session, undefined, approved.challenge), 'utf8')
-        requireThat(checks.hash(prior.suite) === approved.suiteHash, 'Test suite mismatch')
-        prior.testAuthor = approved.actor
-      }
-      session.parent = { session: prior.session, version: prior.version, digest: prior.digest }
+      const approved = r.events.findLast(e => e.type === 'Approved')
+      requireThat(approved, 'There is no approved version to repair yet.')
+      const source = fs.readFileSync(storage.artifact(p.id, approved.session, approved.version), 'utf8')
+      requireThat(checks.hash(source) === approved.digest, 'The approved version changed on disk.')
+      session.base = { session: approved.session, version: approved.version, digest: approved.digest }
+      session.direction = c.feedback.trim()
     }
-    requireThat(
-      actors.length % 2 || (restoring ? r.sessions.at(-1) : session).votingPolicy === 'consensus',
-      'Legacy majority review requires odd teams.'
-    )
     session.mesh = structuredClone(r.mesh)
     if (restoring) {
       recovery.verifyTeam(r, actors, team.channels(), session)
@@ -1080,7 +1025,6 @@ function createHub({ host, instance, pages }) {
       session = {
         ...structuredClone(r.recovery.seed),
         assignments: session.assignments,
-        implementation: session.implementation,
         endpoint: session.endpoint,
         inference: saved.inference || [],
         utilization: saved.utilization
@@ -1118,7 +1062,7 @@ function createHub({ host, instance, pages }) {
       if (existing) return existing
       // Details may carry parsed model output. They must never rename or renumber the event.
       const e = { session: session.id, time: new Date().toISOString(), text, ...data, id: r.events.length + 1, type }
-      if (data.actor != null) e.model = develop.eventModel(session, e)
+      if (data.actor != null) e.model = session.assignments.find(x => x.actor === e.actor)?.model
       if (type === 'Considering') e.via = activity.route(session.mesh, 0, e.actor)
       else if (['Ballot', 'Initial ballot', 'Assessment'].includes(type))
         e.via = activity.route(session.mesh, e.actor, 0)
@@ -1210,12 +1154,6 @@ function createHub({ host, instance, pages }) {
       }
       return answer
     }
-    const transcript = fs.existsSync(localChat) ? JSON.parse(fs.readFileSync(localChat, 'utf8'))[0] || [] : []
-    const originIndex = transcript.findIndex(
-      row => row.proposal?.projectId === p.id && row.proposal?.op === 'create' && row.proposal?.brief === p.brief
-    )
-    const originalRequest =
-      originIndex > 0 && transcript[originIndex - 1].role === 'user' ? transcript[originIndex - 1].text : ''
     if (!restoring) {
       const meta = teams.find(t => t.id === p.team)
       const roles = team.roleNames().map((name, i) => ({ name, color: team.roleColors?.()[i] || '#4485ed' }))
@@ -1234,15 +1172,20 @@ function createHub({ host, instance, pages }) {
         repairRole: meta.repairRole || 0,
         model: meta.model || 'Local model'
       }
+      // Notes written when an agent's model changed. Each reaches only that agent's work prompts.
+      const handoffs = {}
+      for (const a of actors) {
+        const notes = assignments.memory(view, a, config)?.notes
+        if (notes) handoffs[a.id] = notes
+      }
       recovery.checkpoint(
         r,
         session,
         {
-          originalRequest,
           managerBrief: view.managerBrief,
           availableSkills: assignments.teamSkills(view),
-          prior,
-          handoffs
+          handoffs,
+          tests: storage.readJson(testsFile(p.id), null)
         },
         profile
       )
@@ -1260,7 +1203,6 @@ function createHub({ host, instance, pages }) {
       fs.writeFileSync(output(name), body, { flag: 'wx' })
     }
     const workspace = projectFiles.open(p.id)
-    const develop = developer()
     recording = recovery.recorder(r, restoring, controller.signal)
     emit('Connecting', 'Checking ' + session.model + ' on ' + r.recovery.seed.endpoint)
     controller.requests = new Set()
@@ -1275,15 +1217,12 @@ function createHub({ host, instance, pages }) {
           emit('Resumed', 'Continuing the interrupted session.', { actor: 0, previousState: pending.state })
         }
       })
-    const work = develop({
+    const work = worker()({
       meter,
       gate,
       recording,
       requests: controller.requests,
       replayReady,
-      originalRequest: saved.originalRequest,
-      managerBrief: saved.managerBrief,
-      availableSkills: saved.availableSkills,
       workspace,
       p: session.direction
         ? { ...structuredClone(p), brief: p.brief + '\nAdditional request for this session: ' + session.direction }
@@ -1293,8 +1232,10 @@ function createHub({ host, instance, pages }) {
       session,
       emit,
       write,
-      prior: saved.prior,
+      tests: saved.tests,
+      skills: saved.availableSkills,
       handoffs: saved.handoffs,
+      keepTests: spec => atomic(testsFile(p.id), spec),
       askUser,
       signal: controller.signal,
       auth: registry.auth
@@ -1307,32 +1248,31 @@ function createHub({ host, instance, pages }) {
         const file = 'v' + approved.version + '.html'
         const folder = 'data/projects/' + p.id + '/artifacts/' + session.id + '/'
         const launch = 'Open ' + file + ' in a modern browser. No installation or server is required.'
-        if (!session.authorPolicy)
-          write(
-            'README.md',
-            [
-              '# ' + p.name,
-              '## Launch',
-              launch,
-              '## Goal',
-              p.brief,
-              '## Acceptance criteria',
-              p.criteria,
-              '## Verification',
-              'From the Agora directory run `node agora.cjs check ' +
-                p.id +
-                ' ' +
-                session.id +
-                ' ' +
-                approved.version +
-                '`.',
-              'SHA-256 ' + approved.digest
-            ].join('\n\n') + '\n'
-          )
+        write(
+          'README.md',
+          [
+            '# ' + p.name,
+            '## Launch',
+            launch,
+            '## Goal',
+            p.brief,
+            '## Acceptance criteria',
+            p.criteria,
+            '## Verification',
+            'From the Agora directory run `node agora.cjs check ' +
+              p.id +
+              ' ' +
+              session.id +
+              ' ' +
+              approved.version +
+              '`.',
+            'SHA-256 ' + approved.digest
+          ].join('\n\n') + '\n'
+        )
         const text =
           'Ready for inspection in ' + folder + ' relative to Agora. ' + launch + ' See README.md in the same folder.'
         await postToProject({ role: 'assistant', text, receipt: session.id + '-ready' })
-        emit('Ready for inspection', text, session.authorPolicy ? { actor: approved.documentAuthor } : {})
+        emit('Ready for inspection', text)
       })
       .catch(e => {
         if (recording.replaying) {

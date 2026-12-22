@@ -5,9 +5,7 @@ const fs = require('node:fs'),
 const voting = require('../voting/voting.cjs')
 const disputes = require('../voting/disputes.cjs')
 const storage = require('./storage.cjs')
-const checks = require('../browser/checks.cjs')
-const challenges = require('../browser/challenges.cjs')
-// Replay one project journal and verify its ballots, decisions, test approvals and file hashes.
+// Replay one project journal and verify its ballots, decisions, user directions and file hashes.
 // Throws on the first inconsistency. Returns a summary of sessions, decisions and files.
 function audit(id) {
   assert(Number.isSafeInteger(id) && id > 0, 'Run node agora.cjs audit PROJECT_ID')
@@ -28,58 +26,7 @@ function audit(id) {
     files = [],
     sessions = [],
     issues = []
-  const proofs = new Map(),
-    approvedTests = new Map(),
-    directions = new Map()
-  const verifiedSessions = new Set(r.sessions.filter(s => s.testVerification === 'executable-v1').map(s => s.id))
-  function verifyCandidate(entry) {
-    const p = entry.proof
-    assert.equal(checks.hash(entry.source), p.suiteHash, 'Test content changed')
-    const submitted = r.events.find(
-      e => e.session === entry.session && e.type === 'Submitted' && e.id < entry.id && e.version === entry.version
-    )
-    assert.equal(submitted?.digest, p.digest, 'Verification belongs to another build')
-    const cases = checks.parse(entry.source)
-    assert.equal(cases.length, p.cases.length)
-    if (p.eligible) {
-      assert(p.repetitions >= 3 && !p.issues.length, 'Missing test executions')
-      for (const [i, t] of p.cases.entries()) {
-        assert.equal(t.name, cases[i].name)
-        if (t.productFailure) {
-          assert(
-            t.passes === 0 &&
-              t.failures.length === p.repetitions &&
-              (['reference', 'contract', 'operator'].includes(t.basis) ||
-                (t.basis === 'reproduction' &&
-                  new Set(t.failures).size === 1 &&
-                  p.cases.some(c => c.passes === p.repetitions)))
-          )
-          // An operator-upheld failure needs the recorded decision that kept the test.
-          if (t.basis === 'operator')
-            assert(
-              r.events.some(
-                e =>
-                  e.session === entry.session &&
-                  e.id < entry.id &&
-                  e.type === 'Direction applied' &&
-                  e.ticket === entry.ticket &&
-                  e.testKey === checks.caseKey(p.digest, cases[i].steps) &&
-                  e.text === checks.keepTest
-              ),
-              'Missing operator decision for ' + t.name
-            )
-        }
-        // A contract or frozen case passed its control when it was first approved.
-        // It is not controlled again in a later batch.
-        else
-          assert(
-            t.passes === p.repetitions && (t.control ? t.control.detected : t.basis === 'contract'),
-            'Missing negative control'
-          )
-      }
-      proofs.set(entry.id, entry)
-    }
-  }
+  const directions = new Map()
   function verifyMessage(e, q, discussion = false) {
     assert(!e.truncated && !e.defaulted && e.raw && q.cards[e.evidence], 'Invalid private response')
     const parsed =
@@ -129,144 +76,6 @@ function audit(id) {
         'Direction differs from operator reply'
       )
       directions.delete(e.request)
-    }
-  }
-  // A validated challenge reproduces three times and has two independent predictions.
-  function checkChallenge(e) {
-    const q = rounds.get(e.sourceDecision)
-    assert(
-      q?.executable &&
-        !q.challenge &&
-        q.phase === 'initial' &&
-        q.initial.size === q.eligible.size &&
-        q.session === e.session &&
-        q.check?.kind === 'browser' &&
-        q.check.passed &&
-        q.check.digest === e.digest,
-      'Unexpected challenge'
-    )
-    assert.equal(e.parentHash, approvedTests.get(e.session))
-    assert.equal(e.parentHash, checks.hash(e.parentSuite))
-    const report = q.initial.get(e.actor)?.challenge
-    assert(report, 'Challenge needs an original report')
-    const { test, extended, path } = challenges.candidate(
-      report,
-      e.parentSuite,
-      [],
-      [],
-      sessionsById.get(e.session)?.interfaces
-    )
-    assert.deepEqual(e.test, test)
-    assert.equal(checks.hash(extended), e.suiteHash)
-    assert(
-      e.samples.length === 3 &&
-        e.samples.every(pair => challenges.reproduced(pair, test) && pair[0].error === e.samples[0][0].error),
-      'Incomplete reproduction'
-    )
-    assert.equal(e.reviews.length, 2)
-    assert.equal(new Set(e.reviews.map(x => x.actor)).size, 2)
-    for (const review of e.reviews) {
-      assert(
-        roster.has(review.actor) &&
-          review.actor !== q.maker &&
-          !e.reporters.includes(review.actor) &&
-          review.actor !== e.actor &&
-          challenges.agrees(review.answer, test),
-        'Invalid independent prediction'
-      )
-      const other = q.initial.get(review.actor)?.challenge
-      if (other) {
-        let submitted
-        try {
-          submitted = challenges.candidate(other, e.parentSuite, [], [], sessionsById.get(e.session)?.interfaces)
-        } catch {
-          // An invalid report cannot be the validated challenge.
-        }
-        assert.notEqual(submitted?.path, path, 'Duplicate reporter validated their own challenge')
-      }
-    }
-    q.challenge = e
-  }
-  // Every executed suite was approved, by a vote, a verified challenge or a baseline.
-  const guardBySession = new Map()
-  function checkTests(e) {
-    if (e.type === 'Repair checks') {
-      const guard = guardBySession.get(e.session)
-      assert(guard && guard.digest === e.baseDigest && guard.version === e.baseVersion, 'Wrong repair baseline')
-      assert.equal(e.proof.suiteHash, guard.suiteHash)
-      assert.equal(e.proof.digest, e.digest)
-      const submitted = r.events.find(
-        v => v.type === 'Submitted' && v.session === e.session && v.version === e.version && v.id < e.id
-      )
-      assert.equal(submitted?.digest, e.digest)
-      assert.equal(submitted?.baseDigest, guard.digest)
-      assert.deepEqual(
-        checks.compareRepair(guard.baseline, e.proof),
-        { comparison: e.comparison, passed: e.passed },
-        'Incorrect repair verdict'
-      )
-    }
-    if (e.type === 'Test verification') verifyCandidate(e)
-    if (e.type === 'Tests approved' && verifiedSessions.has(e.session)) {
-      // A resumed integration may reuse the previously approved regression suite.
-      const inherited = r.events.some(
-        v =>
-          v.id < e.id &&
-          v.suiteHash === e.suiteHash &&
-          ((v.session === e.session && v.type === 'Baseline checks') ||
-            (v.session !== e.session &&
-              v.type === 'Tests approved' &&
-              r.sessions.find(s => s.id === e.session)?.integrationFrom))
-      )
-      if (e.challenge) {
-        const challenge = r.events[e.challenge - 1],
-          q = rounds.get(challenge?.sourceDecision)
-        assert(
-          q?.challenge === challenge &&
-            q.session === e.session &&
-            q.accepted === false &&
-            challenge.suiteHash === e.suiteHash &&
-            challenge.parentHash === approvedTests.get(e.session) &&
-            challenge.actor === e.actor,
-          'Unapproved regression'
-        )
-      } else assert(e.authority || inherited, 'Missing test approval record')
-      approvedTests.set(e.session, e.suiteHash)
-    }
-    if (['Testing', 'Test results'].includes(e.type) && verifiedSessions.has(e.session)) {
-      assert(e.suiteHash && e.suiteHash === approvedTests.get(e.session), 'Execution differs from approved suite')
-    }
-    if (e.type === 'Tests approved' && e.authority) {
-      const q = rounds.get(e.authority.question),
-        proof = proofs.get(e.authority.verification)
-      assert(
-        q?.accepted && proof && q.session === e.session && q.check.verification === proof.id,
-        'Missing approval for verified suite'
-      )
-      assert.equal(proof.proof.digest, e.authority.digest)
-      assert.equal(proof.proof.suiteHash, e.suiteHash)
-      if (e.repair) {
-        const file = storage.safe(
-          'projects',
-          String(id),
-          'artifacts',
-          String(e.session),
-          'repair-v' + e.version + '.json'
-        )
-        assert.equal(checks.hash(fs.readFileSync(file, 'utf8')), e.suiteHash, 'Repair checks changed')
-        assert.equal(e.digest, proof.proof.digest)
-        assert.equal(e.version, proof.version)
-        assert(
-          proof.proof.cases.some(c => c.basis === 'reproduction'),
-          'Missing reproduced failure'
-        )
-        guardBySession.set(e.session, {
-          digest: e.digest,
-          version: e.version,
-          suiteHash: e.suiteHash,
-          baseline: proof.proof.cases.map(c => ({ name: c.name, passed: !c.productFailure }))
-        })
-      }
     }
   }
   // An incomplete resolution vote is recorded once and never counted.
@@ -397,28 +206,12 @@ function audit(id) {
       assert.equal(e.cards.E3, cards.E3, 'Execution evidence differs from its recorded check')
       assert.equal(e.cards.E4, cards.E4, 'Test evidence differs from its recorded cases')
     }
-    if (e.check?.kind === 'suite') {
-      const verified = proofs.get(e.check.verification)
-      assert(
-        verified && verified.session === e.session && verified.ticket === e.ticket,
-        'Verification must precede the vote'
-      )
-      assert.equal(verified.proof.digest, e.check.digest)
-      assert.equal(verified.proof.suiteHash, e.check.suiteHash)
-      assert.deepEqual(
-        e.tests.map(t => t.verification),
-        verified.proof.cases,
-        'Review evidence differs from verification'
-      )
-      assert.deepEqual(
-        e.tests.map(({ name, steps }) => ({ name, steps })),
-        JSON.parse(verified.source).map(({ name, steps }) => ({ name, steps }))
-      )
-    }
     // Scope questions may be followed by a sentence clarifying boundaries.
     assert(typeof e.question === 'string' && /\S\?(?:\s|$)/.test(e.question), 'Decision missing a question')
     const eligible = new Set(roster)
-    if (sessionsById.get(e.session)?.authorPolicy === 'single-v1') eligible.delete(e.maker)
+    const reviewed = sessionsById.get(e.session)
+    // Authors do not vote on their own work. Retired sessions recorded this as authorPolicy.
+    if (reviewed?.reviewPolicy === 'independent-v1' || reviewed?.authorPolicy === 'single-v1') eligible.delete(e.maker)
     assert(eligible.size > 0)
     assert.equal(e.expected, eligible.size)
     assert.equal(e.protocol, sessionsById.get(e.session)?.votingProtocol, 'Protocol mismatch')
@@ -541,20 +334,20 @@ function audit(id) {
           ])
             assert.equal(response[field], b[field])
         }
-        assert.equal(e.challenge, q.challenge?.id)
+        // Retired sessions could block a decision with a validated browser challenge.
         q.comparison = voting.compare(
           [...q.initial.values()],
           e.ballots,
-          q.challenge ? { passed: false } : q.check,
+          e.challenge ? { passed: false } : q.check,
           q.protocol,
           q.disputePolicy,
-          q.challenge
+          e.challenge
         )
         assert.deepEqual(e.comparison, q.comparison)
         let expected = q.comparison.accepted
         assert.equal(e.resolutionOf, q.resolutionOf)
         const rule = voting.ballotRule(q.policy, e.ballots, q.disputePolicy)
-        if (q.challenge || (voting.policyOf(q.disputePolicy).symmetric && q.comparison.blocked)) {
+        if (e.challenge || (voting.policyOf(q.disputePolicy).symmetric && q.comparison.blocked)) {
           assert(!e.resolution && !q.dispute)
           expected = false
         } else if (q.resolutionOf || (q.policy === 'consensus' && !rule.disputed))
@@ -583,31 +376,7 @@ function audit(id) {
     }
   }
   // Feedback reaches the author once. Submitted and approved files match their hashes.
-  const documents = new Map()
   function checkFiles(e) {
-    if (e.type === 'Documentation approved') {
-      const doc = fs.readFileSync(
-        storage.safe('projects', String(id), 'artifacts', String(e.session), 'README.md'),
-        'utf8'
-      )
-      const vote = [...rounds.values()].findLast(q => q.session === e.session && !q.resolutionOf)
-      assert(
-        vote?.accepted &&
-          vote.maker === e.actor &&
-          vote.cards.E2 === doc &&
-          checks.hash(doc) === e.hash &&
-          doc.endsWith('SHA-256 ' + e.digest + '\n'),
-        'README differs from approved document'
-      )
-      documents.set(e.session, e)
-    }
-    if (e.type === 'Approved' && sessionsById.get(e.session)?.authorPolicy === 'single-v1') {
-      const d = documents.get(e.session)
-      assert(
-        d && d.actor === e.documentAuthor && d.digest === e.digest && d.version === e.version,
-        'Documentation missing for approved build'
-      )
-    }
     if (e.type === 'Feedback delivered') {
       const q = rounds.get(e.sourceDecision)
       assert(
@@ -629,8 +398,6 @@ function audit(id) {
     assert.equal(e.id, i + 1, 'Event sequence gap')
     assert(Number.isFinite(Date.parse(e.time)), 'Timestamp missing')
     checkDirection(e)
-    if (e.type === 'Challenge validated') checkChallenge(e)
-    checkTests(e)
     if (e.type === 'Resolution unavailable') markUnavailable(e)
     if (
       ['Disputed', 'Dispute investigation', 'Team blocker', 'Resolution proposed', 'Dispute resolved'].includes(e.type)

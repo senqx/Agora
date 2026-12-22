@@ -646,7 +646,6 @@ module.exports = {
   effortLevels,
   diversify,
   checkSwarm,
-  sharedWithin,
   diagnostics,
   initialize,
   maxRepairs,

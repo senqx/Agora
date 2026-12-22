@@ -18,7 +18,7 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-Give the orchestrator a brief. Follow the team as it divides the work, builds a pilot, writes tests and fixes failures. When the team gets stuck, the orchestrator brings the decision back to you.
+Give the orchestrator a brief and approve the acceptance tests it drafts. Follow the team as it builds, tests and fixes failures. When the brief does not settle a question, the orchestrator brings the decision back to you.
 
 Agora runs in your terminal with a browser dashboard. The current development workflow builds **standalone HTML applications**. You can use one model across the team or give different models to individual agents.
 
@@ -63,7 +63,7 @@ Refresh Team Hub and open **Mosaic Lab → Build** to reproduce the view above. 
 
    > Build an offline scorekeeper for two players. Start both scores at zero. Give each player a +1 button. Reset must clear both scores, even after only one player has scored.
 
-4. **Review the proposed action and apply it.** Follow assignments in **Tasks** and decisions in **Team activity**. When the team finishes, inspect **Project files** and the launch instructions. Try the one-sided reset yourself.
+4. **Review the proposed action and apply it.** The orchestrator then shows the acceptance tests it drafted from your brief. Approve them or describe changes. Follow assignments in **Tasks** and decisions in **Team activity**. When the team finishes, inspect **Project files** and the launch instructions. Try the one-sided reset yourself.
 
 **Working from your phone?** Connect a private [Telegram, Slack or Microsoft Teams chat](docs/plugins.md). With project control enabled, you can review a brief, start work and answer team questions. Telegram supports buttons directly. Slack needs Socket Mode and Teams needs a Power Automate workflow. Keep the local server running. External channels are off by default.
 
@@ -86,13 +86,14 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 
 | Stage | What the team does |
 | --- | --- |
-| Plan | The orchestrator builds the dependency graph. Independent tasks can run in parallel. Each dependent task receives the approved outputs it needs. |
-| Review | Every voter submits a private ballot. At least 80% YES approves and at least 80% NO returns the proposal for revision. Only a split triggers one anonymous exchange and a final private ballot. A proven failure blocks the work. What the team cannot settle goes to the orchestrator and then to you. See [voting](docs/voting.md). |
-| Test | Testers work from a runnable pilot. Agora checks that a proposed test gives repeatable results and can catch a relevant fault, or has independent evidence for a failure. If a tester maintains a test that fails on the build, you decide whether the test stands. |
-| Repair | Agents revise the affected work and rerun the approved suite. A passing vote cannot override a mandatory test failure. |
-| Escalate | After bounded retries, the orchestrator asks for your direction. Your answer is binding. The resulting work still goes through review and testing. |
+| Agree | The orchestrator turns your brief into a small test contract and Given, When, Then scenarios. You approve them once per project. See [formats](docs/formats.md). |
+| Build | One developer writes the page while a tester from another model family writes hidden tests from the brief alone. Developers take turns, so each repair gets a fresh view. |
+| Test | The browser runs every scenario three times. A failure becomes a repair task with the steps, the expected result and what the build did. A hidden test must also fail when its action is removed. |
+| Triage | When the build and a hidden test disagree, a third agent predicts the result without seeing either answer. The orchestrator settles a split. You decide only what the brief leaves open. |
+| Review | Every agent except the author votes privately. At least 80% YES approves and at least 80% NO returns the version. A split triggers one anonymous exchange and a final ballot. What the team cannot settle goes to the orchestrator and then to you. See [voting](docs/voting.md). |
+| Keep | Approval freezes the passing scenarios as a regression suite that later sessions must keep passing. |
 
-For the scorekeeper, a reset test that starts at zero can pass even if the button does nothing. Agora runs a control that omits the last action. If the assertion still passes, the test has failed to show that the action matters. [Read the correction rules](docs/corrections.md).
+For the scorekeeper, a reset test that starts at zero can pass even if the button does nothing. Agora runs a control that omits the last action. If the assertion still passes, the test has failed to show that the action matters. [How a team works](docs/workflow.md#task-workflow)
 
 **Measure correctness separately from agreement.** Agents can share the same blind spot. Our research target is 95% measured accuracy on previously unseen cases. No reliability score blocks a run. Launch with three or more members and measure them on representative tasks. Treat an approved build as ready for inspection and verify important behavior independently.
 
@@ -120,18 +121,14 @@ For comparisons, record the commit, policy, model assignments, concurrency limit
 
 | Experiment | Voters | What to compare |
 | --- | ---: | --- |
-| [Ember Tiles](benchmarks/ember/README.md) | 6 reviewers + 1 author | Compare pilot quality and correction regressions on the same ten checks using GPT, Claude or local models. |
-| [Estuary](benchmarks/estuary/README.md) | 21 | Run the same brief in isolated workspaces and compare results across models. |
-| [Orbit](benchmarks/orbit/README.md) | 15 | Inspect staged development, specialist roles and the effect of a predefined division of work. |
-
-> [!WARNING]
-> Run Orbit in a separate installation. Its setup and reset commands remove matching idle benchmark data.
+| [Ember Tiles](benchmarks/ember/README.md) | 6 reviewers + 1 author | Give every condition the same acceptance tests and compare each version on ten private checks using GPT, Claude or local models. |
+| [Tideglass](benchmarks/tideglass/README.md) | 21 | Watch a scripted, offline demonstration of a large team in the browser. It uses no model. |
 
 ## Help and development
 
 - [User guide](docs/user-guide.md) · [Every CLI command](docs/cli.md) · [Quick guide for AI assistants](docs/ai-guide.md)
 - [Operator guide](docs/operator-guide.md) · [Models and providers](docs/models.md) · [Operations and audit](docs/operations.md) · [Chat plugins](docs/plugins.md) · [Troubleshooting](docs/operations.md#troubleshooting)
-- [Voting rules](docs/voting.md) · [Correction rules](docs/corrections.md) · [Decisions and recovery](docs/decisions-and-recovery.md)
+- [How a team works](docs/workflow.md) · [Formats](docs/formats.md) · [Voting rules](docs/voting.md) · [Decisions and recovery](docs/decisions-and-recovery.md)
 - [Core decisions and trade-offs](docs/core-decisions.md) · Why Agora uses this workflow and where it can fail
 - Run `node agora.cjs --help`, `node agora.cjs help run` or `node agora.cjs --help --json` in the installed version.
 - [Contributing and running tests](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)

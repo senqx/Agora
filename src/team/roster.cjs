@@ -106,4 +106,4 @@ async function proposeRoster(team) {
   }
   throw Error('The orchestrator did not return a valid team. Use the suggested team or build it manually.')
 }
-module.exports = { proposeRoster, validRoster }
+module.exports = { proposeRoster }

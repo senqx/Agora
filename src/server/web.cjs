@@ -52,4 +52,4 @@ async function readBody(req, limit = 4096) {
   }
   return JSON.parse(body)
 }
-module.exports = { requireThat, failure, reject, pagePolicy, pageHeaders, pathOf, readBody }
+module.exports = { requireThat, failure, reject, pageHeaders, pathOf, readBody }

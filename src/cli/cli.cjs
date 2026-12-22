@@ -37,20 +37,9 @@ async function library({ op, a, b, c }) {
   const result = await service('/setup', { id: +a, action: 'library', revision: view.revision, ...action })
   return out({ revision: result.revision, documents: result.docs.length })
 }
-async function runSession({ op, a, b, c, d }) {
+async function runSession({ op, a }) {
   const service = connect()
-  const interfaces = c === '--interfaces' ? JSON.parse(fs.readFileSync(d, 'utf8').replace(/^\uFEFF/, '')) : undefined
-  return out(
-    await service('/local', {
-      op: op === 'run' ? 'start' : 'stop',
-      registry: true,
-      distributed: b === '--distributed',
-      resume: c === '--resume',
-      auditGrid: c === '--audit-grid' || (c === '--resume' && d === '--audit-grid'),
-      interfaces,
-      project: Number(a)
-    })
-  )
+  return out(await service('/local', { op: op === 'run' ? 'start' : 'stop', registry: true, project: Number(a) }))
 }
 async function sessionControl({ op, a }) {
   const service = connect()
@@ -302,6 +291,32 @@ const commands = {
     const service = connect()
     return out(await service('/projects', { action: 'create', team: +a, name: b, brief: c, criteria: d }))
   },
+  async tests({ a, b, json }) {
+    const storage = require('../storage/storage.cjs'),
+      scenarios = require('../workflow/scenarios.cjs')
+    if (b) {
+      const service = connect()
+      const p = (await service('/projects')).find(p => p.id === +a)
+      if (!p) throw Error('Unknown project')
+      const tests = b === '--clear' ? null : JSON.parse(fs.readFileSync(b, 'utf8').replace(/^\uFEFF/, ''))
+      await service('/projects', { action: 'tests', id: p.id, revision: p.revision, tests })
+      return console.log(
+        tests
+          ? 'Saved. The next session of project ' + p.id + ' uses these acceptance tests.'
+          : 'Cleared. The next session drafts new acceptance tests for your approval.'
+      )
+    }
+    const spec = storage.readJson(storage.safe('projects', String(+a), 'tests.json'), null)
+    if (json) return out(spec)
+    if (!spec) return console.log('No approved acceptance tests. The next session drafts them for your approval.')
+    const rows = scenarios.validateSpec(spec).scenarios
+    console.log(
+      'Test interface\n' +
+        scenarios.renderContract(spec.contract) +
+        '\n\nScenarios\n' +
+        rows.map(s => scenarios.render(s)).join('\n')
+    )
+  },
   archive: projectState,
   finish: projectState,
   continue: projectState,
@@ -363,14 +378,9 @@ const commands = {
     )
     if (!submission) throw Error('Select a submitted version.')
     const { session, version, digest } = submission
-    const approved = r.events.findLast(
-      e => e.type === 'Tests approved' && e.session === session && e.milestone === submission.milestone
-    )
+    const approved = r.events.findLast(e => e.type === 'Tests approved' && e.session === session)
     if (!approved) throw Error('This session has no approved executable tests.')
-    const suite = fs.readFileSync(
-        storage.suite(a, session, approved.final ? undefined : approved.milestone, approved.challenge),
-        'utf8'
-      ),
+    const suite = fs.readFileSync(storage.suite(a, session), 'utf8'),
       html = fs.readFileSync(storage.artifact(a, session, version), 'utf8')
     if (checks.hash(suite) !== approved.suiteHash || checks.hash(html) !== digest)
       throw Error('Test suite or artifact mismatch.')
