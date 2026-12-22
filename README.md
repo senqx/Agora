@@ -57,7 +57,7 @@ Refresh Team Hub and open **Mosaic Lab → Build** to reproduce the view above. 
 
 ## Your first project
 
-1. **Connect a model.** Open **Models** to [start a catalog model](docs/models.md#local-models-and-the-team-smoke-test) or register a local provider. The first catalog download can be several gigabytes. Browser checks require Chrome, Chromium or Edge. If `doctor` cannot find one, set `AGORA_BROWSER` to its executable path.
+1. **Connect a model.** Open **Models** to [start a catalog model](docs/models.md#local-models-and-the-team-smoke-test) or register a local provider. The first catalog download can be several gigabytes. Browser checks require Firefox, Chrome, Chromium or Edge. If `doctor` cannot find one, set `AGORA_BROWSER` to its executable path.
 2. **Choose the team.** Use Mosaic Lab or select **Create team**, describe the goal and choose **Ask the orchestrator** for a roster that fits it. Assign a model to each agent in Workspace, including the orchestrator, or set a default using the CLI below. You can [initialize each agent separately](docs/models.md#individual-initialization).
 3. **Send a brief.** Open chat in the lower right of Workspace. Try a small request with an observable result.
 

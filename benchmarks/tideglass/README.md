@@ -1,6 +1,6 @@
 # Agora · Tideglass benchmark
 
-Start Agora with Start-Agora.cmd or run `node agora.cjs serve` in the installation folder using Node 24. Open http://127.0.0.1:4317/benchmark for this legacy fixture. For a real model trial, follow the parent README. Chrome or Edge is required for verification. Set AGORA_BROWSER to the executable path if detection fails.
+Start Agora with Start-Agora.cmd or run `node agora.cjs serve` in the installation folder using Node 24. Open http://127.0.0.1:4317/benchmark for this legacy fixture. For a real model trial, follow the parent README. Firefox, Chrome, Chromium or Edge is required for verification. Set AGORA_BROWSER to the executable path if detection fails.
 
 ## Presenting the demo
 

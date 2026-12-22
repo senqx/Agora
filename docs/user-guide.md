@@ -6,7 +6,7 @@ Agora runs a team of model-backed agents on your machine. The orchestrator recei
 
 ## 1. Start Agora
 
-Use a writable copy of the repository and Node.js 24 or newer. The runtime uses built-in Node modules. Git is useful for updates and local source history. For executable browser tests, install Chrome, Chromium or Edge.
+Use a writable copy of the repository and Node.js 24 or newer. The runtime uses built-in Node modules. Git is useful for updates and local source history. For executable browser tests, install Firefox, Chrome, Chromium or Edge. The browser you use to open the dashboard is independent of the executable used for tests. To select Firefox explicitly, set `AGORA_BROWSER` before starting Agora. Run `node agora.cjs doctor` and verify the selected path. On Windows PowerShell use `$env:AGORA_BROWSER = "$env:ProgramFiles\Mozilla Firefox\firefox.exe"`. On Linux use `export AGORA_BROWSER="$(command -v firefox)"`. On macOS use `export AGORA_BROWSER=/Applications/Firefox.app/Contents/MacOS/firefox`. Firefox checks use a temporary profile and a one-use loopback address. The test frames keep the same sandbox restrictions as Chromium. Missing evidence is retried once. A missing result cannot approve or reject a build.
 
 ```sh
 git clone https://github.com/senqx/Agora.git
@@ -24,7 +24,7 @@ Use a second terminal in the same directory for the remaining commands. Set the 
 
 Choose one path.
 
-- **Built-in catalog.** Open **Models** and start a model, or run `node agora.cjs public` and then `node agora.cjs public start qwen27`. Check model terms and disk space first. For a 32 GB PC choose one model. Allow 20 GB free on disk. See [model choices](models.md). Wait for the model to report Ready.
+- **Built-in catalog.** Open **Models** and start a model, or run `node agora.cjs public` and then `node agora.cjs public start qwen38`. Check model terms and disk space first. For a 32 GB PC choose one model. Allow 22 GB free on disk. See [model choices](models.md). Wait for the model to report Ready.
 - **Existing server.** Start your OpenAI-compatible service and register its local address. The example below uses port 11434. Replace it with the port of your service.
 - **Other APIs.** Run a trusted [bridge or gateway](models.md#provider-and-adapter-contract) locally. A gateway can forward prompts and project data to a paid or external service. Confirm its settings before sending work.
 

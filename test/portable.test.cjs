@@ -93,8 +93,13 @@ test('Optional public catalog and Orbit use current model IDs', () => {
   const models = catalog.list()
   assert.deepEqual(
     models.map(m => m.id),
-    ['qwen27', 'gemma31']
+    ['qwen38', 'gemma26', 'gemma31', 'r1qa7', 'r1qa32']
   )
+  assert.deepEqual(
+    models.filter(m => m.optional).map(m => m.id),
+    ['r1qa7', 'r1qa32']
+  )
+  assert(models.every(m => m.title && m.role && m.description && m.ram >= 16 && m.size > 0))
   assert.throws(() => catalog.start('qwen08'), /Unknown public model/)
   for (const [, provider, name] of require('../benchmarks/orbit/team.json').models)
     assert.ok(models.some(m => provider === 'agora_' + m.id && name === m.name))
@@ -350,6 +355,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   fs.mkdirSync(privateDir, { recursive: true })
   fs.writeFileSync(path.join(privateDir, 'history.json'), '[]')
   await node(root, 'benchmarks/estuary/benchmark.cjs', 'new', 'trial')
+  assert(fs.existsSync(path.join(dir, 'src', 'browser', 'firefox.cjs')))
   assert(!fs.existsSync(path.join(dir, 'benchmarks', 'tideglass', 'output')))
   await assert.rejects(node(root, 'benchmarks/estuary/benchmark.cjs', 'new', 'trial'), /already exists/)
   const cli = (...args) => node(dir, 'agora.cjs', ...args)
@@ -388,7 +394,7 @@ test('Fresh portable instance with two fixture models, all ballots and compariso
   assert.deepEqual(await (await fetch(url + '/runtime')).json(), runtime)
   assert.deepEqual(
     JSON.parse(await cli('public')).map(m => m.id),
-    ['qwen27', 'gemma31']
+    ['qwen38', 'gemma26', 'gemma31', 'r1qa7', 'r1qa32']
   )
   assert.equal(JSON.parse(await cli('smoke', '1')).unassigned, 0)
   const plugins = JSON.parse(await cli('plugins', '1'))
@@ -903,4 +909,26 @@ test('Sandbox optimizer accepts targets below the research goal', () => {
   }
   for (const goal of [0, 60, 95, 100]) validatePlan({ ...config, goal })
   for (const goal of [-1, 101]) assert.throws(() => validatePlan({ ...config, goal }))
+})
+
+test('Offline startup refuses a missing managed model before provisioning', async t => {
+  const { load } = installation(t)
+  const catalog = load('public-models')
+  const original = process.env.AGORA_OFFLINE
+  try {
+    process.env.AGORA_OFFLINE = '1'
+    catalog.start('gemma26')
+  } finally {
+    if (original === undefined) delete process.env.AGORA_OFFLINE
+    else process.env.AGORA_OFFLINE = original
+  }
+  for (let i = 0; i < 100; i++) {
+    const m = catalog.list().find(x => x.id === 'gemma26')
+    if (m.phase === 'Failed') {
+      assert.match(m.error, /Offline startup requires .*gguf/)
+      return
+    }
+    await wait(25)
+  }
+  assert.fail('No offline diagnostic')
 })

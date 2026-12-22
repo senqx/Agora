@@ -3,7 +3,7 @@
   "purpose": "Create Orbit Merge, a simple original browser game with 2048-style sliding merges. Slide numbered moons on a 4 by 4 sky with arrow keys or swipes. Equal moons merge once per move and add to the score. Start with two moons, spawn one after a valid move, win at 2048, show game over when stuck. Include restart, light and dark modes, offline play, browser tests and a README with launch instructions.",
   "criteria": "Functional 4x4 grid with numbered moons; auto-spawn after valid move; merge equal moons once per move; score increments; win at 2048; game over on no moves; restart button; light/dark themes; README with launch instructions; no backend, no external services, single HTML file.",
   "orchestratorInit": "A00/init.md",
-  "model": "Qwen3.6-27B",
+  "model": "Qwen3.8-27B",
   "agents": [
     {
       "role": "Engineer",
@@ -91,88 +91,88 @@
   "models": [
     [
       "A00",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A01",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A02",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A03",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A04",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A05",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A06",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A07",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A08",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A09",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A10",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A11",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A12",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A13",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A14",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "A15",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ],
     [
       "Implementation",
-      "agora_qwen27",
-      "Qwen3.6-27B"
+      "agora_qwen38",
+      "Qwen3.8-27B"
     ]
   ],
   "colors": {
