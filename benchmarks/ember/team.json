@@ -1,6 +1,6 @@
 {
   "name": "Alpha",
-  "purpose": "A standalone HTML puzzle game with 4x4 sliding tiles, merge mechanics, score tracking, win/loss states, and light/dark themes. Includes inline CSS/JS, executable browser tests, and README launch instructions.",
+  "purpose": "A standalone HTML puzzle game with 4x4 sliding tiles, merge mechanics, score tracking, win/loss states, and light/dark themes.",
   "agents": [
     {
       "role": "Engineer",

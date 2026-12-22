@@ -8,8 +8,7 @@ const protocol = 'deliberation-v2'
 
 // Every session records the rule it started with. Audit and recovery replay each
 // session under that rule, so a rule never changes once sessions have used it.
-// New consensus sessions use consensusPolicy. AGORA_VOTING_POLICY can still select
-// the full or adaptive review, which use margin-v1 or verified-v2.
+// New sessions use consensusPolicy. The other rules remain for sessions recorded under them.
 //
 // verified            An objection is proven only by a failed test or an exact clause conflict.
 // provenBlocks        A proven NO prevents approval.
@@ -71,7 +70,6 @@ function format(
   compact = false,
   proofRequired = false,
   executable = false,
-  challenge = false,
   reasoned = false
 ) {
   // Reserve room to finish the retry without shortening evidence quotes or
@@ -111,14 +109,6 @@ function format(
                 reason,
                 required: choose(...targets),
                 observed: choose('FAIL')
-              })
-            : []),
-          ...(challenge
-            ? objection({
-                kind: choose('challenge'),
-                evidence,
-                reason,
-                challenge: require('../browser/challenges.cjs').schema
               })
             : []),
           ...(executable
@@ -470,22 +460,6 @@ function digest(rows) {
   return rows.map(row => (row.length <= limit ? row : row.slice(0, limit - 1) + '…')).join('\n')
 }
 const evidenceCard = evidence => compact(evidence, 3400)
-// Only visible submitted clauses can establish a conflict. Scope restates the
-// requirement and removed lines describe the previous revision.
-function submittedClauses(proposal, material, evidence) {
-  const shown = proposal?.collective || proposal?.pilotSource ? evidence : evidenceCard(evidence)
-  if (!proposal) return shown
-  const lines = [proposal.summary.slice(0, 420), material]
-  for (const file of proposal.files) {
-    if (!file.base) continue
-    for (const line of file.diff.slice(0, 1500).split('\n').slice(3))
-      if (line.startsWith('+')) lines.push(line.slice(1))
-  }
-  return lines
-    .flatMap(s => s.split('\n'))
-    .filter(line => line.trim() && shown.includes(line))
-    .join('\n ')
-}
 // Only runtime checks supply the observation card. Neither a proposal nor a peer claim
 // can promote a planned example into a measured result.
 function executionCard(check, tests) {
@@ -691,7 +665,6 @@ async function deliberate({
   evidence,
   meaning,
   check,
-  local,
   event,
   call,
   signal,
@@ -703,16 +676,14 @@ async function deliberate({
   proposalId,
   retryReview,
   independent = false,
-  executable = false,
-  probe,
-  examine
+  executable = false
 }) {
   const verified = verifiesClaims(disputePolicy)
   const observation = policyOf(disputePolicy).assisted ? executionCard(check, tests) : null
   const cards = packet(goal, evidence, observation ? { ...check, text: observation } : check, tests, direction),
     ids = Object.keys(cards)
-  // Reviewers need the entire plan or runnable source, including the middle.
-  if (proposal?.collective || proposal?.pilotSource) cards.E2 = evidence
+  // Reviewers need the entire source, including the middle.
+  if (proposal?.fullSource) cards.E2 = evidence
   const voters = independent ? actors.filter(a => a.id !== maker.id) : actors
   if (!voters.length) throw Error('No independent reviewers available')
   const q = event('Voting', question, {
@@ -738,19 +709,8 @@ async function deliberate({
   async function phase(stage, claims = [], responses = []) {
     const discussion = stage === 'discussion',
       first = stage === 'initial'
-    const canChallenge = first && !!examine
-    const schema = format(ids, discussion, tests, false, shortBallot, verified, executable, canChallenge, reasoned)
-    const compactSchema = format(
-      ids,
-      discussion,
-      tests,
-      true,
-      shortBallot,
-      verified,
-      executable,
-      canChallenge,
-      reasoned
-    )
+    const schema = format(ids, discussion, tests, false, shortBallot, verified, executable, reasoned)
+    const compactSchema = format(ids, discussion, tests, true, shortBallot, verified, executable, reasoned)
     const system =
       (rule.symmetric && stage === 'final'
         ? 'Independently check the anonymous arguments before voting. Give your assessment as the ballot reason. '
@@ -763,7 +723,6 @@ async function deliberate({
         executable,
         verified,
         resolution: !!resolutionOf,
-        challenge: canChallenge,
         measured: !!observation
       })
     const jobs = voters.map(async (a, i) => {
@@ -775,14 +734,11 @@ async function deliberate({
         : discussion
           ? '\nClaim to investigate: ' + claim
           : prompts.peerContext(rule) + digest([...new Set([...claims, ...responses])])
-      const own = local?.get(a.id)
-      const isolate = own ? '\nYour isolated E3 check: ' + compact(JSON.stringify(own), 360) : ''
       const prompt =
         'Focus: ' +
         focus +
         '\n' +
         source +
-        isolate +
         context +
         '\nQuestion: ' +
         question +
@@ -860,15 +816,9 @@ async function deliberate({
     })
     return { id: q.id, accepted: false, unavailable: true, comments: [] }
   }
-  // Keep exploratory QA isolated from the first private ballot. Join both jobs before a decision.
-  const [qa, first] = await Promise.allSettled([probe?.(q.id), phase('initial')])
-  if (first.status === 'rejected') throw first.reason
-  if (qa.status === 'rejected') throw qa.reason
-  const initial = first.value
+  const initial = await phase('initial')
   if (initial.includes(null)) return incomplete()
-  const challenge =
-    examine && initial.some(b => b.challenge) ? await examine({ ballots: initial, decision: q.id }) : undefined
-  const review = reviewReason(policy, initial, { check, tests, resolutionOf, disputePolicy, executable, challenge })
+  const review = reviewReason(policy, initial, { check, tests, resolutionOf, disputePolicy, executable })
   let ballots = initial
   if (review) {
     const claims = verified
@@ -882,30 +832,17 @@ async function deliberate({
     })
     const assessments = rule.symmetric ? [] : await phase('discussion', claims)
     if (assessments.includes(null)) return incomplete()
-    const responses = rule.symmetric
-      ? qa.value
-        ? [qa.value]
-        : []
-      : verified
-        ? verifiedClaims(assessments, cards, true)
-        : mix(assessments)
+    const responses = rule.symmetric ? [] : verified ? verifiedClaims(assessments, cards, true) : mix(assessments)
     event('Final voting', 'Final private vote', { ...base, responses })
     ballots = await phase('final', claims, responses)
     if (ballots.includes(null)) return incomplete()
   }
-  const comparison = compare(
-    initial,
-    ballots,
-    challenge ? { passed: false } : check,
-    protocol,
-    disputePolicy,
-    challenge
-  )
+  const comparison = compare(initial, ballots, check, protocol, disputePolicy)
   const { blocked } = comparison
   let accepted = comparison.accepted,
     resolution
   const outcome = ballotRule(policy, ballots, disputePolicy)
-  if (challenge || (rule.symmetric && blocked)) accepted = false
+  if (rule.symmetric && blocked) accepted = false
   else if (resolutionOf || (shortBallot && !outcome.disputed)) accepted = outcome.ratified && !blocked
   else if (outcome.disputed) {
     resolution = await disputes.resolve({
@@ -971,18 +908,15 @@ async function deliberate({
     .filter(b => isRejection(b, disputePolicy))
     .map(b => ({ from: b.actor, to: maker.id, text: message(b) }))
   const notes = ballots
-    .filter(
-      b => (b.nonblocking && (!reasoned || b.actor !== challenge?.actor)) || ['clarify', 'suggest'].includes(b.kind)
-    )
+    .filter(b => b.nonblocking || ['clarify', 'suggest'].includes(b.kind))
     .map(b => ({
       kind: b.nonblocking ? 'unverified' : b.kind,
       to: maker.id,
       text: anonymous(reasoned ? message(b) : b.reason)
     }))
-  const resultLabel = decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review, challenge })
+  const resultLabel = decisionLabel({ disputePolicy, accepted, comparison, ballots, resolution, review })
   event('Decision', resultLabel, {
     ...base,
-    ...(challenge ? { challenge: challenge.id } : {}),
     ...(policy !== 'full' ? (review ? { review } : { singleRound: true }) : {}),
     yes: accepted,
     ballots,
@@ -994,7 +928,7 @@ async function deliberate({
     resolution,
     resolutionOf
   })
-  return { id: q.id, accepted, comments, notes, comparison, resolution, challenge }
+  return { id: q.id, accepted, comments, notes, comparison, resolution }
 }
 module.exports = {
   policyOf,
@@ -1021,6 +955,5 @@ module.exports = {
   testCards,
   examples,
   packet,
-  executionCard,
-  submittedClauses
+  executionCard
 }

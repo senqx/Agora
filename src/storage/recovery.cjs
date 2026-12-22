@@ -61,7 +61,7 @@ function validate(p, r) {
   return c
 }
 function verifyTeam(r, people, mesh, session) {
-  const bindings = s => [s.assignments.map(a => [a.actor, a.model]), s.implementation?.model]
+  const bindings = s => s.assignments.map(a => [a.actor, a.model])
   if (!same(r.actors, people) || !same(r.mesh, mesh) || !same(bindings(r.recovery.seed), bindings(session)))
     throw mismatch(
       'The roster, communication graph or model assignments changed. Restore the suggested team or its bindings.'

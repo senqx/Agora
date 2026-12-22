@@ -37,20 +37,9 @@ async function library({ op, a, b, c }) {
   const result = await service('/setup', { id: +a, action: 'library', revision: view.revision, ...action })
   return out({ revision: result.revision, documents: result.docs.length })
 }
-async function runSession({ op, a, b, c, d }) {
+async function runSession({ op, a }) {
   const service = connect()
-  const interfaces = c === '--interfaces' ? JSON.parse(fs.readFileSync(d, 'utf8').replace(/^\uFEFF/, '')) : undefined
-  return out(
-    await service('/local', {
-      op: op === 'run' ? 'start' : 'stop',
-      registry: true,
-      distributed: b === '--distributed',
-      resume: c === '--resume',
-      auditGrid: c === '--audit-grid' || (c === '--resume' && d === '--audit-grid'),
-      interfaces,
-      project: Number(a)
-    })
-  )
+  return out(await service('/local', { op: op === 'run' ? 'start' : 'stop', registry: true, project: Number(a) }))
 }
 async function sessionControl({ op, a }) {
   const service = connect()
@@ -389,14 +378,9 @@ const commands = {
     )
     if (!submission) throw Error('Select a submitted version.')
     const { session, version, digest } = submission
-    const approved = r.events.findLast(
-      e => e.type === 'Tests approved' && e.session === session && e.milestone === submission.milestone
-    )
+    const approved = r.events.findLast(e => e.type === 'Tests approved' && e.session === session)
     if (!approved) throw Error('This session has no approved executable tests.')
-    const suite = fs.readFileSync(
-        storage.suite(a, session, approved.final ? undefined : approved.milestone, approved.challenge),
-        'utf8'
-      ),
+    const suite = fs.readFileSync(storage.suite(a, session), 'utf8'),
       html = fs.readFileSync(storage.artifact(a, session, version), 'utf8')
     if (checks.hash(suite) !== approved.suiteHash || checks.hash(html) !== digest)
       throw Error('Test suite or artifact mismatch.')

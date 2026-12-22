@@ -7,7 +7,7 @@
 // code under test. It keeps private copies of every built-in it needs for assertions and
 // never iterates, destructures or reads a missing index of the test data. Page code that
 // later patches a prototype therefore cannot observe the steps or the expected values.
-module.exports = function harness(index, key, steps, inspect, offset, invertLast) {
+module.exports = function harness(index, key, steps, offset) {
   'use strict'
   const call = Reflect.apply
   const send = parent.postMessage.bind(parent),
@@ -165,31 +165,6 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
             last = steps[total - 1]
           try {
             if (loadError) throw Fail(loadError)
-            if (inspect) {
-              // Inspection reports what the page renders. Nothing here is secret.
-              if (!document.body?.innerText.trim() && !document.querySelector('canvas,svg,button,input,img'))
-                throw Fail('Empty pilot')
-              const seen = new Map()
-              for (const node of document.querySelectorAll('body,body *')) {
-                if (node.matches('script,style,template,noscript')) continue
-                const tag = node.localName
-                const key = node.id
-                  ? '#' + CSS.escape(node.id)
-                  : node.classList.length
-                    ? '.' + CSS.escape(node.classList[0])
-                    : tag
-                if (seen.has(key) || seen.size >= 60 || key.length > 100) continue
-                seen.set(key, {
-                  selector: key,
-                  tag,
-                  visible: visible(node),
-                  count: document.querySelectorAll(key).length,
-                  text: node.children.length ? '' : node.textContent.trim().slice(0, 55)
-                })
-              }
-              send({ index, key, passed: true, observations: [...seen.values()] }, '*')
-              return
-            }
             // Observe the final assertion through the action sequence. Only failures
             // expose this short trace, so the author can localize the first wrong state.
             const kind = last[0],
@@ -265,7 +240,7 @@ module.exports = function harness(index, key, steps, inspect, offset, invertLast
               if (op === 'remember' || op === 'unchanged') {
                 const current = v === 'count' ? count(nodes) : content(el)
                 if (op === 'remember') baseline = current
-                else if (invertLast && at === total ? baseline === current : baseline !== current) {
+                else if (baseline !== current) {
                   assertionStep = at
                   throw Fail(selector + ' baseline ' + baseline + ' observed ' + current)
                 }

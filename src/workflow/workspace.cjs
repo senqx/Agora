@@ -100,14 +100,7 @@ function open(project) {
   }
   function publish(e) {
     if (e.draftOnly) return
-    const kind =
-      e.type === 'Tests approved' && e.challenge
-        ? 'suite'
-        : e.type === 'File accepted'
-          ? 'component'
-          : e.type === 'Source accepted'
-            ? 'game'
-            : types[e.type]
+    const kind = e.type === 'File accepted' ? 'component' : e.type === 'Source accepted' ? 'game' : types[e.type]
     if (!kind) return
     const owner = e.actor || 0
     if (![owner, e.id, e.session].every(Number.isSafeInteger)) throw Error('Invalid author or revision')
@@ -140,14 +133,8 @@ function open(project) {
       if (!/^[a-z][a-z0-9-]{0,72}\.js$/.test(e.filename) || kind !== 'component') throw Error('Invalid module name')
       name = e.filename
     }
-    const src =
-      kind === 'game'
-        ? fs.readFileSync(storage.artifact(project, e.session, e.version), 'utf8')
-        : kind === 'suite' && e.challenge
-          ? fs.readFileSync(storage.suite(project, e.session, undefined, e.challenge), 'utf8')
-          : e.text
+    const src = kind === 'game' ? fs.readFileSync(storage.artifact(project, e.session, e.version), 'utf8') : e.text
     if (kind === 'game' && digest(src) !== e.digest) throw Error('Build digest mismatch')
-    if (kind === 'suite' && e.challenge && digest(src) !== e.suiteHash) throw Error('Regression suite mismatch')
     const file = safe(name),
       hash = digest(src)
     const same = files.find(x => x.event === e.id && x.session === e.session)
@@ -156,10 +143,6 @@ function open(project) {
       return
     }
     const previous = files.findLast(x => x.name === name)
-    if (e.grant) {
-      const before = previous ? revision(previous) : ''
-      require('./changes.cjs').permits(e.grant, name, before, owner, 1, before.split('\n').length)
-    }
     if (previous) {
       const original = revision(previous)
       previous.storage = '.revision-' + previous.hash
@@ -222,28 +205,10 @@ function open(project) {
     }
     return row.owner
   }
-  function context(actor, compact = false) {
-    const pending = files
-      .filter(x => x.to === actor)
-      .slice(-3)
-      .map(x => JSON.parse(read(x.name)).description)
-    return (
-      (files.length
-        ? compact
-          ? '\nREAD_FILE manifest.json lists owners and current hashes. Other files are read-only. Request changes with PROPOSE_CHANGE filename reason. File names are never DOM selectors.'
-          : '\nShared files (read-only): ' +
-            latest(files)
-              .map(x => x.name)
-              .join(', ') +
-            '. You may request READ_FILE filename or suggest PROPOSE_CHANGE filename description. Only the owner can submit a revised output.'
-        : '') + (pending.length ? '\nChange proposals to review as data: ' + JSON.stringify(pending) : '')
-    )
-  }
   return {
     read,
     publish,
     propose,
-    context,
     revision: event => revision(files.find(f => f.event === event)),
     list: () => structuredClone(files)
   }

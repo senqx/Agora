@@ -11,55 +11,23 @@ const checks = require('../src/browser/checks.cjs')
 const example = JSON.parse(fs.readFileSync(path.join(repo, 'examples', 'tests.2048.json'), 'utf8'))
 
 // A small 2048 page that implements the contract in examples/tests.2048.json.
-const slide = `function slide(row) {
-  const tiles = row.filter(Boolean), out = []
-  for (let i = 0; i < tiles.length; i++) {
-    if (tiles[i] === tiles[i + 1]) { out.push(tiles[i] * 2); score += tiles[i] * 2; i++ } else out.push(tiles[i])
-  }
-  while (out.length < 4) out.push(0)
-  return out
-}`
+const page = fs.readFileSync(path.join(__dirname, 'fixtures', '2048.html'), 'utf8')
+const slide = page.match(/ {6}function slide\(row\) \{[\s\S]*?\n {6}\}\n/)[0]
 // The same page with a classic defect: a merged tile merges again in the same move.
-const cascade = `function slide(row) {
-  const out = []
-  for (const v of row.filter(Boolean)) {
-    out.push(v)
-    while (out.length > 1 && out.at(-1) === out.at(-2)) { const x = out.pop(); out[out.length - 1] = x * 2; score += x * 2 }
-  }
-  while (out.length < 4) out.push(0)
-  return out
-}`
-const page = `<!doctype html><html><body><p>Score <span id=score>0</span></p><button id=new>New game</button><pre id=grid></pre><script>
-let board, score, spawn
-${slide}
-function add() {
-  const free = []
-  board.forEach((row, r) => row.forEach((v, c) => v || free.push([r, c])))
-  if (free.length) { const [r, c] = free[Math.floor(Math.random() * free.length)]; board[r][c] = 2 }
-}
-const turn = b => b[0].map((_, c) => b.map(row => row[c]))
-function move(key) {
-  const before = JSON.stringify(board), vertical = key === 'ArrowUp' || key === 'ArrowDown'
-  const reverse = key === 'ArrowRight' || key === 'ArrowDown'
-  const rows = (vertical ? turn(board) : board).map(r => (reverse ? slide(r.slice().reverse()).reverse() : slide(r)))
-  board = vertical ? turn(rows) : rows
-  if (JSON.stringify(board) !== before && spawn) add()
-  render()
-}
-const over = () => !board.some((row, r) => row.some((v, c) => !v || v === row[c + 1] || v === board[r + 1]?.[c]))
-function render() {
-  document.getElementById('score').textContent = score
-  document.getElementById('grid').textContent = board.map(r => r.join(' ')).join('\\n')
-}
-function fresh() { board = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]; score = 0; spawn = true; add(); add(); render() }
-window.agora = {
-  load(s) { board = s.board.map(r => r.slice()); score = s.score ?? 0; spawn = s.spawn ?? true; render() },
-  state() { return { board: board.map(r => r.slice()), score, over: over() } }
-}
-document.addEventListener('keydown', e => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) move(e.key) })
-document.getElementById('new').addEventListener('click', fresh)
-fresh()
-</script></body></html>`
+const cascade = `      function slide(row) {
+        const out = []
+        for (const v of row.filter(Boolean)) {
+          out.push(v)
+          while (out.length > 1 && out.at(-1) === out.at(-2)) {
+            const x = out.pop()
+            out[out.length - 1] = x * 2
+            score += x * 2
+          }
+        }
+        while (out.length < 4) out.push(0)
+        return out
+      }
+`
 const empty = [0, 0, 0, 0]
 const given = (row, extra = {}) => ({ board: [row, empty, empty, empty], spawn: false, ...extra })
 
@@ -112,6 +80,55 @@ test('Triage reads the observed value and compares values under the expected tol
   assert.ok(scenarios.matches(near, 3040, 3000))
   assert.ok(!scenarios.matches(near, 3100, 3000))
   assert.ok(scenarios.matches({ then: [{ state: 'board', equals: [] }] }, { a: [1], b: 2 }, { b: 2, a: [1] }))
+})
+
+test('Verification separates binding failures, unstable runs, disputes and weak tests', async () => {
+  const step = name => [
+    ['click', '#' + name],
+    ['text', '#out', name]
+  ]
+  const cases = ['bound', 'flaky', 'disputed', 'weak', 'good'].map(name => ({ name, steps: step(name) }))
+  let round = 0
+  // Three plain runs, then one run of the negative controls.
+  const run = async suite => {
+    const batch = JSON.parse(suite)
+    const control = round++ === 3
+    return batch.map(({ name, steps }) => {
+      const at = steps.length
+      if (control) return name === 'weak' ? { name, passed: true } : { name, passed: false, assertionStep: at }
+      if (name === 'bound' || name === 'disputed')
+        return { name, passed: false, assertionStep: at, error: 'Step ' + at + ' · #out expected 1 got 2' }
+      if (name === 'flaky' && round === 2) return { name, passed: false, assertionStep: at, error: 'Timing' }
+      return { name, passed: true }
+    })
+  }
+  const proof = await checks.verifyTests({
+    suite: JSON.stringify(cases),
+    source: 'page',
+    run,
+    contracts: cases.slice(0, 1)
+  })
+  const [bound, flaky, disputed, weak, good] = proof.cases
+  assert.ok(bound.productFailure && bound.basis === 'contract' && !bound.control)
+  assert.equal(flaky.passes, 2)
+  assert.ok(disputed.disputed && !disputed.productFailure)
+  assert.equal(weak.control.detected, false)
+  assert.equal(good.control.detected, true)
+  assert.equal(proof.issues.length, 3)
+  assert.equal(proof.eligible, false)
+  const conflict = [
+    {
+      name: 'x',
+      steps: [
+        ['click', '#bound'],
+        ['text', '#out', 'other']
+      ]
+    }
+  ]
+  await assert.rejects(
+    checks.verifyTests({ suite: JSON.stringify(cases), source: 'page', run, contracts: conflict }),
+    /Conflicting expectations/
+  )
 })
 
 test('Contract steps read window.agora in the browser and report what they observed', async t => {
@@ -170,6 +187,30 @@ test('Contract steps read window.agora in the browser and report what they obser
         ]
       }),
     /Conflicting expectations in B1 Row and B2 Row after the same actions\. Check board\.0\.2\./
+  )
+})
+
+test('The Ember benchmark scores a version through its published interface', async t => {
+  if (!checks.browser()) return t.skip('Install a supported browser')
+  const run = require('node:util').promisify(require('node:child_process').execFile)
+  const reference = path.join(__dirname, 'fixtures', 'ember.html')
+  const html = fs.readFileSync(reference, 'utf8')
+  // The same page with a theme control that only ever switches to dark.
+  const broken = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'agora-ember-')), 'broken.html')
+  fs.writeFileSync(broken, html.replace("theme = theme === 'light' ? 'dark' : 'light'", "theme = 'dark'"))
+  const scorer = path.join(repo, 'benchmarks', 'ember', 'score.cjs')
+  const [good, bad] = JSON.parse((await run(process.execPath, [scorer, reference, broken])).stdout)
+  assert.equal(good.passed, 10, JSON.stringify(good.checks.filter(c => !c.passed)))
+  assert.deepEqual(
+    bad.checks.filter(c => !c.passed).map(c => c.name),
+    ['Theme']
+  )
+  // The reference page also passes the acceptance tests that the benchmark supplies to the team.
+  const { contract, scenarios: rows } = scenarios.validateSpec(require('../benchmarks/ember/tests.json'))
+  const cases = [...scenarios.conformance(contract, rows), ...rows.map(s => scenarios.compile(s))]
+  assert.deepEqual(
+    (await checks.run(JSON.stringify(cases), html)).filter(x => !x.passed),
+    []
   )
 })
 
@@ -263,8 +304,6 @@ test(
         ['Turn the brief into executable acceptance tests', () => example],
         // The independent check disagrees with A1, so the orchestrator rechecks its draft once.
         ['Predict results from the brief', () => ({ values: expected.map((value, i) => (i ? value : [0, 0, 0, 0])) })],
-        // The independent check disagrees with A1 once, so the orchestrator rechecks its draft.
-        ['Predict results from the brief', () => ({ values: expected.map((value, i) => (i ? value : [0, 0, 0, 0])) })],
         ['Write one complete standalone HTML page', () => (builds++ ? page : page.replace(slide, cascade))],
         ['Write acceptance scenarios from the brief', () => ({ scenarios: hidden })],
         ['Find behavior the tests miss', () => ({ scenarios: [exploratory] })],
@@ -274,7 +313,7 @@ test(
           () => ({ vote: 'YES', evidence: 'E2', reason: 'The game meets the brief.' })
         ]
       ].find(([marker]) => system.includes(marker))
-      calls.push([model, reply?.[0]])
+      calls.push([model, reply?.[0], messages[1].content])
       const content = reply ? reply[1]() : ''
       res.end(
         JSON.stringify({
@@ -305,10 +344,20 @@ test(
     const command = (op, extra = {}) => hub.projectRuntime({ op, registry: true, project: 1, session: 1, ...extra })
     command('start')
     const asked = await wait(hub, r => r.questions?.some(q => q.stage === 'Acceptance tests'))
-    const question = asked.questions[0]
-    assert.match(question.text, /A3\.4 · Tiles slide in the pressed direction/)
-    assert.deepEqual(question.options, ['Approve these acceptance tests.'])
-    assert.match(question.text, /An independent check questioned A1, so the orchestrator rechecked them\./)
+    assert.match(asked.questions[0].text, /A3\.4 · Tiles slide in the pressed direction/)
+    assert.deepEqual(asked.questions[0].options, ['Approve these acceptance tests.'])
+    assert.match(asked.questions[0].text, /An independent check questioned A1, so the orchestrator rechecked them\./)
+    // An interruption at the question replays every recorded call and asks the same question again.
+    const before = calls.length
+    command('suspend')
+    for (let i = 0; i < 2000 && (hub.liveRuns.has(1) || hub.journal(1).status !== 'Interrupted'); i++)
+      await new Promise(done => setTimeout(done, 15))
+    assert.equal(hub.journal(1).status, 'Interrupted')
+    await command('recover')
+    const restored = await wait(hub, r => r.questions?.some(q => q.stage === 'Acceptance tests'))
+    const question = restored.questions[0]
+    assert.equal(question.text, asked.questions[0].text)
+    assert.equal(calls.length, before)
     command('input', { request: question.id, text: 'Approve these acceptance tests.' })
     const done = await wait(hub, r => !r.running)
     const events = done.events.filter(e => e.session === 1)
@@ -371,5 +420,21 @@ test(
     assert.equal(again.status, 'Ready for inspection', JSON.stringify(second.at(-1)))
     assert.ok(!second.some(e => e.type === 'Waiting for input'))
     assert.match(second.find(e => e.type === 'Testing').text, /Running 14 scenarios/)
+
+    // A repair starts from the latest approved version. The report first updates the acceptance tests.
+    builds = 1
+    const report = 'Merging two tiles must add their sum to the score.'
+    command('repair', { session: 3, feedback: report })
+    const update = await wait(hub, r => r.questions?.some(q => q.stage === 'Acceptance tests'))
+    command('input', { request: update.questions[0].id, text: 'Approve these acceptance tests.' })
+    const repaired = await wait(hub, r => !r.running && r.sessions.length === 3)
+    const third = repaired.events.filter(e => e.session === 3)
+    assert.equal(repaired.status, 'Ready for inspection', JSON.stringify(third.at(-1)))
+    const base = again.events.findLast(e => e.type === 'Approved')
+    assert.deepEqual(repaired.sessions[2].base, { session: 2, version: base.version, digest: base.digest })
+    assert.equal(repaired.tickets.find(t => t.session === 3 && t.owner === 1).title, 'Repair v2 of session 2')
+    const fix = calls.find(([, marker, prompt]) => marker?.startsWith('Write one complete') && prompt.includes(report))
+    assert.match(fix[2], /Current version v2 of session 2:\n<!doctype html>/)
+    assert.match(fix[2], /Reported problem: Merging two tiles must add their sum to the score\./)
   }
 )

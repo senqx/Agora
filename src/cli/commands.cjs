@@ -9,7 +9,7 @@ const groups = {
     add: ['NAME URL', 'Register a local /v1 provider.'],
     bind: [
       'NAME MODEL [TEAM [TARGET]]',
-      'Set the global or team default. TARGET can be an exact role, an agent like A01, A00 for the orchestrator or Implementation for eligible distributed work.'
+      'Set the global or team default. TARGET can be an exact role, an agent like A01 or A00 for the orchestrator.'
     ],
     unbind: [
       '[TEAM [TARGET]]',
@@ -51,9 +51,8 @@ const groups = {
   },
   'Work and review': {
     run: [
-      'PROJECT [--distributed [OPTIONS]]',
-      'Start work. Without options the task workflow runs. --distributed selects the legacy workflow with shared investigation. Add --interfaces FILE.json for component contracts, or --resume for legacy integration reuse and --audit-grid for the experimental grid task. Use recover to resume an interruption.',
-      4
+      'PROJECT',
+      'Start a session. The team agrees on acceptance tests with you, then builds, tests and reviews. Use recover to resume an interruption.'
     ],
     status: ['PROJECT', 'Show progress, model requests, disputes and questions. Pipes receive the full JSON snapshot.'],
     watch: [
@@ -70,7 +69,10 @@ const groups = {
       'PROJECT',
       'Cancel the session. Use suspend to keep a recoverable checkpoint. On an interrupted project this discards the saved interruption.'
     ],
-    repair: ['PROJECT REPORT', 'Submit a quoted bug report.'],
+    repair: [
+      'PROJECT REPORT',
+      'Start a session that fixes the latest approved version. Quote the steps, expected result and actual behavior.'
+    ],
     chain: ['PROJECT', 'Inspect the activity chain.'],
     history: ['PROJECT [KEY]', 'List or open archived activity.'],
     check: ['PROJECT [SESSION [VERSION]]', 'Rerun the approved tests locally.'],
@@ -152,11 +154,11 @@ function help(command, json = false) {
 }
 function validate(op, values) {
   const [a, b, c, d] = values
-  const [syntax, , max] = commands[op]
+  const [syntax] = commands[op]
   const fields = syntax ? syntax.split(' ') : []
   const min = syntax.split('[')[0].trim().split(' ').filter(Boolean).length
   const fail = () => invalid('Invalid ' + op + ' options. Use node agora.cjs ' + usage(op))
-  if (values.length < min || values.length > (max ?? fields.length)) fail()
+  if (values.length < min || values.length > fields.length) fail()
   for (const [i, value] of values.entries()) {
     const key = fields[i]?.replace(/[[\]]/g, '')
     if (['PROJECT', 'TEAM', 'REQUEST', 'SESSION', 'VERSION'].includes(key)) {
@@ -168,10 +170,7 @@ function validate(op, values) {
       if (!value.trim() && key !== 'CRITERIA') fail()
       continue
     }
-    if (
-      !value.trim() ||
-      (value.startsWith('--') && !['run', 'team-new', 'launch', 'smoke', 'import', 'tests'].includes(op))
-    )
+    if (!value.trim() || (value.startsWith('--') && !['team-new', 'launch', 'smoke', 'import', 'tests'].includes(op)))
       fail()
   }
   if (op === 'launch' && b && b !== '--reviewed') fail()
@@ -192,18 +191,6 @@ function validate(op, values) {
   )
     fail()
   if (op === 'public' && a && (!['start', 'start-gpu', 'stop'].includes(a) || !b)) fail()
-  if (
-    op === 'run' &&
-    b &&
-    !(
-      b === '--distributed' &&
-      (!c ||
-        (c === '--interfaces' && d) ||
-        (c === '--resume' && (!d || d === '--audit-grid')) ||
-        (c === '--audit-grid' && !d))
-    )
-  )
-    fail()
 }
 function parse(argv) {
   const [name, ...values] = argv
