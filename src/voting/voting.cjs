@@ -950,7 +950,6 @@ module.exports = {
   message,
   anonymous,
   mix,
-  verifiedClaims,
   reviewClaims,
   testCards,
   examples,

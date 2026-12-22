@@ -31,7 +31,7 @@ node agora.cjs help run --json
 | `serve` | Start the local service and Team Hub. |
 | `models [--json]` | List model IDs from each provider. |
 | `add NAME URL` | Register a local /v1 provider. |
-| `bind NAME MODEL [TEAM [TARGET]]` | Set the global or team default. TARGET can be an exact role, an agent like A01, A00 for the orchestrator or Implementation for eligible distributed work. |
+| `bind NAME MODEL [TEAM [TARGET]]` | Set the global or team default. TARGET can be an exact role, an agent like A01 or A00 for the orchestrator. |
 | `unbind [TEAM [TARGET]]` | Remove one binding. With no arguments this clears the global default. A team ID alone clears its default. |
 | `remove NAME` | Remove an unused provider. |
 | `bridge ADAPTER [PORT]` | Run a trusted local adapter. |
@@ -62,14 +62,14 @@ node agora.cjs help run --json
 
 | Command after `node agora.cjs` | Effect |
 | --- | --- |
-| `run PROJECT [--distributed [OPTIONS]]` | Start work. Without options the task workflow runs. --distributed selects the legacy workflow with shared investigation. Add --interfaces FILE.json for component contracts, or --resume for legacy integration reuse and --audit-grid for the experimental grid task. Use recover to resume an interruption. |
+| `run PROJECT` | Start a session. The team agrees on acceptance tests with you, then builds, tests and reviews. Use recover to resume an interruption. |
 | `status PROJECT [--json]` | Show progress, model requests, disputes and questions. Pipes receive the full JSON snapshot. |
 | `watch PROJECT [--json]` | Follow progress until the session ends. Ctrl+C only stops watching. --json prints one object per update. |
 | `disputes PROJECT [--json]` | Show decisions resolved independently, by a team-approved orchestrator proposal, by you, or still pending. |
 | `pause PROJECT` | Pause in memory. Use resume in the same process. |
 | `resume PROJECT` | Continue a paused session. |
 | `stop PROJECT` | Cancel the session. Use suspend to keep a recoverable checkpoint. On an interrupted project this discards the saved interruption. |
-| `repair PROJECT REPORT` | Submit a quoted bug report. |
+| `repair PROJECT REPORT` | Start a session that fixes the latest approved version. Quote the steps, expected result and actual behavior. |
 | `chain PROJECT` | Inspect the activity chain. |
 | `history PROJECT [KEY]` | List or open archived activity. |
 | `check PROJECT [SESSION [VERSION]]` | Rerun the approved tests locally. |
@@ -98,7 +98,7 @@ node agora.cjs help run --json
 ### IDs, files and prompts
 
 - `TEAM` starts at zero and may be reused after deletion. `PROJECT`, `SESSION`, `VERSION` and `REQUEST` are positive IDs. Read live IDs before acting. `TOKEN` is the proposal ID from the orchestrator. It is unrelated to provider credentials.
-- Use local UTF-8 JSON files for team definitions, cases and interfaces. The [team example](../examples/team.example.json) shows agent order and groups. Keep referenced `init.md` files under the team definition directory. Use [individual initialization](models.md#individual-initialization) to write scoped briefs.
+- Use local UTF-8 JSON files for team definitions, smoke cases and acceptance tests. The [team example](../examples/team.example.json) shows agent order and groups. Keep referenced `init.md` files under the team definition directory. Use [individual initialization](models.md#individual-initialization) to write scoped briefs.
 - `NAME` in `add` is a lowercase provider name. `URL` is an HTTP loopback base ending in `/v1`. `MODEL` is a case-sensitive provider ID. See [binding precedence](operator-guide.md#binding-example), [authentication](operator-guide.md#authentication) and [adapters](models.md#provider-and-adapter-contract).
 - For `assign-skill`, provide the saved filename and JSON such as `{"agents":[1],"groups":[],"roles":[]}`. Check the team’s current IDs before assigning. The [library guide](operations.md#library-and-storage) covers persistence and sharing.
 - `plugins TEAM` lists configured connectors. `off` disables one, `notify` sends outbound updates and `chat` enables supported inbound messages too. Use `answer` to allow binding replies to pending questions on supported private channels. Use `control` to also preview, approve and reject project proposals, including starting development. Configure credentials and sender restrictions first. [Communication plugins](plugins.md)
@@ -117,18 +117,16 @@ node agora.cjs smoke 0 stop
 
 These are alternatives. Use `assign` on a draft. Inspect suggested labels before testing. Distributed smoke tests need a registered executable check for every case. With neither flag, Agora chooses distributed review when all checks exist. See [case format and admission](models.md#before-launch).
 
-### Development variants
+### Sessions and acceptance tests
 
 ```sh
+node agora.cjs tests 1 examples/tests.2048.json
 node agora.cjs run 1
-node agora.cjs run 1 --distributed
-node agora.cjs run 1 --distributed --interfaces benchmarks/orbit/interfaces.json
-node agora.cjs run 1 --distributed --resume
-node agora.cjs run 1 --distributed --audit-grid
-node agora.cjs run 1 --distributed --resume --audit-grid
+node agora.cjs repair 1 "Steps, expected result and actual behavior"
+node agora.cjs tests 1 --clear
 ```
 
-Choose one command. Use the Orbit interface file only with the matching [Orbit benchmark](../benchmarks/orbit/README.md). Component contracts require an Implementation binding. The experimental grid and legacy resume paths have separate prerequisites. See [recovery](operator-guide.md#recovery) and [the experimental grid benchmark](operator-guide.md#experimental-grid-benchmark). Use `recover` for an interrupted live workflow.
+These are alternatives. Supply acceptance tests before the first `run` to skip the draft and approval step, or let the orchestrator draft them for your approval. `repair` continues from the latest approved version. `tests --clear` makes the next session draft new tests. [Formats](formats.md#acceptance-tests) describes the file. Use `recover` for an interrupted session.
 
 ### Privacy and transfer
 

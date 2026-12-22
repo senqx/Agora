@@ -108,7 +108,7 @@ Agora compiles each scenario into steps for the isolated browser runner. Every s
 | `["schema","agora","{…}"]` | Checks the whole state against a schema. |
 | `["text","#score","14"]`, `["visible","#over",true]`, `["count",".tile",2]` | Read the page. |
 
-A failure reads `Step 3 · board.0 expected [4,4,0,0] got [8,0,0,0]`. Older suites can also contain `fixture`, `swipe`, `attr`, `remember` and `unchanged` steps, which still run.
+A failure reads `Step 3 · board.0 expected [4,4,0,0] got [8,0,0,0]`. Suites saved by earlier versions can also contain `fixture`, `swipe`, `attr`, `remember` and `unchanged` steps, which `check` still runs.
 
 ## Agent replies
 
@@ -196,6 +196,4 @@ Task sessions use the activities `Acceptance tests`, `Implementation`, `Hidden t
 
 - Team definitions for `team-new`: [examples/team.example.json](../examples/team.example.json) and [individual initialization](models.md#individual-initialization).
 - Smoke test cases: [before launch](models.md#before-launch).
-- Component interfaces and legacy test cases for `run --distributed`: [reproducible input checks](workflow.md#reproducible-input-checks) and [executable challenges](workflow.md#executable-challenges).
-- Legacy agent commands `WAIT_FOR_INPUT`, `BLOCKED` and `WRITE_NOTE`: [monitoring a team](workflow.md#monitoring-a-team), [blocker ownership](workflow.md#blocker-ownership) and [planning](workflow.md#planning-feedback-and-skills).
 - Model provider adapters: [provider and adapter contract](models.md#provider-and-adapter-contract).

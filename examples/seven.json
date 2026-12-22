@@ -11,7 +11,7 @@
   "agents": [
     {
       "role": "Engineer",
-      "brief": "Build the smallest working pilot. Preserve working behavior and use precise source edits for repairs."
+      "brief": "Build the smallest page that passes every scenario. Preserve working behavior when repairing a version."
     },
     {
       "role": "Engineer",

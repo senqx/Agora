@@ -388,6 +388,20 @@ test(
     assert.ok(skilled.length > 0)
     assert.ok(skilled.every(c => !c.system.includes('All supplied documents')))
 
+    // Idle agents can change models with a handoff note. The note reaches that agent's next build.
+    const binding = (who, body) => (body ? post('/teams/0/models/' + who, body) : fetch(url + '/teams/0/models/' + who))
+    const info = await (await binding(1)).json()
+    assert.equal(info.current.model, 'alpha')
+    assert.deepEqual(info.context.skills, ['review.md'])
+    assert.ok(info.context.recent.some(x => x.kind === 'Approved'))
+    const note = await (await binding(1, { action: 'draft', stamp: info.stamp })).json()
+    assert.equal(note.notes, 'Keep moves deterministic.')
+    const change = { action: 'switch', stamp: info.stamp, notes: note.notes, provider: 'fixture', model: 'beta' }
+    assert.equal((await binding(1, { ...change, model: 'missing' })).status, 400)
+    assert.equal((await binding(1, change)).status, 200)
+    assert.equal((await binding(1, change)).status, 400)
+    assert.equal((await (await fetch(url + '/team/0/state')).json()).modelMap[1].model, 'beta')
+
     // A repair from chat continues from the approved version once the updated tests are approved.
     const fix = await message('The score disappears after a reload. Please fix it.', 1)
     assert.equal(fix.proposal.op, 'repair')
@@ -399,19 +413,11 @@ test(
     const approved = journal.events.find(e => e.type === 'Approved' && e.session === 1)
     assert.deepEqual(journal.sessions[1].base, { session: 1, version: 1, digest: approved.digest })
     assert.equal(answers.length, 0)
-
-    // Idle agents can change models with a handoff note.
-    const binding = (who, body) => (body ? post('/teams/0/models/' + who, body) : fetch(url + '/teams/0/models/' + who))
-    const info = await (await binding(1)).json()
-    assert.equal(info.current.model, 'alpha')
-    assert.deepEqual(info.context.skills, ['review.md'])
-    const note = await (await binding(1, { action: 'draft', stamp: info.stamp })).json()
-    assert.equal(note.notes, 'Keep moves deterministic.')
-    const change = { action: 'switch', stamp: info.stamp, notes: note.notes, provider: 'fixture', model: 'beta' }
-    assert.equal((await binding(1, { ...change, model: 'missing' })).status, 400)
-    assert.equal((await binding(1, change)).status, 200)
-    assert.equal((await binding(1, change)).status, 400)
-    assert.equal((await (await fetch(url + '/team/0/state')).json()).modelMap[1].model, 'beta')
+    const noted = calls.filter(c =>
+      c.prompt.includes('Handoff note from your previous model:\nKeep moves deterministic.')
+    )
+    assert.ok(noted.length > 0)
+    assert.ok(noted.every(c => c.system.startsWith('You are A1,')))
 
     // Projects and teams respect confirmation, revisions and the team limit.
     const listed = (await (await fetch(url + '/projects')).json())[0]

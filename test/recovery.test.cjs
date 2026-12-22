@@ -817,7 +817,6 @@ test('Compact ballots require a real citation and preserve objections, uncertain
   assert.equal(verbose.yes, true)
 })
 
-
 test('Consensus counts abstentions against the full roster and preserves prior rules', () => {
   function accepts(size, yes, last = 'UNCERTAIN', version = 'consensus-v2') {
     const ballots = Array.from({ length: size }, (_, index) => ({
@@ -1294,7 +1293,6 @@ test('No generated storage path leaves the data folder', t => {
   }
   assert(accepted > 50)
 })
-
 
 test('Generated journals never offer a control that contradicts the session state', () => {
   const random = seeded(23)

@@ -121,18 +121,14 @@ For comparisons, record the commit, policy, model assignments, concurrency limit
 
 | Experiment | Voters | What to compare |
 | --- | ---: | --- |
-| [Ember Tiles](benchmarks/ember/README.md) | 6 reviewers + 1 author | Compare pilot quality and correction regressions on the same ten checks using GPT, Claude or local models. |
-| [Estuary](benchmarks/estuary/README.md) | 21 | Run the same brief in isolated workspaces and compare results across models. |
-| [Orbit](benchmarks/orbit/README.md) | 15 | Inspect staged development, specialist roles and the effect of a predefined division of work. |
-
-> [!WARNING]
-> Run Orbit in a separate installation. Its setup and reset commands remove matching idle benchmark data.
+| [Ember Tiles](benchmarks/ember/README.md) | 6 reviewers + 1 author | Give every condition the same acceptance tests and compare each version on ten private checks using GPT, Claude or local models. |
+| [Tideglass](benchmarks/tideglass/README.md) | 21 | Watch a scripted, offline demonstration of a large team in the browser. It uses no model. |
 
 ## Help and development
 
 - [User guide](docs/user-guide.md) · [Every CLI command](docs/cli.md) · [Quick guide for AI assistants](docs/ai-guide.md)
 - [Operator guide](docs/operator-guide.md) · [Models and providers](docs/models.md) · [Operations and audit](docs/operations.md) · [Chat plugins](docs/plugins.md) · [Troubleshooting](docs/operations.md#troubleshooting)
-- [Voting rules](docs/voting.md) · [Correction rules](docs/corrections.md) · [Decisions and recovery](docs/decisions-and-recovery.md)
+- [How a team works](docs/workflow.md) · [Formats](docs/formats.md) · [Voting rules](docs/voting.md) · [Decisions and recovery](docs/decisions-and-recovery.md)
 - [Core decisions and trade-offs](docs/core-decisions.md) · Why Agora uses this workflow and where it can fail
 - Run `node agora.cjs --help`, `node agora.cjs help run` or `node agora.cjs --help --json` in the installed version.
 - [Contributing and running tests](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)

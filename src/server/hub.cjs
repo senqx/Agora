@@ -23,6 +23,7 @@ const plugins = require('../chat/plugins.cjs')
 const assistant = require('../chat/chat.cjs')
 const voting = require('../voting/voting.cjs')
 const projectFiles = require('../workflow/workspace.cjs')
+const scenarios = require('../workflow/scenarios.cjs')
 const checks = require('../browser/checks.cjs')
 // Loaded on use so that a test can replace the development worker.
 const worker = () => require('../workflow/tasks.cjs')
@@ -723,7 +724,7 @@ function createHub({ host, instance, pages }) {
       if (c.tests === null) fs.rmSync(testsFile(p.id), { force: true })
       else {
         const spec = { contract: c.tests?.contract, scenarios: c.tests?.scenarios }
-        require('../workflow/scenarios.cjs').validateSpec(spec)
+        scenarios.validateSpec(spec)
         atomic(testsFile(p.id), spec)
       }
       record(c.tests === null ? 'Acceptance tests cleared' : 'Acceptance tests replaced')
@@ -1171,12 +1172,19 @@ function createHub({ host, instance, pages }) {
         repairRole: meta.repairRole || 0,
         model: meta.model || 'Local model'
       }
+      // Notes written when an agent's model changed. Each reaches only that agent's work prompts.
+      const handoffs = {}
+      for (const a of actors) {
+        const notes = assignments.memory(view, a, config)?.notes
+        if (notes) handoffs[a.id] = notes
+      }
       recovery.checkpoint(
         r,
         session,
         {
           managerBrief: view.managerBrief,
           availableSkills: assignments.teamSkills(view),
+          handoffs,
           tests: storage.readJson(testsFile(p.id), null)
         },
         profile
@@ -1226,6 +1234,7 @@ function createHub({ host, instance, pages }) {
       write,
       tests: saved.tests,
       skills: saved.availableSkills,
+      handoffs: saved.handoffs,
       keepTests: spec => atomic(testsFile(p.id), spec),
       askUser,
       signal: controller.signal,
