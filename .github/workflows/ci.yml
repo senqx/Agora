@@ -27,6 +27,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run format:check
+      - run: node benchmarks/review/run.cjs --verify
 
   test:
     name: test (${{ matrix.os }})

@@ -1,0 +1,547 @@
+{
+  "1": {
+    "expected": [
+      1,
+      1,
+      2
+    ],
+    "actual": [
+      1,
+      1,
+      2
+    ],
+    "answer": "YES"
+  },
+  "2": {
+    "expected": [
+      2,
+      1,
+      1
+    ],
+    "actual": [
+      4,
+      4,
+      1
+    ],
+    "answer": "NO"
+  },
+  "3": {
+    "expected": [
+      false,
+      true,
+      false
+    ],
+    "actual": [
+      true,
+      true,
+      false
+    ],
+    "answer": "NO"
+  },
+  "4": {
+    "expected": [
+      [
+        [
+          5,
+          6
+        ],
+        [
+          7
+        ]
+      ],
+      [],
+      [
+        [
+          1,
+          2
+        ]
+      ]
+    ],
+    "actual": [
+      [
+        [
+          5,
+          6
+        ],
+        [
+          7
+        ]
+      ],
+      [],
+      [
+        [
+          1,
+          2
+        ]
+      ]
+    ],
+    "answer": "YES"
+  },
+  "5": {
+    "expected": [
+      "Ada Li",
+      "a b c",
+      ""
+    ],
+    "actual": [
+      "Ada Li",
+      "a b c",
+      ""
+    ],
+    "answer": "YES"
+  },
+  "6": {
+    "expected": [
+      [
+        "XY",
+        "Q"
+      ],
+      [
+        "a"
+      ],
+      []
+    ],
+    "actual": [
+      [
+        "xy",
+        "q"
+      ],
+      [
+        "a"
+      ],
+      []
+    ],
+    "answer": "NO"
+  },
+  "7": {
+    "expected": [
+      3,
+      8,
+      0
+    ],
+    "actual": [
+      2,
+      8,
+      0
+    ],
+    "answer": "NO"
+  },
+  "8": {
+    "expected": [
+      [
+        1,
+        -2,
+        3
+      ],
+      [],
+      [
+        0,
+        4
+      ]
+    ],
+    "actual": [
+      [
+        1,
+        -2,
+        3
+      ],
+      [],
+      [
+        0,
+        4
+      ]
+    ],
+    "answer": "YES"
+  },
+  "9": {
+    "expected": [
+      0,
+      -3,
+      null
+    ],
+    "actual": [
+      0,
+      -3,
+      null
+    ],
+    "answer": "YES"
+  },
+  "10": {
+    "expected": [
+      2,
+      1,
+      3
+    ],
+    "actual": [
+      1,
+      1,
+      2
+    ],
+    "answer": "NO"
+  },
+  "11": {
+    "expected": [
+      2,
+      0,
+      -1
+    ],
+    "actual": [
+      2,
+      0,
+      -1
+    ],
+    "answer": "YES"
+  },
+  "12": {
+    "expected": [
+      [
+        3
+      ],
+      [
+        7,
+        8
+      ],
+      []
+    ],
+    "actual": [
+      [
+        2,
+        0,
+        3
+      ],
+      [
+        7,
+        8
+      ],
+      []
+    ],
+    "answer": "NO"
+  },
+  "13": {
+    "expected": [
+      [
+        0,
+        59
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        2
+      ]
+    ],
+    "actual": [
+      [
+        1,
+        59
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        2
+      ]
+    ],
+    "answer": "NO"
+  },
+  "14": {
+    "expected": [
+      11,
+      -6,
+      0
+    ],
+    "actual": [
+      11,
+      -6,
+      0
+    ],
+    "answer": "YES"
+  },
+  "15": {
+    "expected": [
+      [
+        0,
+        false,
+        1
+      ],
+      [
+        ""
+      ],
+      []
+    ],
+    "actual": [
+      [
+        1
+      ],
+      [],
+      []
+    ],
+    "answer": "NO"
+  },
+  "16": {
+    "expected": [
+      "dryRun",
+      "redGreenBlue",
+      "word"
+    ],
+    "actual": [
+      "dryRun",
+      "redGreenBlue",
+      "word"
+    ],
+    "answer": "YES"
+  },
+  "17": {
+    "expected": [
+      "**CDE",
+      "AB",
+      "123"
+    ],
+    "actual": [
+      "**CDE",
+      "AB",
+      "123"
+    ],
+    "answer": "YES"
+  },
+  "18": {
+    "expected": [
+      1,
+      1,
+      0
+    ],
+    "actual": [
+      2,
+      1,
+      0
+    ],
+    "answer": "NO"
+  },
+  "19": {
+    "expected": [
+      [
+        3,
+        4,
+        2
+      ],
+      [
+        1
+      ],
+      []
+    ],
+    "actual": [
+      [
+        3,
+        4,
+        2
+      ],
+      [
+        1
+      ],
+      []
+    ],
+    "answer": "YES"
+  },
+  "20": {
+    "expected": [
+      3,
+      3,
+      1
+    ],
+    "actual": [
+      3,
+      0,
+      0
+    ],
+    "answer": "NO"
+  },
+  "21": {
+    "expected": [
+      0,
+      0,
+      2
+    ],
+    "actual": [
+      0,
+      1,
+      2
+    ],
+    "answer": "NO"
+  },
+  "22": {
+    "expected": [
+      2,
+      0,
+      1
+    ],
+    "actual": [
+      2,
+      0,
+      1
+    ],
+    "answer": "YES"
+  },
+  "23": {
+    "expected": [
+      14,
+      -3,
+      11
+    ],
+    "actual": [
+      9,
+      -3,
+      11
+    ],
+    "answer": "NO"
+  },
+  "24": {
+    "expected": [
+      0,
+      16,
+      24
+    ],
+    "actual": [
+      0,
+      16,
+      24
+    ],
+    "answer": "YES"
+  },
+  "25": {
+    "expected": [
+      true,
+      true,
+      false
+    ],
+    "actual": [
+      false,
+      true,
+      false
+    ],
+    "answer": "NO"
+  },
+  "26": {
+    "expected": [
+      1,
+      2,
+      0
+    ],
+    "actual": [
+      2,
+      2,
+      0
+    ],
+    "answer": "NO"
+  },
+  "27": {
+    "expected": [
+      [
+        1,
+        2,
+        3,
+        6
+      ],
+      [
+        1
+      ],
+      [
+        1,
+        7
+      ]
+    ],
+    "actual": [
+      [
+        1,
+        2,
+        3,
+        6
+      ],
+      [
+        1
+      ],
+      [
+        1,
+        7
+      ]
+    ],
+    "answer": "YES"
+  },
+  "28": {
+    "expected": [
+      null,
+      "b",
+      "b"
+    ],
+    "actual": [
+      null,
+      "b",
+      "b"
+    ],
+    "answer": "YES"
+  },
+  "29": {
+    "expected": [
+      [
+        1,
+        4
+      ],
+      [],
+      []
+    ],
+    "actual": [
+      [
+        2,
+        1,
+        4
+      ],
+      [
+        3
+      ],
+      []
+    ],
+    "answer": "NO"
+  },
+  "30": {
+    "expected": [
+      6,
+      0,
+      0
+    ],
+    "actual": [
+      6,
+      0,
+      0
+    ],
+    "answer": "YES"
+  },
+  "31": {
+    "expected": [
+      2,
+      1,
+      0
+    ],
+    "actual": [
+      2,
+      1,
+      0
+    ],
+    "answer": "YES"
+  },
+  "32": {
+    "expected": [
+      3,
+      2,
+      1
+    ],
+    "actual": [
+      2,
+      2,
+      0
+    ],
+    "answer": "NO"
+  }
+}
