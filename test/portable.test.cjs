@@ -90,10 +90,16 @@ test('Dispute counts separate independent evidence, ratified proposals, user dir
 })
 test('The optional public catalog uses current model IDs', () => {
   const catalog = require('../src/models/public-models.cjs')
+  const models = catalog.list()
   assert.deepEqual(
-    catalog.list().map(m => m.id),
-    ['qwen27', 'gemma31']
+    models.map(m => m.id),
+    ['qwen38', 'gemma26', 'gemma31', 'r1qa7', 'r1qa32']
   )
+  assert.deepEqual(
+    models.filter(m => m.optional).map(m => m.id),
+    ['r1qa7', 'r1qa32']
+  )
+  assert(models.every(m => m.title && m.role && m.description && m.ram >= 16 && m.size > 0))
   assert.throws(() => catalog.start('qwen08'), /Unknown public model/)
 })
 
@@ -577,4 +583,26 @@ test('Sandbox optimizer accepts targets below the research goal', () => {
   }
   for (const goal of [0, 60, 95, 100]) validatePlan({ ...config, goal })
   for (const goal of [-1, 101]) assert.throws(() => validatePlan({ ...config, goal }))
+})
+
+test('Offline startup refuses a missing managed model before provisioning', async t => {
+  const { load } = installation(t)
+  const catalog = load('public-models')
+  const original = process.env.AGORA_OFFLINE
+  try {
+    process.env.AGORA_OFFLINE = '1'
+    catalog.start('gemma26')
+  } finally {
+    if (original === undefined) delete process.env.AGORA_OFFLINE
+    else process.env.AGORA_OFFLINE = original
+  }
+  for (let i = 0; i < 100; i++) {
+    const m = catalog.list().find(x => x.id === 'gemma26')
+    if (m.phase === 'Failed') {
+      assert.match(m.error, /Offline startup requires .*gguf/)
+      return
+    }
+    await wait(25)
+  }
+  assert.fail('No offline diagnostic')
 })

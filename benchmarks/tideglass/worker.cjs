@@ -32,56 +32,8 @@ function testEngine(code, index) {
   if (result.checks.length !== 2) throw Error('Missing independent check ' + index)
   return result
 }
-function browser(html) {
-  const { execFileSync } = require('node:child_process')
-  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'agora-tide-'))
-  try {
-    // Use the same detection as the rest of Agora. AGORA_CHROME is the older name for AGORA_BROWSER.
-    const legacy = process.env.AGORA_CHROME
-    const exe =
-      require('../../src/browser/checks.cjs').browser() ||
-      (legacy && path.isAbsolute(legacy) && fs.existsSync(legacy) ? legacy : null)
-    if (!exe) throw Error('Set AGORA_BROWSER to the absolute path of Chrome, Chromium or Edge.')
-    const file = path.join(dir, 'trial.html')
-    fs.writeFileSync(
-      file,
-      html.replace(
-        '</body>',
-        () =>
-          '<script>' +
-          read('browser-check.js').replace('__WIN__', read('win.json').replace(/^\uFEFF/, '')) +
-          '</script></body>'
-      )
-    )
-    const views = []
-    for (const size of ['1280,850', '390,844']) {
-      const out = execFileSync(
-        exe,
-        [
-          '--headless=new',
-          '--disable-gpu',
-          '--no-first-run',
-          '--disable-background-networking',
-          '--user-data-dir=' + path.join(dir, 'profile'),
-          '--window-size=' + size,
-          '--virtual-time-budget=4300',
-          '--dump-dom',
-          require('node:url').pathToFileURL(file).href + '?seed=123'
-        ],
-        { encoding: 'utf8', windowsHide: true, timeout: 26000, maxBuffer: 4e6, stdio: ['ignore', 'pipe', 'pipe'] }
-      )
-      const result = out.match(/data-check="([^"]+)"/)?.[1]
-      assert.equal(result, 'pass', size + ' browser test ' + result)
-      views.push(size)
-    }
-    return views
-  } finally {
-    try {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
-    } catch {}
-  }
-}
-function handle(msg) {
+const browser = require('./verify.cjs')
+async function handle(msg) {
   const { kind, data, from } = msg
   if (kind === 'init') {
     assert.equal(data.person.id, id)
@@ -252,7 +204,7 @@ function handle(msg) {
     if (id === 21) {
       let views
       try {
-        views = browser(candidate.html)
+        views = await browser(candidate.html, read)
       } catch (e) {
         return { id, yes: false, check: 'Browser acceptance', hash: candidate.hash, reason: e.message.slice(0, 300) }
       }
@@ -298,14 +250,14 @@ function handle(msg) {
   }
   throw Error('Unknown worker instruction')
 }
-parentPort.on('message', msg => {
+parentPort.on('message', async msg => {
   try {
     if (msg.relay) {
       const { payload, hash } = msg
       assert.equal(digest(JSON.stringify(payload)), hash)
       return parentPort.postMessage({ reply: msg.reply, payload, hash })
     }
-    parentPort.postMessage({ reply: msg.reply, value: handle(msg) })
+    parentPort.postMessage({ reply: msg.reply, value: await handle(msg) })
   } catch (e) {
     parentPort.postMessage({ reply: msg.reply, error: e.message.slice(0, 700) })
   }

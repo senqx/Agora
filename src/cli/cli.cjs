@@ -65,7 +65,7 @@ const commands = {
     console.log(
       found
         ? 'Browser detected for automated checks.'
-        : 'Browser checks require Chrome, Chromium or Edge. Set AGORA_BROWSER to the executable path.'
+        : 'Browser checks require Firefox, Chrome, Chromium or Edge. Set AGORA_BROWSER to the executable path.'
     )
     if (process.env.AGORA_BROWSER && found !== process.env.AGORA_BROWSER)
       console.log('AGORA_BROWSER is set but is not an absolute path to an executable file. It is not in use.')

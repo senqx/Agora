@@ -439,3 +439,48 @@ test('visible checks verify a state transition, including ancestor opacity', asy
   assert.equal(failed.passed, false)
   assert.match(failed.error, /load true -> click button false/)
 })
+
+test('Tideglass verifies both viewport sizes in the selected browser', async t => {
+  const checks = require('../src/browser/checks.cjs')
+  if (!checks.browser()) return t.skip('Install a supported browser')
+  const verify = require('../benchmarks/tideglass/verify.cjs')
+  const read = name => fs.readFileSync(path.join(repo, 'benchmarks', 'tideglass', 'fixtures', name), 'utf8')
+  const html = read('bench-game.html').replace(
+    '<script src="bench-engine.js"></script>',
+    () => '<script>' + read('bench-engine.js') + '</script>'
+  )
+  assert.deepEqual(await verify(html, read), ['1280,850', '390,844'])
+})
+
+test('Model suggestions keep QA optional and cannot start offline downloads on a narrow screen', async t => {
+  const checks = require('../src/browser/checks.cjs')
+  if (!checks.browser()) return t.skip('Install a supported browser')
+  const catalog = require('../src/models/public-models.cjs')
+    .list()
+    .map(m => ({ ...m, offline: true, installed: false, loaded: false }))
+  const css = fs.readFileSync(path.join(repo, 'web/team-hub.html'), 'utf8').match(/<style>[\s\S]*?<\/style>/)[0]
+  const fragment = fs.readFileSync(path.join(repo, 'web/fragments/smoke.html'), 'utf8')
+  const shell =
+    css +
+    '<body class="dark"><section class="box" id="publicList"></section>' +
+    fragment +
+    '<script>const esc=String; const api=async()=>' +
+    JSON.stringify(catalog) +
+    ';publicCatalog().then(()=>document.body.dataset.fit=String(document.documentElement.scrollWidth<=innerWidth))</script>'
+  const suite = JSON.stringify([
+    {
+      name: 'Offline',
+      steps: [
+        ['count', '#publicList > .row', 3],
+        ['count', 'details button:disabled', 2],
+        ['count', 'details[open]', 0],
+        ['count', '#publicList a', 0],
+        ['attr', 'body', 'data-fit', 'true'],
+        ['click', 'summary'],
+        ['visible', '[data-public="r1qa7"]', true]
+      ]
+    }
+  ])
+  const [result] = await checks.run(suite, shell, undefined, { viewport: [360, 780] })
+  assert(result.passed, result.error)
+})

@@ -6,7 +6,7 @@ Measure how a team builds and corrects one game, using the [project](project.jso
 
 ## Prepare a clean installation
 
-Use a dedicated checkout for each condition. Pin the same commit on all of them. Install Git, Node.js 24, Chrome or Edge, and the authenticated Codex and Claude Code CLIs. In PowerShell 7, use the following commands. Run each terminal from the same checkout.
+Use a dedicated checkout for each condition. Pin the same commit on all of them. Install Git, Node.js 24, Firefox, Chrome or Edge, and the authenticated Codex and Claude Code CLIs. In PowerShell 7, use the following commands. Run each terminal from the same checkout.
 
 ```powershell
 git clone https://github.com/senqx/Agora.git Agora-mixed
