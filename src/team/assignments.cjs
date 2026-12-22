@@ -47,9 +47,10 @@ function memory(view, actor, cfg = registry.load()) {
   return { notes: m.notes, skills }
 }
 function recordsFor(a, records) {
+  // The work an agent did in the task workflow. Private ballots are never included.
   const allowed = a.id
-    ? ['Proposal', 'Design', 'Review', 'Diagnosis', 'Acceptance scenarios', 'Review findings']
-    : ['Objective', 'Assigned']
+    ? ['Task completed', 'Test drafted', 'Invalid tests', 'Draft retry', 'Triage', 'Approved']
+    : ['Objective', 'Acceptance scenarios', 'Direction applied']
   return records
     .flatMap(r => {
       if (a.id && !(r.actors || []).some(other => other.id === a.id && (other.pet ?? other.id) === (a.pet ?? a.id)))
@@ -60,15 +61,6 @@ function recordsFor(a, records) {
     })
     .sort((x, y) => x.time.localeCompare(y.time))
     .slice(-6)
-}
-function forRun(view, agents, previous, cfg) {
-  const outputs = {}
-  for (const a of agents) {
-    const prior = memory(view, a, cfg)
-    if (!prior) continue
-    outputs[a.id] = { ...prior, recent: previous?.events ? recordsFor(a, [previous]).slice(-2) : [] }
-  }
-  return outputs
 }
 async function update({ team, id, body, inspect, busy, complete }) {
   function read() {
@@ -138,4 +130,4 @@ async function update({ team, id, body, inspect, busy, complete }) {
   registry.save(cfg)
   return { ok: true }
 }
-module.exports = { teamSkills, mapping, overview, update, forRun, memory }
+module.exports = { teamSkills, mapping, overview, update, memory }

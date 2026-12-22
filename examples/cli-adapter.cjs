@@ -44,8 +44,9 @@ exports.chat = async ({ model, messages, response_format, max_tokens }, signal) 
       ? ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only',
         '-c', 'features.shell_tool=false', '-c', 'model_reasoning_effort="low"', '--model', model, '-']
       : ['-p', '--output-format', 'json', '--no-session-persistence', '--tools', '', '--effort', 'low', '--model', model]
-    // Compact ballots already specify all fields in the prompt. The CLI accepts text only.
-    const schema = response_format?.json_schema?.name === 'compact_ballot' ? undefined : response_format?.json_schema?.schema
+    // The CLI accepts text only, so the schema travels in the prompt. Ballot prompts
+    // describe each choice but not every field name.
+    const schema = response_format?.json_schema?.schema
     const reasonLimit = schema?.properties?.reason?.maxLength
     const prompt = [
       'Respond to the following chat transcript as the assistant. Return only the requested answer. Use no tools.',

@@ -144,13 +144,13 @@ Use `smoke 1 assign PROVIDER MODEL` for a draft default, `smoke 1 stop` to cance
 Start the provider bridge below or register a local endpoint. Set a default binding and start Agora. In a separate terminal create the team with `node agora.cjs team-new examples/seven.json`. The example defines seven individual briefs and a separate orchestrator. It contains no provider credentials. Use the returned team ID in place of 0 and replace the example model IDs with ones the bridge serves.
 
 ```sh
-node agora.cjs bind cli MODEL_FOR_AUTHOR 0 Implementation
+node agora.cjs bind cli MODEL_FOR_ENGINEERS 0 Engineer
 node agora.cjs bind cli MODEL_FOR_ORCHESTRATION 0 A00
 node agora.cjs bind cli MODEL_FOR_TESTS 0 Tester
 node agora.cjs agents 0
 ```
 
-Create a project and run `node agora.cjs run PROJECT_ID --distributed` for the [pilot-first workflow](workflow.md). With one author and six reviewers, five matching votes reach 80%. Mandatory checks still apply. Use a fresh team for comparisons and record the exact bindings.
+Create a project and run `node agora.cjs run PROJECT_ID` for the [task workflow](workflow.md#task-workflow). Developers take turns, so binding the two engineers to different model families gives each repair a fresh view. Agora prefers testers and triage agents from another model family than the developers. With one author and six reviewers, five matching votes reach 80%. Mandatory checks still apply. Use a fresh team for comparisons and record the exact bindings.
 
 ## Low-effort Codex and Claude bridge
 

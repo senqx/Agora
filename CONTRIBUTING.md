@@ -27,7 +27,7 @@ npm run lint
 npm run format
 ```
 
-Prettier owns formatting. ESLint reports unused or undefined names and similar defects. Continuous integration runs both, then the suite on Linux, Windows and macOS. Benchmark fixtures that are matched as text are excluded in `.prettierignore`. Leave their formatting alone.
+Prettier owns formatting. ESLint reports unused or undefined names and similar defects. Continuous integration runs both, then the suite on Linux, Windows and macOS. Fixtures that are matched as text are excluded in `.prettierignore`. Leave their formatting alone.
 
 Code in [src/browser/injected](src/browser/injected) is sent to the page as text. Keep each function there self-contained. In the test harness, read test data by index only. The [harness header](src/browser/injected/harness.cjs) explains why.
 
@@ -40,9 +40,9 @@ Code in [src/browser/injected](src/browser/injected) is sent to the page as text
 | [src/cli](src/cli) | Terminal commands, their validation and the optional model bridge |
 | [src/server](src/server) | HTTP service, routes, page composition, workspace lock and the hub that owns teams and projects |
 | [src/team](src/team) | Draft team setup, roster proposals, the voting simulator, team search and the per-team engine |
-| [src/workflow](src/workflow) | The development session in [develop.cjs](src/workflow/develop.cjs), planning, edit permissions, stage prompts and project files |
+| [src/workflow](src/workflow) | The session in [tasks.cjs](src/workflow/tasks.cjs), acceptance tests in [scenarios.cjs](src/workflow/scenarios.cjs) and project files |
 | [src/voting](src/voting) | Private ballots, the decision rule in [voting.cjs](src/voting/voting.cjs), ballot prompts, disputes and investigation |
-| [src/browser](src/browser) | Browser checks, executable challenges, evidence and the code injected into test pages |
+| [src/browser](src/browser) | Browser checks, smoke test evidence and the code injected into test pages |
 | [src/models](src/models) | Model registry, the request client, catalog models, the smoke test and token usage |
 | [src/chat](src/chat) | Orchestrator chat and the Telegram, Slack and Teams plugins |
 | [src/storage](src/storage) | Files, journals, checkpoints, activity, audit, portable activity files and the data folder migration |

@@ -23,7 +23,7 @@ module.exports = async function browser(html, read) {
   ]) {
     const size = viewport.join(',')
     const suite = JSON.stringify([{ name: 'Browser ' + size, steps: [['attr', 'body', 'data-check', 'pass']] }])
-    const [result] = await checks.run(suite, page, undefined, false, { viewport, legacyBrowser })
+    const [result] = await checks.run(suite, page, undefined, { viewport, legacyBrowser })
     assert(result.passed, size + ' browser test ' + result.error)
     views.push(size)
   }

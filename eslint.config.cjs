@@ -19,7 +19,6 @@ module.exports = [
       'data/',
       'runs/',
       'agora-test-*/',
-      'Orbit-benchmark-results/',
       // Data left by version 0.1 until the first command moves it.
       'projects/',
       'library/',

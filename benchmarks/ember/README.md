@@ -1,8 +1,8 @@
 # Ember Tiles comparison guide
 
-[Benchmarks](../../README.md#benchmarks) · [CLI](../../docs/cli.md) · [Model bridge](../../docs/models.md)
+[Benchmarks](../../README.md#benchmarks) · [CLI](../../docs/cli.md) · [Formats](../../docs/formats.md) · [Model bridge](../../docs/models.md)
 
-Measure a fresh pilot and its corrections using the original [project](project.json), [seven briefs](team.json) and [ten browser checks](score.cjs). The orchestrator is separate. This is a new session under consensus-v8 with regression protection. Importing an old activity bundle would retain the recorded policy and prior history. The earlier runs used consensus-v7.
+Measure how a team builds and corrects one game, using the [project](project.json), [seven briefs](team.json), the [acceptance tests](tests.json) that every condition receives, and [ten private browser checks](score.cjs) that the team never sees. The orchestrator is separate. Supplying the same acceptance tests to every condition fixes the page interface, so the scorer can drive any version through `window.agora`, and the user approval step is skipped.
 
 ## Prepare a clean installation
 
@@ -38,36 +38,35 @@ node agora.cjs add cli http://127.0.0.1:11888/v1
 node agora.cjs models
 node agora.cjs bind cli GPT_MODEL_ID
 $env:AGORA_MODEL_SLOTS = '2'
-$env:AGORA_VOTING_POLICY = 'consensus'
 node agora.cjs serve
 ```
 
-3. In terminal C, create the roster. Use the returned team ID instead of 0 if different. Keep GPT on the orchestrator, author, first tester, designer and planner. The same three seats that previously used Qwen now use Claude. For the GPT-only team omit the foreach line.
+3. In terminal C, create the roster, the project and its acceptance tests. Use the returned team and project IDs if they differ. For a mixed team, give three seats the Claude model. For the GPT-only team omit the foreach line.
 
 ```powershell
 node agora.cjs team-new benchmarks/ember/team.json
 $t = 0
-node agora.cjs bind cli GPT_MODEL_ID $t Implementation
 foreach ($seat in 'A02','A04','A06') { node agora.cjs bind cli CLAUDE_MODEL_ID $t $seat }
 node agora.cjs agents $t
 $p = Get-Content -Raw benchmarks/ember/project.json | ConvertFrom-Json
 node agora.cjs project-new $t $p.name $p.brief $p.criteria
 node agora.cjs projects
+$id = 1
+node agora.cjs tests $id benchmarks/ember/tests.json
 ```
 
-Check the bindings and project ID. **Stop here until ready to spend inference time.**
+Check the bindings, the project ID and the acceptance tests. **Stop here until ready to spend inference time.**
 
 ## Start and monitor
 
-Set the project ID. Open [Agora](http://127.0.0.1:4317) and use Workspace or Tasks. Record the start time. Keep both servers running.
+Open [Agora](http://127.0.0.1:4317) and use Workspace or Tasks. Record the start time. Keep both servers running.
 
 ```powershell
-$id = 1
-node agora.cjs run $id --distributed
+node agora.cjs run $id
 node agora.cjs watch $id
 ```
 
-Record blockers and time waiting separately. A blocked run is a result. Do not silently supply fixes or reveal scores. If interrupted, consult [recovery](../../docs/decisions-and-recovery.md).
+Record questions and time waiting separately. A blocked run is a result. Do not silently supply fixes or reveal scores. If interrupted, consult [recovery](../../docs/decisions-and-recovery.md).
 
 ## Score privately after the session
 
@@ -84,15 +83,14 @@ node benchmarks/ember/score.cjs @($files.FullName) > "$out/scores.json"
 Get-Content -Raw "$out/scores.json" | ConvertFrom-Json | Format-Table file,passed,total
 ```
 
-The scorer also accepts a standalone HTML path. It uses the historical fixture and DOM conventions. It reads 16 `.tile` elements, `#score`, `#message` or `#msg`, the New Game and Toggle Theme buttons, and the body data-theme attribute. It sends key events to window and loads a 4×4 grid via window.loadFixture. The older solo variant uses game.loadFixture and #status-msg. A missing hook or exception can invalidate all ten results. Inspect failures and label incompatible interfaces separately. The original brief did not specify all selectors. For a new controlled comparison give every condition the same interface contract in advance, keep the test cases private and report that change.
+The scorer accepts any standalone HTML path. Its checks load a board through `window.agora.load` and read `window.agora.state()`, `#message`, `#new` and `#theme` as [tests.json](tests.json) defines them. A version that does not implement that interface fails the affected checks. Inspect each failure before comparing results.
 
 ## Compare
 
-- Solo GPT uses the same brief and interface in an isolated directory with no scorer access, one pilot and at most two corrections. Match the testing tools and total time or token budget. Save each HTML version. A GPT-only team is a separate condition.
-- Repeat with GPT-only and mixed teams on the same commit. For attribution, keep every setting except the model assignment fixed. Record provider versions, effort, slots, wall time, active time, tokens, decisions, revotes, disputes, interventions, delivery status and cost.
-- Compare the ten outcomes by name. Count newly passing checks and previously passing checks lost at each change. Report the initial, best, last and accepted scores separately. An unapproved pilot is not a delivery. Repeat trials and add unseen tasks before drawing conclusions about accuracy.
+- Solo GPT uses the same brief and acceptance tests in an isolated directory with no scorer access, one first version and at most two corrections. Match the testing tools and total time or token budget. Save each HTML version. A GPT-only team is a separate condition.
+- Repeat with GPT-only and mixed teams on the same commit. For attribution, keep every setting except the model assignment fixed. Record provider versions, effort, slots, wall time, active time, tokens by activity, decisions, revotes, disputes, questions, delivery status and cost.
+- Compare the ten outcomes by name. Count newly passing checks and previously passing checks lost at each version. Report the first, best, last and approved scores separately. An unapproved version is not a delivery. Repeat trials and add unseen tasks before drawing conclusions about accuracy.
 - Keep the raw activity export private. Stop both servers with Ctrl+C after saving the results.
-
 
 ## Local hardware planning
 

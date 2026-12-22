@@ -31,19 +31,14 @@ const fullBallot = {
     'For YES use kind approve, clarify (missing information) or suggest (optional improvement), evidence, reason and empty correction. NO requires either kind failure (required = exact failed test ID such as T2, observed = FAIL) or conflict (required = complete exact E1 clause, observed = directly opposite E2 clause about that same fact). For NO include evidence, reason and an actionable correction. Use at most 16 words per reason. Evaluate only this stage and assignment.'
 }
 
-function consensusBallot(rule, executable, verified, challenge) {
-  const challenges = require('../browser/challenges.cjs')
-  if (rule.reasoned)
-    return (
-      (rule.escalates ? consensusBallots.current : consensusBallots.reasoned) +
-      (challenge ? challenges.reasonedPrompt : '')
-    )
-  if (executable) return consensusBallots.executable + (challenge ? challenges.prompt : '')
+function consensusBallot(rule, executable, verified) {
+  if (rule.reasoned) return rule.escalates ? consensusBallots.current : consensusBallots.reasoned
+  if (executable) return consensusBallots.executable
   return verified ? consensusBallots.verified : consensusBallots.compact
 }
 
 // The system message for one voter at one stage.
-function system({ consensus, rule, stage, meaning, executable, verified, resolution, challenge, measured }) {
+function system({ consensus, rule, stage, meaning, executable, verified, resolution, measured }) {
   const shared = (consensus ? consensusShared : fullShared) + (rule.reasoned ? peers : '')
   const observations =
     rule.assisted && measured
@@ -51,7 +46,7 @@ function system({ consensus, rule, stage, meaning, executable, verified, resolut
       : ''
   if (stage === 'discussion') return shared + observations + discussion
   const ballot = consensus
-    ? consensusBallot(rule, executable, verified, challenge)
+    ? consensusBallot(rule, executable, verified)
     : (resolution ? fullBallot.resolution : fullBallot.ordinary) + fullBallot.fields
   return shared + observations + 'Decide only this question. ' + meaning + ballot
 }

@@ -9,7 +9,7 @@ const groups = {
     add: ['NAME URL', 'Register a local /v1 provider.'],
     bind: [
       'NAME MODEL [TEAM [TARGET]]',
-      'Set the global or team default. TARGET can be an exact role, an agent like A01, A00 for the orchestrator or Implementation for eligible distributed work.'
+      'Set the global or team default. TARGET can be an exact role, an agent like A01 or A00 for the orchestrator.'
     ],
     unbind: [
       '[TEAM [TARGET]]',
@@ -36,6 +36,10 @@ const groups = {
     ],
     projects: ['', 'List projects, states and team IDs.'],
     'project-new': ['TEAM NAME BRIEF CRITERIA', 'Create a project. Quote arguments containing spaces.'],
+    tests: [
+      'PROJECT [FILE.json|--clear]',
+      'Show the approved acceptance tests. FILE.json replaces them. --clear lets the orchestrator draft new ones for your approval in the next session. See docs/formats.md.'
+    ],
     chat: ['TEAM TEXT [PROJECT]', 'Message the orchestrator.'],
     apply: ['TEAM TOKEN [PROJECT]', 'Approve an orchestrator action.'],
     reject: ['TEAM TOKEN [PROJECT]', 'Decline an orchestrator action.'],
@@ -47,9 +51,8 @@ const groups = {
   },
   'Work and review': {
     run: [
-      'PROJECT [--distributed [OPTIONS]]',
-      'Start work. Use --distributed for shared investigation. Add --interfaces FILE.json for component contracts, or --resume for legacy integration reuse and --audit-grid for the experimental grid task. Use recover to resume an interruption.',
-      4
+      'PROJECT',
+      'Start a session. The team agrees on acceptance tests with you, then builds, tests and reviews. Use recover to resume an interruption.'
     ],
     status: ['PROJECT', 'Show progress, model requests, disputes and questions. Pipes receive the full JSON snapshot.'],
     watch: [
@@ -66,7 +69,10 @@ const groups = {
       'PROJECT',
       'Cancel the session. Use suspend to keep a recoverable checkpoint. On an interrupted project this discards the saved interruption.'
     ],
-    repair: ['PROJECT REPORT', 'Submit a quoted bug report.'],
+    repair: [
+      'PROJECT REPORT',
+      'Start a session that fixes the latest approved version. Quote the steps, expected result and actual behavior.'
+    ],
     chain: ['PROJECT', 'Inspect the activity chain.'],
     history: ['PROJECT [KEY]', 'List or open archived activity.'],
     check: ['PROJECT [SESSION [VERSION]]', 'Rerun the approved tests locally.'],
@@ -94,7 +100,7 @@ const groups = {
 const commands = Object.assign(Object.create(null), ...Object.values(groups))
 const aliases = { 'save-activity': 'export', 'open-activity': 'import' }
 const canonical = name => (Object.hasOwn(aliases, name) ? aliases[name] : name)
-const structured = new Set(['teams', 'projects', 'agents', 'models', 'status', 'watch', 'disputes'])
+const structured = new Set(['teams', 'projects', 'agents', 'models', 'status', 'watch', 'disputes', 'tests'])
 const line = text => String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')
 const usage = op => [op, commands[op][0], structured.has(op) ? '[--json]' : ''].filter(Boolean).join(' ')
 // Quoted prose from the user. It can begin with dashes and is never an option.
@@ -148,11 +154,11 @@ function help(command, json = false) {
 }
 function validate(op, values) {
   const [a, b, c, d] = values
-  const [syntax, , max] = commands[op]
+  const [syntax] = commands[op]
   const fields = syntax ? syntax.split(' ') : []
   const min = syntax.split('[')[0].trim().split(' ').filter(Boolean).length
   const fail = () => invalid('Invalid ' + op + ' options. Use node agora.cjs ' + usage(op))
-  if (values.length < min || values.length > (max ?? fields.length)) fail()
+  if (values.length < min || values.length > fields.length) fail()
   for (const [i, value] of values.entries()) {
     const key = fields[i]?.replace(/[[\]]/g, '')
     if (['PROJECT', 'TEAM', 'REQUEST', 'SESSION', 'VERSION'].includes(key)) {
@@ -164,11 +170,12 @@ function validate(op, values) {
       if (!value.trim() && key !== 'CRITERIA') fail()
       continue
     }
-    if (!value.trim() || (value.startsWith('--') && !['run', 'team-new', 'launch', 'smoke', 'import'].includes(op)))
+    if (!value.trim() || (value.startsWith('--') && !['team-new', 'launch', 'smoke', 'import', 'tests'].includes(op)))
       fail()
   }
   if (op === 'launch' && b && b !== '--reviewed') fail()
   if (op === 'team-new' && b && b !== '--draft') fail()
+  if (op === 'tests' && b?.startsWith('--') && b !== '--clear') fail()
   if (op === 'publish' && c && !['note', 'skill'].includes(c)) fail()
   if (op === 'plugins' && b && !['off', 'notify', 'chat', 'answer', 'control'].includes(c)) fail()
   if (op === 'import' && b && (b !== '--team' || !c)) fail()
@@ -184,18 +191,6 @@ function validate(op, values) {
   )
     fail()
   if (op === 'public' && a && (!['start', 'start-gpu', 'stop'].includes(a) || !b)) fail()
-  if (
-    op === 'run' &&
-    b &&
-    !(
-      b === '--distributed' &&
-      (!c ||
-        (c === '--interfaces' && d) ||
-        (c === '--resume' && (!d || d === '--audit-grid')) ||
-        (c === '--audit-grid' && !d))
-    )
-  )
-    fail()
 }
 function parse(argv) {
   const [name, ...values] = argv

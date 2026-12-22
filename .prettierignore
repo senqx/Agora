@@ -1,8 +1,5 @@
 # Benchmark fixtures are compared and patched as text. Their exact formatting is part of the test.
 benchmarks/tideglass/fixtures/
-benchmarks/estuary/Estuary.json
-benchmarks/estuary/Historical.json
-benchmarks/orbit/*.json
 examples/
 # Prose keeps its own line breaks.
 *.md
@@ -12,7 +9,6 @@ package-lock.json
 # Workspace data and generated output
 /data/
 /runs/
-/Orbit-benchmark-results/
 /agora-test-*/
 # Data left by version 0.1 until the first command moves it
 /projects/

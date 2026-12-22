@@ -73,6 +73,7 @@ function transition(r, e) {
     case 'Layout':
     case 'Stage plan':
     case 'Test drafted':
+    case 'Triage':
     case 'Task revision':
     case 'Patch':
     case 'Contribution':
@@ -250,6 +251,7 @@ function chainHead(events, running) {
     'Scope cleared': 'Scope cleared',
     'Criteria proposed': 'Expected results proposed',
     'Criteria approved': 'Acceptance criteria approved',
+    Triage: 'Hidden test triaged',
     'Component verified': 'Component examples passed',
     'Skill proposal': 'Project skill',
     'Plan rationale': 'Plan revised',

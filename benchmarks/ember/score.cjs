@@ -1,99 +1,86 @@
-/* global window, document, getComputedStyle, game, KeyboardEvent */
 'use strict'
+// Scores saved Ember Tiles versions with ten private browser checks: node benchmarks/ember/score.cjs FILE...
+// The checks use only the interface in tests.json, which every condition receives before work starts.
 const fs = require('node:fs')
 const { createHash } = require('node:crypto')
 const checks = require('../../src/browser/checks.cjs')
-// Keep the original ten coupled checks and both historic message selectors.
-function collect() {
-  const team = typeof window.loadFixture === 'function'
-  const score = () => +document.querySelector('#score').textContent
-  const grid = () => Array.from(document.querySelectorAll('.tile'), t => Number(t.textContent) || 0)
-  function visible(el) {
-    for (; el; el = el.parentElement) {
-      const s = getComputedStyle(el)
-      if (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false
-    }
-    return true
+const empty = [0, 0, 0, 0]
+const load = (board, extra = {}) => ['load', 'agora', JSON.stringify({ board, score: 0, spawn: false, ...extra })]
+const pair = [empty, [0, 8, 8, 0], empty, empty],
+  column = [empty, [0, 8, 0, 0], [0, 8, 0, 0], empty]
+const direction = (name, board, key, path) => ({
+  name,
+  steps: [load(board), ['key', 'document', key], ['state', path, 16], ['state', 'score', 16]]
+})
+const blocked = [
+  [8, 16, 8, 16],
+  [16, 8, 16, 8],
+  [8, 16, 8, 16],
+  [16, 8, 16, 8]
+]
+const suite = [
+  {
+    name: 'Start',
+    steps: [
+      ['state', 'tiles', 2],
+      ['state', 'score', 0]
+    ]
+  },
+  direction('Left', pair, 'ArrowLeft', 'board.1.0'),
+  direction('Right', pair, 'ArrowRight', 'board.1.3'),
+  direction('Up', column, 'ArrowUp', 'board.0.1'),
+  direction('Down', column, 'ArrowDown', 'board.3.1'),
+  {
+    name: 'One merge only',
+    steps: [
+      load([[8, 8, 16, 0], empty, empty, empty]),
+      ['key', 'document', 'ArrowLeft'],
+      ['state', 'board.0', [16, 16, 0, 0]]
+    ]
+  },
+  {
+    name: 'Win',
+    steps: [
+      load([[1024, 1024, 0, 0], empty, empty, empty]),
+      ['key', 'document', 'ArrowLeft'],
+      ['state', 'score', 2048],
+      ['state', 'won', true],
+      ['visible', '#message', true]
+    ]
+  },
+  {
+    name: 'Reset',
+    steps: [
+      load([[2, 4, 8, 16], empty, empty, empty], { score: 120 }),
+      ['click', '#new'],
+      ['state', 'score', 0],
+      ['state', 'tiles', 2]
+    ]
+  },
+  {
+    name: 'Theme',
+    steps: [
+      load([[2, 0, 0, 0], empty, empty, empty], { theme: 'dark' }),
+      ['click', '#theme'],
+      ['state', 'theme', 'light'],
+      ['click', '#theme'],
+      ['state', 'theme', 'dark']
+    ]
+  },
+  {
+    name: 'Game over',
+    steps: [load(blocked), ['key', 'document', 'ArrowLeft'], ['state', 'over', true], ['visible', '#message', true]]
   }
-  const out = [],
-    record = (name, ok, actual) => out.push({ name, ok, actual })
-  const start = grid()
-  record('Start', start.length === 16 && start.filter(Boolean).length === 2 && score() === 0, start)
-  function set(pairs) {
-    const grid = Array.from({ length: 4 }, () => [0, 0, 0, 0])
-    for (const [i, n] of pairs) grid[i >> 2][i % 4] = n
-    const data = { grid, score: 0, gameOver: false, win: false }
-    if (team) window.loadFixture(data)
-    else game.loadFixture(data)
-  }
-  function key(dir) {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Arrow' + dir, bubbles: true }))
-  }
-  for (let [dir, next, target] of [
-    ['Left', 6, 4],
-    ['Right', 6, 7],
-    ['Up', 9, 1],
-    ['Down', 9, 13]
-  ]) {
-    set([
-      [5, 8],
-      [next, 8]
-    ])
-    key(dir)
-    record(dir, grid()[target] === 16 && score() === 16, [grid().indexOf(16), score()])
-  }
-  set([
-    [0, 8],
-    [1, 8],
-    [2, 16]
-  ])
-  key('Left')
-  record('One merge only', grid()[0] === 16 && grid()[1] === 16 && score() === 16, [grid().slice(0, 4), score()])
-  set([
-    [0, 1024],
-    [1, 1024]
-  ])
-  key('Left')
-  let msg = document.querySelector(team ? '#message, #msg' : '#status-msg')
-  record('Win', grid().includes(2048) && score() === 2048 && visible(msg) && /win/i.test(msg.textContent), [
-    score(),
-    msg.textContent,
-    grid().indexOf(2048),
-    visible(msg)
-  ])
-  const btn = pattern => Array.from(document.querySelectorAll('button')).find(b => pattern.test(b.innerText))
-  btn(/New Game/).click()
-  record('Reset', score() === 0 && grid().filter(Boolean).length === 2, [score(), grid().filter(Boolean).length])
-  const attr = () => document.body.getAttribute('data-theme')
-  let theme = attr()
-  btn(/Toggle Theme/).click()
-  let changed = attr()
-  btn(/Toggle Theme/).click()
-  record('Theme', changed !== theme && attr() !== changed, [theme, changed, attr()])
-  set([8, 16, 8, 16, 16, 8, 16, 8, 8, 16, 8, 16, 16, 8, 16, 8].map((x, i) => [i, x]))
-  key('Left')
-  record('Game over', visible(msg) && /game over/i.test(msg.textContent), msg.textContent)
-  return out
-}
-
+]
 async function score(file) {
   const html = fs.readFileSync(file, 'utf8')
-  const suite = Array.from({ length: 10 }, (_, i) => ({
-    name: ['start', 'left', 'right', 'up', 'down', 'single merge', 'win', 'reset', 'theme', 'game over'][i],
-    steps: [['text', '#result' + i, 'PASS']]
-  }))
-  const injected =
-    '<script>{try{const rows=(' +
-    collect +
-    ')();for(const [i,row] of rows.entries()){const e=document.createElement("span");e.id="result"+i;e.textContent=row.ok?"PASS":JSON.stringify(row);document.body.appendChild(e)}}catch(e){document.body.textContent=e.message;throw e}}</script>'
-  const result = await checks.run(JSON.stringify(suite), html + injected)
-
+  const results = await checks.run(JSON.stringify(suite), html)
   return {
     file,
     sha256: createHash('sha256').update(html).digest('hex'),
-    passed: result.filter(x => x.passed).length,
+    passed: results.filter(x => x.passed).length,
     total: suite.length,
-    checks: result
+    checks: results
   }
 }
 async function main(files) {
