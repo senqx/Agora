@@ -3583,10 +3583,10 @@
         .join('')
       html(
         '<div class=narrow><div class=row><h1>Models</h1><button class=primary id=addModel aria-expanded="false" aria-controls="addProvider">＋ Add model</button></div><form hidden class=box id=addProvider><label>Server name<input name=name required pattern="[a-z][a-z0-9_]{0,31}" placeholder="studio"></label><label>OpenAI-compatible base URL<input name=url required value="http://127.0.0.1:1234/v1"></label><div class="row end"><button type=button id=cancelAdd>Cancel</button><button class=primary>Connect</button></div></form>' +
-          (cards || '<p>No models connected yet.</p>') +
+          (cards ? '<h2>Connected models</h2>' + cards : '') +
           '</div>'
       )
-      $('addProvider').insertAdjacentHTML('afterend', '<section class=box id=publicList></section>')
+      $('addProvider').parentElement.insertAdjacentHTML('beforeend', '<section class=box id=publicList></section>')
       window.publicCatalog()
       $('addModel').onclick = () => {
         const form = $('addProvider')

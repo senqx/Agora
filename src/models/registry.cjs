@@ -67,6 +67,7 @@ const runtime = [
   'package.json',
   'src/browser/checks.cjs',
   'src/browser/evidence.cjs',
+  'src/browser/firefox.cjs',
   'src/browser/injected/harness.cjs',
   'src/chat/chat.cjs',
   'src/chat/plugins.cjs',
@@ -118,6 +119,7 @@ const runtime = [
     'index.html',
     'run.cjs',
     'fixtures/win.json',
+    'verify.cjs',
     'worker.cjs'
   ].map(name => 'benchmarks/tideglass/' + name),
   'examples/cli-adapter.cjs',

@@ -138,7 +138,14 @@ function browser() {
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
     '/usr/bin/google-chrome',
-    '/snap/bin/chromium'
+    '/snap/bin/chromium',
+    ...['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA']
+      .filter(k => process.env[k])
+      .map(k => path.join(process.env[k], 'Mozilla Firefox/firefox.exe')),
+    '/Applications/Firefox.app/Contents/MacOS/firefox',
+    '/usr/bin/firefox',
+    '/usr/bin/firefox-esr',
+    '/snap/bin/firefox'
   ]
   return options.find(f => {
     if (!f || !path.isAbsolute(f)) return false
@@ -151,16 +158,16 @@ function browser() {
     }
   })
 }
-async function run(source, html, signal) {
+async function run(source, html, signal, options = {}) {
   const suite = parse(source),
-    exe = browser()
+    exe = browser() || options.legacyBrowser
   if (!exe)
-    throw Object.assign(Error('Set AGORA_BROWSER to the absolute path of Chrome, Chromium or Edge.'), {
+    throw Object.assign(Error('Set AGORA_BROWSER to the absolute path of Firefox, Chrome, Chromium or Edge.'), {
       code: 'BROWSER_UNAVAILABLE'
     })
   // A headless browser may exit before all frame messages arrive. Retry only
   // unreported cases once. Never replace an observed failure with a new run.
-  const results = await executeSuite(exe, suite, html, signal)
+  const results = await executeSuite(exe, suite, html, signal, options.viewport)
   const missing = suite.map((_, i) => i).filter(i => !results[i])
   if (missing.length) {
     signal?.throwIfAborted()
@@ -168,7 +175,8 @@ async function run(source, html, signal) {
       exe,
       missing.map(i => suite[i]),
       html,
-      signal
+      signal,
+      options.viewport
     )
     missing.forEach((i, n) => {
       results[i] = retry[n]
@@ -180,7 +188,8 @@ async function run(source, html, signal) {
     })
   return suite.map(({ name }, i) => ({ name, ...results[i] }))
 }
-async function executeSuite(exe, suite, html, signal) {
+async function executeSuite(exe, suite, html, signal, [width, height] = [1024, 720]) {
+  if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 4096)) throw Error('Invalid viewport')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agora-check-'))
   try {
     const keys = suite.map(() => randomUUID())
@@ -205,18 +214,44 @@ async function executeSuite(exe, suite, html, signal) {
         ')</script>' +
         html
       return (
-        '<iframe sandbox="allow-scripts" width="1024" height="720" srcdoc="' +
+        '<iframe sandbox="allow-scripts" width="' +
+        width +
+        '" height="' +
+        height +
+        '" srcdoc="' +
         source.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;') +
         '"></iframe>'
       )
     })
+    const firefox = /^firefox(?:-esr|-bin)?(?:\.exe)?$/i.test(path.basename(exe))
+    const parentPolicy = firefox ? csp.replace('default-src', 'connect-src &apos;self&apos;; default-src') : csp
+    const submit = firefox
+      ? `<script>
+let submitted = false
+function finish() {
+  if (submitted) return
+  submitted = true
+  fetch(location.href, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(results)
+  }).then(() => window.close())
+}
+addEventListener('message', () => {
+  if (Object.keys(results).length === keys.length) finish()
+})
+setTimeout(finish, 15000)
+</script>`
+      : ''
     const doc =
       '<!doctype html><meta charset="utf-8">' +
-      csp +
+      parentPolicy +
       '<pre id="results"></pre><script>const keys=' +
       JSON.stringify(keys) +
       ',results=[];onmessage=({source,data:d})=>{if(!d||!Number.isInteger(d.index)||source!==frames[d.index]||keys[d.index]!==d.key||results[d.index])return;results[d.index]={passed:d.passed===true,assertionStep:d.assertionStep,error:d.error};document.getElementById("results").textContent=encodeURIComponent(JSON.stringify(results))}</script>' +
+      submit +
       frames.join('')
+    if (firefox) return await require('./firefox.cjs')(exe, dir, doc, signal)
     const file = path.join(dir, 'runner.html')
     fs.writeFileSync(file, doc)
     const { stdout } = await execute(

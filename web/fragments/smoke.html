@@ -27,6 +27,48 @@
     gap: 10px;
     margin: 12px 0;
   }
+  #publicList .modelInfo {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+  #publicList .modelInfo strong {
+    font-size: 16px;
+  }
+  #publicList .use {
+    display: inline-block;
+    margin-left: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--tint);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  #publicList summary {
+    font-weight: 600;
+    cursor: pointer;
+    padding: 12px 0;
+  }
+  #publicList .modelInfo small {
+    margin-top: 4px;
+    color: var(--mut);
+  }
+  #publicList .modelInfo label {
+    font-size: 13px;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: 8px;
+  }
+  #publicList .modelInfo input {
+    margin: 0;
+  }
+  #publicList .modelInfo a {
+    color: var(--accent);
+  }
+  #publicList h2 {
+    margin-bottom: 6px;
+  }
   #publicList small,
   #smokeBox small {
     display: block;
@@ -49,49 +91,85 @@
         const list = await api(route, body)
         if (!box.isConnected) return
         const pending = list.some(p => p.phase && !['Ready', 'Stopped', 'Failed'].includes(p.phase))
-        box.innerHTML =
-          '<h2>Local models</h2><p>Optional downloads for 32 GB PCs. Run one model at a time. Allow 20 GB of free disk space per model.</p>' +
-          list
-            .map(p => {
-              const active = p.phase && !['Ready', 'Stopped', 'Failed'].includes(p.phase)
-              const size = (p.size / 1e9).toFixed(1) + ' GB'
-              const label = p.loaded
-                ? 'Stop'
-                : active
-                  ? p.phase + (p.progress ? ' · ' + (p.progress / 1e9).toFixed(1) + ' GB' : '')
-                  : p.installed
-                    ? 'Start'
-                    : 'Install & start'
-              return (
-                '<div class="row sep"><div><strong>' +
-                esc(p.name) +
-                '</strong><small>' +
-                size +
-                ' · Q4_K_M · <a target="_blank" rel=noopener href="https://huggingface.co/' +
-                esc(p.repo) +
-                '">Model details</a></small>' +
-                (p.loaded
-                  ? '<small>' +
-                    (p.gpuLayers ? 'GPU active · ' + p.gpuLayers + ' layers offloaded' : 'CPU mode') +
-                    '</small>'
-                  : p.gpuAvailable
-                    ? '<label><input style="width:auto" type="checkbox" ' +
-                      (p.gpu ? 'checked ' : '') +
-                      (pending ? 'disabled' : '') +
-                      '> Enable GPU acceleration</label><small>Speed depends on the model and device.</small>'
-                    : '') +
-                '</div><button data-public="' +
-                p.id +
+        const expand = box.querySelector('details')?.open
+        const selected = new Set([...box.querySelectorAll('input:checked')].map(input => input.value))
+        const remembered = !!box.querySelector('input')
+        const card = p => {
+          const active = p.phase && !['Ready', 'Stopped', 'Failed'].includes(p.phase)
+          const unavailable = p.offline && !p.installed && !p.loaded
+          const label = p.loaded
+            ? 'Stop'
+            : active
+              ? p.phase + (p.progress ? ' · ' + (p.progress / 1e9).toFixed(1) + ' GB' : '')
+              : unavailable
+                ? 'Offline'
+                : p.installed
+                  ? 'Start'
+                  : 'Install & start'
+          const info = [(p.size / 1e9).toFixed(1) + ' GB', p.quantization, p.ram + ' GB RAM suggested']
+          if (p.installed) info.push('Installed')
+          if (p.loaded) info.push(p.gpuLayers ? 'GPU · ' + p.gpuLayers + ' layers' : 'CPU active')
+          const gpu =
+            p.gpuAvailable && !p.loaded && !unavailable
+              ? '<label><input type="checkbox" style="width:auto" value="' +
+                esc(p.id) +
                 '" ' +
+                ((remembered ? selected.has(p.id) : p.gpu) ? 'checked ' : '') +
                 (pending ? 'disabled' : '') +
-                '>' +
-                esc(label) +
-                '</button></div>' +
-                (p.error ? '<p role=alert>' + esc(p.error) + '</p>' : '')
-              )
-            })
-            .join('') +
-          '<small>The first install also downloads a verified local runtime when needed. The first model becomes the default if you have no assignments. Use Add model for other providers.</small>'
+                '> Enable GPU acceleration</label>'
+              : ''
+          return (
+            '<div class="row sep"><div class=modelInfo><strong>' +
+            esc(p.title) +
+            '</strong><span class=use>' +
+            esc(p.role) +
+            '</span>' +
+            '<small>' +
+            esc(p.description) +
+            '</small><small>' +
+            esc(info.join(' · ')) +
+            (p.offline
+              ? ''
+              : ' · <a target="_blank" rel="noopener noreferrer" href="https://huggingface.co/' +
+                esc(p.repo) +
+                '">Model details</a>') +
+            '</small>' +
+            (p.hostRam + 1 < p.ram ? '<small>Below recommended memory. Try a smaller model.</small>' : '') +
+            gpu +
+            '</div><button data-public="' +
+            esc(p.id) +
+            '" ' +
+            (pending || unavailable ? 'disabled' : '') +
+            '>' +
+            esc(label) +
+            '</button></div>' +
+            (p.error ? '<p role=alert>' + esc(p.error) + '</p>' : '')
+          )
+        }
+        const installed = list.filter(p => p.installed || p.loaded)
+        const suggested = list.filter(p => !p.installed && !p.loaded)
+        const featured = suggested.filter(p => !p.optional)
+        const other = suggested.filter(p => p.optional)
+        box.innerHTML =
+          (installed.length ? '<h2>Installed locally</h2>' + installed.map(card).join('') : '') +
+          (suggested.length
+            ? '<h2>Suggested models</h2><small>Role suggestions are starting points. Check performance with your team.</small>' +
+              featured.map(card).join('')
+            : '') +
+          (other.length
+            ? '<details ' +
+              (expand ? 'open' : '') +
+              '><summary>More models for testing (' +
+              other.length +
+              ')</summary>' +
+              other.map(card).join('') +
+              '</details>'
+            : '') +
+          '<small>' +
+          (list[0]?.offline
+            ? 'Offline mode · provision missing files separately.'
+            : 'Install & start downloads verified files. Your first model becomes the default if no model is assigned.') +
+          ' On a 32 GB PC, run one large model at a time.</small>'
         for (const button of box.querySelectorAll('[data-public]'))
           button.onclick = () => {
             const m = list.find(x => x.id === button.dataset.public)
@@ -129,7 +207,8 @@
         again.textContent = 'Try again'
         again.onclick = () => refresh()
         note.append(again)
-        for (const button of box.querySelectorAll('button[data-public]')) button.disabled = false
+        for (const button of box.querySelectorAll('button[data-public]'))
+          if (button.textContent !== 'Offline') button.disabled = false
       }
     }
     await refresh()

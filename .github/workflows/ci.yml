@@ -55,3 +55,8 @@ jobs:
       - run: node -e "if (!require('./src/browser/checks.cjs').browser()) throw Error('Browser unavailable on CI runner')"
       # No install step: the runtime and the suite use built-in Node modules only.
       - run: node --run test
+      - name: Verify Firefox browser checks
+        if: runner.os == 'Linux'
+        run: |
+          firefox="$(command -v firefox)"
+          AGORA_BROWSER="$firefox" node --test --test-name-pattern="Tideglass verifies both viewport sizes|visible checks verify" test/workflow.test.cjs

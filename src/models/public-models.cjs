@@ -2,17 +2,39 @@
 // Stable offsets keep retired providers on their original ports.
 const models = [
   {
-    id: 'qwen27',
-    name: 'Qwen3.6-27B',
-    offset: 4,
-    repo: 'unsloth/Qwen3.6-27B-GGUF',
-    file: 'Qwen3.6-27B-Q4_K_M.gguf',
-    size: 16817244384,
-    hash: '5ed60d0af4650a854b1755bd392f9aef4872643dc25a254bc68043fa638392a0',
-    rev: '82d411acf4a06cfb8d9b073a5211bf410bfc29bf'
+    id: 'qwen38',
+    title: 'Qwen3.8 27B',
+    role: 'Orchestration',
+    description: 'Plan work, route tasks and review code.',
+    ram: 32,
+    name: 'Qwen3.8-27B',
+    offset: 6,
+    repo: 'ggml-org/Qwen3.8-27B-GGUF',
+    file: 'Qwen3.8-27B-Q4_K_M.gguf',
+    size: 19403678976,
+    hash: '53c76c79094c8f908c185c12a7b341454be014f18bf43f140c4589890657c8cb',
+    rev: '04022f64f79dd60cc01a1916a0021683f6bf5a06'
+  },
+  {
+    id: 'gemma26',
+    title: 'Gemma 4 26B A4B',
+    role: 'Development',
+    description: 'Build a pilot with a smaller active model.',
+    ram: 32,
+    name: 'gemma-4-26B-A4B-it',
+    offset: 7,
+    repo: 'unsloth/gemma-4-26B-A4B-it-GGUF',
+    file: 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf',
+    size: 16947541728,
+    hash: 'f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f',
+    rev: 'c099eb48e663fd284577b04978a94ffccb261841'
   },
   {
     id: 'gemma31',
+    title: 'Gemma 4 31B',
+    role: 'Development',
+    description: 'Implement and repair complex changes.',
+    ram: 32,
     name: 'gemma-4-31B-it',
     offset: 5,
     repo: 'unsloth/gemma-4-31B-it-GGUF',
@@ -20,6 +42,36 @@ const models = [
     size: 18323733440,
     hash: '38bd64c852c4b460434cc7162fa9bdcf242faf86502581a754cb72956bb17f84',
     rev: 'c1ac76e99d5513b141e8adde7288b85c3f9c32ec'
+  },
+  {
+    id: 'r1qa7',
+    title: 'DeepSeek-R1 7B',
+    name: 'DeepSeek-R1-Distill-Qwen-7B',
+    role: 'Testing',
+    description: 'Propose focused test cases and reproduction steps.',
+    ram: 16,
+    optional: true,
+    offset: 8,
+    repo: 'bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF',
+    file: 'DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf',
+    size: 4683073504,
+    hash: '731ece8d06dc7eda6f6572997feb9ee1258db0784827e642909d9b565641937b',
+    rev: '361004151d4f4f6b446dc5e6d46fbf4422a80d5f'
+  },
+  {
+    id: 'r1qa32',
+    title: 'DeepSeek-R1 32B',
+    name: 'DeepSeek-R1-Distill-Qwen-32B',
+    role: 'Testing',
+    description: 'Investigate complex edge cases and disputed results.',
+    ram: 32,
+    optional: true,
+    offset: 9,
+    repo: 'bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF',
+    file: 'DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf',
+    size: 19851335840,
+    hash: 'bed9b0f551f5b95bf9da5888a48f0f87c37ad6b72519c4cbd775f54ac0b9fc62',
+    rev: '1dc8cf9ffa5dd333057ea1b09ccf4772d8726dec'
   }
 ]
 const runtimes = {
@@ -89,6 +141,10 @@ async function verify(f, spec) {
 async function download(f, spec, progress) {
   if (await verify(f, spec)) return
   if (fs.existsSync(f)) throw Error('Cached file failed verification. Check the local model cache.')
+  if (progress.cacheOnly)
+    throw Error(
+      'Offline startup requires a local copy of ' + path.basename(f) + '. Provision it before starting Agora.'
+    )
   const part = f + '.part'
   progress.part = part
   if (size(part) > spec.size) throw Error('Invalid partial download.')
@@ -145,7 +201,7 @@ async function executable(state) {
   const runtime = (state.gpu && vulkan) || runtimes[process.platform + '-' + process.arch]
   if (!runtime) throw Error('Provide AGORA_LLAMA_SERVER for this platform or connect another provider.')
   const file = path.join(root, path.basename(runtime.url))
-  state.phase = 'Downloading runtime'
+  state.phase = state.cacheOnly ? 'Checking runtime' : 'Downloading runtime'
   await download(file, runtime, state)
   const dir = fs.mkdtempSync(path.join(root, 'bin-'))
   state.dir = dir
@@ -168,6 +224,14 @@ function list() {
       gpu,
       gpuLayers: loaded ? s.layers : undefined,
       id: m.id,
+      title: m.title,
+      role: m.role,
+      description: m.description,
+      ram: m.ram,
+      optional: !!m.optional,
+      offline: process.env.AGORA_OFFLINE === '1',
+      quantization: m.file.includes('UD-Q4') ? 'UD-Q4_K_M' : 'Q4_K_M',
+      hostRam: Math.round(require('node:os').totalmem() / 1024 ** 3),
       name: m.name,
       repo: m.repo,
       size: m.size,
@@ -181,14 +245,14 @@ function list() {
   })
 }
 let busy = false
-function start(id, gpu = false) {
+function start(id, gpu = false, resumeOnly = false) {
   const m = models.find(x => x.id === id)
   if (!m) throw Error('Unknown public model.')
   if (children.has(id)) return
   if (busy) throw Error('Another installation is running.')
   if (typeof gpu !== 'boolean' || (gpu && !gpuAvailable()))
     throw Error('Use a GPU-enabled AGORA_LLAMA_SERVER on this platform.')
-  const state = { phase: 'Starting', gpu, layers: 0 }
+  const state = { phase: 'Starting', gpu, layers: 0, cacheOnly: resumeOnly || process.env.AGORA_OFFLINE === '1' }
   busy = true
   states.set(id, state)
   launch(m, state)
@@ -228,6 +292,7 @@ async function launch(m, state) {
   fs.mkdirSync(root, { recursive: true })
   const weight = path.join(root, m.file)
   if (size(weight) !== m.size) {
+    if (state.cacheOnly) throw Error('Offline startup requires ' + m.file + ' in the local model cache.')
     const disk = fs.statfsSync(root)
     if (disk.bavail * disk.bsize < m.size - size(weight + '.part') + 512 * 1024 ** 2)
       throw Error('Free more disk space for the model and runtime, then retry.')
@@ -246,7 +311,7 @@ async function launch(m, state) {
     )
       throw Error('No supported GPU detected. Check your runtime and drivers or turn off GPU acceleration.')
   }
-  state.phase = 'Downloading model'
+  state.phase = state.cacheOnly ? 'Checking model' : 'Downloading model'
   await download(weight, { ...m, url: 'https://huggingface.co/' + m.repo + '/resolve/' + m.rev + '/' + m.file }, state)
   state.phase = 'Loading'
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^AGORA_/i.test(k)))
@@ -349,7 +414,8 @@ function resume() {
     for (const { managed: id, gpu } of ids) {
       while (busy) await sleep(500)
       try {
-        start(id, gpu)
+        // Restoring a workspace must never initiate a network download.
+        start(id, gpu, true)
       } catch {
         // A model that cannot start stays stopped. Models shows its state.
       }
