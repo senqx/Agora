@@ -8,7 +8,7 @@ const { once } = require('node:events')
 
 // Firefox has no --dump-dom. Only the parent can POST to this one-use loopback URL.
 // Submitted pages stay in opaque sandboxed frames with the original deny-all policy.
-module.exports = async function firefox(exe, dir, doc, signal) {
+module.exports = async function collectReport(exe, dir, doc, signal, chromeArgs) {
   signal?.throwIfAborted()
   const route = '/' + randomUUID()
   const prefs = {
@@ -36,12 +36,13 @@ module.exports = async function firefox(exe, dir, doc, signal) {
     'dom.allow_scripts_to_close_windows': true,
     'datareporting.policy.dataSubmissionEnabled': false
   }
-  fs.writeFileSync(
-    path.join(dir, 'user.js'),
-    Object.entries(prefs)
-      .map(([k, v]) => 'user_pref(' + JSON.stringify(k) + ',' + JSON.stringify(v) + ');')
-      .join('\n')
-  )
+  if (!chromeArgs)
+    fs.writeFileSync(
+      path.join(dir, 'user.js'),
+      Object.entries(prefs)
+        .map(([k, v]) => 'user_pref(' + JSON.stringify(k) + ',' + JSON.stringify(v) + ');')
+        .join('\n')
+    )
   const server = http.createServer()
   let child, closed, timeout
   try {
@@ -89,7 +90,10 @@ module.exports = async function firefox(exe, dir, doc, signal) {
       }
       res.writeHead(404).end()
     })
-    child = spawn(exe, ['-headless', '-no-remote', '-profile', dir, origin + route], {
+    const args = chromeArgs
+      ? [...chromeArgs, '--proxy-bypass-list=<-loopback>;' + host, origin + route]
+      : ['-headless', '-no-remote', '-profile', dir, origin + route]
+    child = spawn(exe, args, {
       windowsHide: true,
       stdio: 'ignore'
     })
@@ -103,10 +107,11 @@ module.exports = async function firefox(exe, dir, doc, signal) {
       const rows = await Promise.race([
         report.promise,
         closed.then(() => {
-          throw Error('Firefox exited early')
+          throw Error('Browser exited early')
         })
       ])
-      await Promise.race([closed, require('node:timers/promises').setTimeout(1500, null, { ref: false })])
+      if (!chromeArgs)
+        await Promise.race([closed, require('node:timers/promises').setTimeout(1500, null, { ref: false })])
       return rows
     } finally {
       signal?.removeEventListener('abort', abort)
