@@ -206,13 +206,19 @@ async function run(id, arm) {
     saved.set(key, item)
     return item
   }
+  // Deliberation can absorb a failed call as an incomplete ballot. Never score that arm.
+  let transportError
   let running = 0
   const queue = []
   async function slot(...args) {
     if (running >= 1) await new Promise(r => queue.push(r))
     running++
     try {
+      if (transportError) throw transportError
       return await call(...args)
+    } catch (error) {
+      transportError = error
+      throw error
     } finally {
       running--
       queue.shift()?.()
@@ -246,6 +252,7 @@ async function run(id, arm) {
   } catch (err) {
     if (err !== finish) throw err
   }
+  if (transportError) throw transportError
   assert.equal(votes.length, group.length)
   const yes = votes.filter(x => x.originalVote === 'YES').length,
     no = votes.filter(x => x.originalVote === 'NO').length

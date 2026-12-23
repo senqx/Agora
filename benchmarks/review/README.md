@@ -23,7 +23,7 @@ node benchmarks/review/run.cjs gemma26 MODEL_ID 11927
 node benchmarks/review/scores.cjs
 ```
 
-Replace MODEL_ID with the server's exact alias. Use qwen38 or gemma31 as the first argument for the other models. Supply their actual ports. The label identifies saved results. Each call uses temperature 0 and up to 430 generated tokens. Prompts run sequentially, alternating which arm goes first. A call times out after 20 minutes. Allow for retries on invalid ballots. The runner does not supervise temperatures or start or stop model servers.
+Replace MODEL_ID with the server's exact alias. Use qwen38 or gemma31 as the first argument for the other models. Supply their actual ports. The label identifies saved results. Each call uses temperature 0 and up to 430 generated tokens. Prompts run sequentially, alternating which arm goes first. A call times out after 20 minutes. A transport error stops the runner before scoring the interrupted arm. Restore the endpoint and repeat the same command to reuse completed responses. Allow for retries on invalid ballots. The runner does not supervise temperatures or start or stop model servers.
 
 Results stay under ignored runs/review/LABEL. Run one writer per label. Rerun the same command with identical settings to reuse completed responses and ballots. Save a separate checkout for a different configuration. Keep the JSONL and raw ballot files private. Scoring reads completed pairs and writes runs/review/scores.json. The individual count has 15 trials per completed pair. Corrected and lost count respectively solo mistakes the team fixed and solo successes the team lost. Wall time includes gaps between recorded requests. Measure startup and cooldown separately.
 

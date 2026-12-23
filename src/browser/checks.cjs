@@ -176,7 +176,8 @@ async function run(source, html, signal, options = {}) {
       missing.map(i => suite[i]),
       html,
       signal,
-      options.viewport
+      options.viewport,
+      true
     )
     missing.forEach((i, n) => {
       results[i] = retry[n]
@@ -188,7 +189,7 @@ async function run(source, html, signal, options = {}) {
     })
   return suite.map(({ name }, i) => ({ name, ...results[i] }))
 }
-async function executeSuite(exe, suite, html, signal, [width, height] = [1024, 720]) {
+async function executeSuite(exe, suite, html, signal, [width, height] = [1024, 720], retry = false) {
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 4096)) throw Error('Invalid viewport')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agora-check-'))
   try {
@@ -224,8 +225,10 @@ async function executeSuite(exe, suite, html, signal, [width, height] = [1024, 7
       )
     })
     const firefox = /^firefox(?:-esr|-bin)?(?:\.exe)?$/i.test(path.basename(exe))
-    const parentPolicy = firefox ? csp.replace('default-src', 'connect-src &apos;self&apos;; default-src') : csp
-    const submit = firefox
+    // A Chromium snapshot can precede the final frame message. Wait for a report on retry.
+    const report = firefox || retry
+    const parentPolicy = report ? csp.replace('default-src', 'connect-src &apos;self&apos;; default-src') : csp
+    const submit = report
       ? `<script>
 let submitted = false
 function finish() {
@@ -251,23 +254,26 @@ setTimeout(finish, 15000)
       ',results=[];onmessage=({source,data:d})=>{if(!d||!Number.isInteger(d.index)||source!==frames[d.index]||keys[d.index]!==d.key||results[d.index])return;results[d.index]={passed:d.passed===true,assertionStep:d.assertionStep,error:d.error};document.getElementById("results").textContent=encodeURIComponent(JSON.stringify(results))}</script>' +
       submit +
       frames.join('')
-    if (firefox) return await require('./firefox.cjs')(exe, dir, doc, signal)
+    const chromeArgs = [
+      '--headless=new',
+      '--no-first-run',
+      '--disable-gpu',
+      '--disable-background-networking',
+      '--disable-background-timer-throttling',
+      '--disable-extensions',
+      '--proxy-server=127.0.0.1:1',
+      // The dead proxy does not carry WebRTC. Keep its UDP off the network as well.
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+      '--user-data-dir=' + path.join(dir, 'profile')
+    ]
+    if (report) return await require('./firefox.cjs')(exe, dir, doc, signal, firefox ? undefined : chromeArgs)
     const file = path.join(dir, 'runner.html')
     fs.writeFileSync(file, doc)
     const { stdout } = await execute(
       exe,
       [
-        '--headless=new',
-        '--no-first-run',
-        '--disable-gpu',
-        '--disable-background-networking',
-        '--disable-background-timer-throttling',
-        '--disable-extensions',
-        '--proxy-server=127.0.0.1:1',
+        ...chromeArgs,
         '--proxy-bypass-list=<-loopback>',
-        // The dead proxy does not carry WebRTC. Keep its UDP off the network as well.
-        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-        '--user-data-dir=' + path.join(dir, 'profile'),
         '--virtual-time-budget=5000',
         '--dump-dom',
         require('node:url').pathToFileURL(file).href
