@@ -62,6 +62,8 @@ test('Primary switches revoke old previews across teams without changing another
   choose(0, 'telegram')
   choose(2, 'telegram')
   for (const team of [0, 1, 2]) hub.set(team, grant)
+  assert.match((await send(1, 'telegram', 'launch')).text, /Message not sent/)
+  await send(1, 'telegram', '/chat')
   const preview = await send(1, 'telegram', 'launch')
   const code = preview.text.match(/approve ([a-f0-9]{12})/)[1]
   assert.equal(hub.canForward(1, 'telegram', '42'), true)
@@ -74,6 +76,7 @@ test('Primary switches revoke old previews across teams without changing another
   assert.throws(() => hub.choose(0, { id: 'telegram', operator: 'alex', previous: '', confirm: true }), /changed/)
   assert.match((await send(1, 'telegram', 'approve ' + code)).text, /Read-only/)
   assert.match((await send(1, 'telegram', '/status')).text, /Team 1 · Team 1/)
+  await send(0, 'slack', '/chat')
   await send(0, 'slack', 'hello')
   hub = open()
   assert.equal(row(0, 'slack').primary, true)
@@ -98,7 +101,7 @@ test('Primary switches revoke old previews across teams without changing another
   await hub.tick()
   assert.deepEqual(
     sent.filter(m => m.id === 'slack').map(m => m.text),
-    ['Team 0 · Blocked']
+    ['🤖 Agora · 🔔 Update · Team 0 · Blocked']
   )
   env.AGORA_TELEGRAM_2_CHAT = '100'
   assert.equal(row(2, 'telegram').enabled, false)
@@ -331,6 +334,37 @@ test('Agent browser cases can address document or window key handlers without cr
   )
   assert.match(result[2].error, /Missing/)
 })
+test('A submit button runs the page form handler and a form cannot navigate away', async t => {
+  const checks = require('../src/browser/checks.cjs')
+  if (!checks.browser()) return t.skip('Install a supported browser')
+  // The first form handles submit itself. The second would leave the page if navigation were allowed.
+  const page =
+    '<form id="kept"><input id="name"><button id="add">Add</button></form><output>none</output>' +
+    '<form id="away" action="https://example.invalid/"><button id="leave">Leave</button></form>' +
+    '<script>document.querySelector("#kept").onsubmit=e=>{e.preventDefault();document.querySelector("output").textContent=document.querySelector("#name").value}</script>'
+  const tests = [
+    {
+      name: 'submit handler',
+      steps: [
+        ['input', '#name', 'Ada'],
+        ['click', '#add'],
+        ['text', 'output', 'Ada']
+      ]
+    },
+    {
+      name: 'blocked navigation',
+      steps: [
+        ['click', '#leave'],
+        ['text', 'output', 'none']
+      ]
+    }
+  ]
+  const result = await checks.run(JSON.stringify(tests), page)
+  assert.deepEqual(
+    result.map(r => r.passed),
+    [true, true]
+  )
+})
 test('A page cannot skip or falsify its own browser assertions by replacing built-ins', async t => {
   const checks = require('../src/browser/checks.cjs')
   if (!checks.browser()) return t.skip('Install a supported browser')
@@ -539,12 +573,18 @@ test('Optional channels are disabled by default, filter and deduplicate inbound 
     { id: 'a', time: 1, text: 'Agora 3: old' },
     { id: 'b', time, text: 'unrelated' },
     { id: 'c', time, text: 'Agora 4: other' },
+    { id: 'e', time, text: 'Agora 3: /chat' },
     { id: 'd', time, text: 'Agora 3: Hello' }
   )
   await Promise.all([hub.tick(), hub.tick()])
   await hub.tick()
+  await hub.tick()
   assert.deepEqual(requests, [[3, 'Hello']])
-  assert.deepEqual(sent, ['Team 3 · Done', 'Team 3 · Answer'])
+  assert.deepEqual(sent, [
+    '🤖 Agora · 🔔 Update · Team 3 · Done',
+    '🤖 Agora · 💬 Orchestrator chat · Team 3 · Your messages now go to the Orchestrator. Use /menu to leave chat.',
+    '🤖 Agora · 💬 Orchestrator chat · Team 3 · Answer'
+  ])
   assert(!saved.includes('sensitive') && !JSON.stringify(hub.list(3)).includes('sensitive'))
   hub.set(3, { id: 'fixture', enabled: true, inbound: true, subscriptions: ['Blocked'] })
   hub.notify(3, 'Discard', false, 'Blocked')
@@ -556,7 +596,7 @@ test('Optional channels are disabled by default, filter and deduplicate inbound 
   assert.deepEqual(hub.list(3)[0].subscriptions, ['Blocked'])
   assert.equal(hub.list(3)[0].inbound, false)
   await hub.tick()
-  assert.equal(sent.length, 2)
+  assert.equal(sent.length, 3)
 })
 test('Remote answers require opt-in, a current channel code and an explicit reply', async () => {
   const { create } = require('../src/chat/plugins.cjs')
@@ -604,7 +644,9 @@ test('Remote answers require opt-in, a current channel code and an explicit repl
   hub.set(0, { id: 'fixture', enabled: true, inbound: true, directions: true })
   await hub.tick()
   const code = sent[0].match(/Agora 0: (#[a-f0-9]{8})/)[1]
+  assert.match(sent[0], /^🤖 Agora · 📌 Team question · Team 0 · Alpha · Question #12/)
   assert.match(sent[0], /1\. Dark/)
+  post('/chat')
   post('What is happening?')
   post(code + ' 3')
   await hub.tick()
@@ -786,6 +828,20 @@ test('Approval buttons bind to the private operator and current proposal across 
       createdDateTime: new Date(date()).toISOString(),
       body: { content }
     })
+  // Every channel needs /chat before ordinary text reaches the Orchestrator.
+  post('0', text)
+  post('chat', 'Agora 0: /chat')
+  for (let i = 0; i < 3; i++) await service.tick()
+  assert.match(sent.at(-2).body.content, /^🤖 Agora · 🧭 Menu · Team 0 · ⚠️ Message not sent/)
+  assert.match(
+    sent.at(-1).body.content,
+    /^🤖 Agora · 💬 Orchestrator chat · Team 0 · Your messages now go to the Orchestrator/
+  )
+  // Teams shows Agora's messages as the operator's. A labeled echo is never read back as a request.
+  const delivered = sent.length
+  post('echo', sent.at(-1).body.content)
+  for (let i = 0; i < 2; i++) await service.tick()
+  assert.equal(sent.length, delivered)
   post('1', text)
   await service.tick()
   await service.tick()
@@ -803,7 +859,12 @@ test('Approval buttons bind to the private operator and current proposal across 
   assert.deepEqual(answers, ['Use the office theme', 'Light'])
   service.remove(0)
   enable('slack')
-  history.push({ type: 'message', user: 'u', ts: String(date() / 1000), text })
+  const at = date()
+  history.push(
+    { type: 'message', user: 'u', ts: String(at / 1000), text: 'Agora 0: /chat' },
+    { type: 'message', user: 'u', ts: String((at + 1) / 1000), text }
+  )
+  await service.tick()
   await service.tick()
   await service.tick()
   let action = sent.at(-1).blocks.at(-1).elements[0]
@@ -857,8 +918,9 @@ test('Teams self-chat verifies sole membership and ignores personal notes and la
     return Response.json({ chatType: 'oneOnOne' })
   })
   await teams.verify(config, signal)
-  await teams.send(config, 'Team 0 · Question #1', signal)
-  assert.match(out, /🟣 Question/)
+  // Agora's own labeled message in the self-chat is never read back as a request.
+  await teams.send(config, '🤖 Agora · 📌 Team question · Team 0 · Alpha · Question #1', signal)
+  assert.equal(out, '🤖 Agora · 📌 Team question · Team 0 · Alpha · Question #1')
   const rows = await teams.read(config, { team: 0 }, signal)
   assert.deepEqual(rows.map(x => x.text).filter(Boolean), ['Agora 0: what is the status?'])
   members.push({ userId: 'someone' })

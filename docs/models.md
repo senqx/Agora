@@ -8,7 +8,7 @@ For an isolated team, copy the application, Node runtime, browser and verified m
 
 Set `AGORA_OFFLINE=1` before starting the server to prevent even an explicit catalog start from downloading missing files. For example, in PowerShell run `$env:AGORA_OFFLINE = "1"`, then `node agora.cjs serve`. Automatic startup always uses cached files. Missing files require separate provisioning. No external connection is needed for the built-in chat, review, testing, activity, recovery or local inference.
 
-This setting controls Agora downloads. Localhost alone cannot prove that a provider works offline. Use only local weights, keep all assignments including A00 and Implementation local, disable cloud features in external runtimes, and avoid remote bridges for isolated teams. For strict isolation, deny outbound access at the host boundary except for explicitly enabled user messaging. An operator who selects a hosted GPT or Claude model separately must allow the provider connection.
+This setting controls Agora downloads. Localhost alone cannot prove that a provider works offline. Use only local weights, keep all assignments, including A00, local, disable cloud features in external runtimes, and avoid remote bridges for isolated teams. For strict isolation, deny outbound access at the host boundary except for explicitly enabled user messaging. An operator who selects a hosted GPT or Claude model separately must allow the provider connection.
 
 ## Local models and the team smoke test
 

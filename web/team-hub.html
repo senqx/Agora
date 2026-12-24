@@ -3110,8 +3110,8 @@
                 (p.missing.length ? '<small>' + esc(detail) + '</small>' : '') +
                 '<div data-controls>' +
                 (!p.missing.length ? '<small>' + esc(detail) + '</small>' : '') +
-                (p.id === 'telegram'
-                  ? '<p data-guide>🧭 Menu · Browse without sending messages.' +
+                (p.canRead
+                  ? '<p data-guide>🧭 Menu · Use /status, /projects or /teams to browse without sending messages.' +
                     (p.primary ? '<br>💬 Chat · Use /chat to talk to the Orchestrator and /menu to exit.' : '') +
                     '</p>'
                   : '') +

@@ -17,10 +17,9 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - **Workspace data** moves from the installation root into `data/`. The first command after the upgrade moves existing teams, projects, the library, chat history, model settings and plugin settings. It stops if a service from the old layout is still running or if both copies exist.
 - **Code layout.** Modules are grouped by area under `src/cli`, `src/server`, `src/team`, `src/workflow`, `src/voting`, `src/browser`, `src/models`, `src/chat` and `src/storage`. Run `node src/storage/audit.cjs PROJECT_ID` instead of `node src/audit.cjs PROJECT_ID`.
 - **Documentation.** The operator guide is split into [operator guide](docs/operator-guide.md), [models](docs/models.md), [operations](docs/operations.md) and [plugins](docs/plugins.md). [Voting](docs/voting.md) is the single reference for the decision rule.
-
 - **Team edits** are refused while a project of that team is interrupted and can be resumed. Resume or discard it first. Editing the team by hand withdraws the plan Undo.
 - **Model responses** larger than 32 MB are refused.
-- **Chat plugins.** Each operator picks one primary channel in Team Hub. Only the primary channel can chat, answer team questions or approve projects. Other channels send notifications and answer `/status`, `/teams` and `/projects`. Telegram chat starts with `/chat`. Connections saved by an earlier version are suspended until you confirm the recipient and enable them again. See [Chat plugins](docs/plugins.md#choose-a-primary-channel).
+- **Chat plugins.** Each operator picks one primary channel in Team Hub. Only the primary channel can chat, answer team questions or approve projects. Other channels send notifications and answer `/status`, `/teams` and `/projects`. Every channel uses the same commands, labels and replies, each Agora message starts with 🤖 Agora, and chat with the orchestrator starts with `/chat`. Telegram also shows the commands as buttons. Agora reads a channel every 2 seconds while you chat or a question or approval is open, and every 15 seconds otherwise. Connections saved by an earlier version are suspended until you confirm the recipient and enable them again. See [Chat plugins](docs/plugins.md#choose-a-primary-channel).
 
 ### Fixed
 
@@ -31,6 +30,8 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - A project that never ran can be finished or archived.
 - A question that a chat provider rejects no longer stops the inbox.
 - The dashboard shows abstentions as abstentions and keeps the project status on every tab.
+- Browser checks run a page's submit handler when a test clicks a submit button, so pages built on forms no longer fail. Navigation and network access stay blocked.
+- The comparison runner no longer marks every row as over budget because the pilot request has no cap.
 
 ### Removed
 
@@ -39,13 +40,13 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 ### Added
 
 - [Four-way comparison kit](benchmarks/comparison/README.md) with two development tasks, aggregate Gemma baselines and a [Codex handoff](benchmarks/comparison/PROMPT.md) for GPT and Claude.
-
 - [Independent repair investigation](docs/workflow.md#task-workflow) for new sessions. A failed repair stays in the history while the next developer works from the retained version. Older checkpoints keep their original repair sequence.
 - An optional [live direct-review monitor](benchmarks/review/README.md#monitor-in-workspace) shows active requests, returned ballots and completed comparisons. It stays disabled unless you select a run label.
 - **Roster proposals.** In Create team, **Ask the orchestrator** asks the orchestrator’s model for roles and counts that fit the team’s purpose. Nothing changes until you choose **Use suggested team**.
 - **Token report.** Team activity and `node agora.cjs audit PROJECT_ID` show reported tokens by model and activity, including retries and calls without usage data.
 - **Recovery** of a failed review in the same session, without repeating completed ballots.
-- Optional Microsoft Teams self-chat through a Power Automate workflow.
+- Optional Microsoft Teams self-chat with `AGORA_TEAMS_<TEAM>_SELF=1`, and interactive Teams cards through a Power Automate workflow.
+- An example [private Teams channel module](examples/teams-channel.cjs) for two-way chat, answers and approvals through Microsoft Graph, including tenants that block reading Teams chats. Load it with `AGORA_CHANNEL_MODULES`.
 - A documentation link check in the test suite.
 
 ## 0.1.0

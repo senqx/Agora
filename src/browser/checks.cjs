@@ -214,8 +214,10 @@ async function executeSuite(exe, suite, html, signal, [width, height] = [1024, 7
         offset +
         ')</script>' +
         html
+      // allow-forms lets a submit button fire the page's submit handler, as in a normal browser.
+      // The form-action 'none' policy above still blocks any navigation or network request.
       return (
-        '<iframe sandbox="allow-scripts" width="' +
+        '<iframe sandbox="allow-scripts allow-forms" width="' +
         width +
         '" height="' +
         height +
