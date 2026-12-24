@@ -1,0 +1,68 @@
+[
+  {
+    "id": "pilot",
+    "decision": null,
+    "public": 5,
+    "hidden": 10,
+    "all": 15,
+    "input": 2309,
+    "output": 1414,
+    "seconds": 766,
+    "calls": 1
+  },
+  {
+    "id": "soloVerified",
+    "decision": "approved",
+    "public": 5,
+    "hidden": 10,
+    "all": 15,
+    "input": 4863,
+    "output": 1518,
+    "seconds": 878,
+    "calls": 2
+  },
+  {
+    "id": "verified",
+    "decision": "approved",
+    "public": 5,
+    "hidden": 10,
+    "all": 15,
+    "input": 9891,
+    "output": 1693,
+    "seconds": 935,
+    "calls": 4
+  },
+  {
+    "id": "solo",
+    "decision": "approved",
+    "public": 5,
+    "hidden": 10,
+    "all": 15,
+    "input": 4834,
+    "output": 1495,
+    "seconds": 819,
+    "calls": 2
+  },
+  {
+    "id": "direct",
+    "decision": "unproven target",
+    "public": 5,
+    "hidden": 10,
+    "all": 15,
+    "input": 12564,
+    "output": 1953,
+    "seconds": 1085,
+    "calls": 5
+  },
+  {
+    "id": "direct-candidate",
+    "decision": "unproven target",
+    "public": 5,
+    "hidden": 10,
+    "all": 15,
+    "input": 12564,
+    "output": 1953,
+    "seconds": 1085,
+    "calls": 5
+  }
+]

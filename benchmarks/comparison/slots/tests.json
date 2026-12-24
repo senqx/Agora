@@ -1,0 +1,266 @@
+{
+  "contract": {
+    "load": {
+      "type": "object",
+      "properties": {
+        "bookings": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "theme": {
+          "enum": ["light", "dark"]
+        }
+      },
+      "required": ["bookings", "theme"]
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "free": {
+          "type": "integer"
+        },
+        "earliest": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "boolean"
+        },
+        "theme": {
+          "enum": ["light", "dark"]
+        }
+      },
+      "required": ["slots", "free", "earliest", "error", "theme"]
+    },
+    "keys": [],
+    "controls": {
+      "#start": "text input start",
+      "#end": "text input end",
+      "#book": "book button",
+      "#minute": "text input cancellation minute",
+      "#cancel": "cancel button",
+      "#clear": "clear button",
+      "#theme": "toggle theme"
+    },
+    "display": {
+      "#list": "bookings",
+      "#free": "free minutes",
+      "#earliest": "earliest start",
+      "#error": "validation message"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "P1",
+      "title": "Book first interval",
+      "given": {
+        "bookings": [],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "input": ["#start", "0"]
+        },
+        {
+          "input": ["#end", "7"]
+        },
+        {
+          "click": "#book"
+        }
+      ],
+      "then": [
+        {
+          "state": "slots",
+          "equals": ["0-7"]
+        },
+        {
+          "state": "free",
+          "equals": 53
+        },
+        {
+          "state": "earliest",
+          "equals": 7
+        },
+        {
+          "state": "error",
+          "equals": false
+        },
+        {
+          "state": "theme",
+          "equals": "light"
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "title": "Touching endpoints",
+      "given": {
+        "bookings": [[12, 20]],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "input": ["#start", "5"]
+        },
+        {
+          "input": ["#end", "12"]
+        },
+        {
+          "click": "#book"
+        }
+      ],
+      "then": [
+        {
+          "state": "slots",
+          "equals": ["5-12", "12-20"]
+        },
+        {
+          "state": "free",
+          "equals": 45
+        },
+        {
+          "state": "earliest",
+          "equals": 20
+        },
+        {
+          "state": "error",
+          "equals": false
+        },
+        {
+          "state": "theme",
+          "equals": "light"
+        }
+      ]
+    },
+    {
+      "id": "P3",
+      "title": "Reject overlap",
+      "given": {
+        "bookings": [[3, 12]],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "input": ["#start", "11"]
+        },
+        {
+          "input": ["#end", "18"]
+        },
+        {
+          "click": "#book"
+        }
+      ],
+      "then": [
+        {
+          "state": "slots",
+          "equals": ["3-12"]
+        },
+        {
+          "state": "free",
+          "equals": 51
+        },
+        {
+          "state": "earliest",
+          "equals": 12
+        },
+        {
+          "state": "error",
+          "equals": true
+        },
+        {
+          "state": "theme",
+          "equals": "light"
+        }
+      ]
+    },
+    {
+      "id": "P4",
+      "title": "Cancel inside",
+      "given": {
+        "bookings": [
+          [16, 50],
+          [0, 8]
+        ],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "input": ["#minute", "18"]
+        },
+        {
+          "click": "#cancel"
+        }
+      ],
+      "then": [
+        {
+          "state": "slots",
+          "equals": ["0-8"]
+        },
+        {
+          "state": "free",
+          "equals": 52
+        },
+        {
+          "state": "earliest",
+          "equals": 8
+        },
+        {
+          "state": "error",
+          "equals": false
+        },
+        {
+          "state": "theme",
+          "equals": "light"
+        }
+      ]
+    },
+    {
+      "id": "P5",
+      "title": "Clear and switch theme",
+      "given": {
+        "bookings": [[0, 60]],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "click": "#clear"
+        },
+        {
+          "click": "#theme"
+        }
+      ],
+      "then": [
+        {
+          "state": "slots",
+          "equals": []
+        },
+        {
+          "state": "free",
+          "equals": 60
+        },
+        {
+          "state": "earliest",
+          "equals": 0
+        },
+        {
+          "state": "error",
+          "equals": false
+        },
+        {
+          "state": "theme",
+          "equals": "dark"
+        }
+      ]
+    }
+  ]
+}

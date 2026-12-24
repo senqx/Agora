@@ -1,0 +1,101 @@
+[
+  {
+    "id": "pilot",
+    "decision": null,
+    "public": 4,
+    "hidden": 7,
+    "all": 11,
+    "input": 1325,
+    "output": 2081,
+    "seconds": 1137,
+    "calls": 1
+  },
+  {
+    "id": "solo",
+    "decision": "rejected",
+    "public": 4,
+    "hidden": 7,
+    "all": 11,
+    "input": 8387,
+    "output": 2218,
+    "seconds": 1352,
+    "calls": 3
+  },
+  {
+    "id": "soloVerified",
+    "decision": "rejected",
+    "public": 4,
+    "hidden": 7,
+    "all": 11,
+    "input": 8497,
+    "output": 2195,
+    "seconds": 1244,
+    "calls": 3
+  },
+  {
+    "id": "verified",
+    "decision": "rejected",
+    "public": 4,
+    "hidden": 7,
+    "all": 11,
+    "input": 15656,
+    "output": 2533,
+    "seconds": 1534,
+    "calls": 5
+  },
+  {
+    "id": "direct",
+    "decision": "rejected",
+    "public": 4,
+    "hidden": 7,
+    "all": 11,
+    "input": 15447,
+    "output": 2365,
+    "seconds": 1346,
+    "calls": 5
+  },
+  {
+    "id": "solo-candidate",
+    "decision": "rejected",
+    "public": 1,
+    "hidden": 2,
+    "all": 3,
+    "input": 8387,
+    "output": 2218,
+    "seconds": 1352,
+    "calls": 3
+  },
+  {
+    "id": "soloVerified-candidate",
+    "decision": "rejected",
+    "public": 4,
+    "hidden": 7,
+    "all": 11,
+    "input": 8497,
+    "output": 2195,
+    "seconds": 1244,
+    "calls": 3
+  },
+  {
+    "id": "verified-candidate",
+    "decision": "rejected",
+    "public": 4,
+    "hidden": 7,
+    "all": 11,
+    "input": 15656,
+    "output": 2533,
+    "seconds": 1534,
+    "calls": 5
+  },
+  {
+    "id": "direct-candidate",
+    "decision": "rejected",
+    "public": 1,
+    "hidden": 2,
+    "all": 3,
+    "input": 15447,
+    "output": 2365,
+    "seconds": 1346,
+    "calls": 5
+  }
+]

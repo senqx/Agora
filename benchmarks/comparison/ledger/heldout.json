@@ -1,0 +1,155 @@
+[
+  {
+    "name": "H1 One cent to the alphabetic first",
+    "steps": [
+      ["load", "agora", "{\"entries\":[{\"payer\":\"B\",\"cents\":1,\"members\":\"CA\"}],\"theme\":\"light\"}"],
+      ["state", "balances", [-1, 1, 0]],
+      ["state", "transfers", ["A>B:1"]],
+      ["state", "total", 1],
+      ["state", "count", 1],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H2 Refund cancels exactly",
+    "steps": [
+      [
+        "load",
+        "agora",
+        "{\"entries\":[{\"payer\":\"A\",\"cents\":100,\"members\":\"CBA\"},{\"payer\":\"A\",\"cents\":-100,\"members\":\"ABC\"}],\"theme\":\"light\"}"
+      ],
+      ["state", "balances", [0, 0, 0]],
+      ["state", "transfers", []],
+      ["state", "total", 0],
+      ["state", "count", 2],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H3 Several signed items",
+    "steps": [
+      [
+        "load",
+        "agora",
+        "{\"entries\":[{\"payer\":\"A\",\"cents\":100,\"members\":\"CBA\"},{\"payer\":\"C\",\"cents\":17,\"members\":\"B\"},{\"payer\":\"B\",\"cents\":-5,\"members\":\"AC\"},{\"payer\":\"B\",\"cents\":1,\"members\":\"CA\"}],\"theme\":\"light\"}"
+      ],
+      ["state", "balances", [68, -54, -14]],
+      ["state", "transfers", ["B>A:54", "C>A:14"]],
+      ["state", "total", 113],
+      ["state", "count", 4],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H4 Permutation invariance",
+    "steps": [
+      [
+        "load",
+        "agora",
+        "{\"entries\":[{\"payer\":\"B\",\"cents\":1,\"members\":\"CA\"},{\"payer\":\"B\",\"cents\":-5,\"members\":\"AC\"},{\"payer\":\"A\",\"cents\":100,\"members\":\"CBA\"},{\"payer\":\"C\",\"cents\":17,\"members\":\"B\"}],\"theme\":\"light\"}"
+      ],
+      ["state", "balances", [68, -54, -14]],
+      ["state", "transfers", ["B>A:54", "C>A:14"]],
+      ["state", "total", 113],
+      ["state", "count", 4],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H5 Maximum amount",
+    "steps": [
+      ["load", "agora", "{\"entries\":[{\"payer\":\"A\",\"cents\":999999,\"members\":\"BC\"}],\"theme\":\"light\"}"],
+      ["state", "balances", [999999, -500000, -499999]],
+      ["state", "transfers", ["B>A:500000", "C>A:499999"]],
+      ["state", "total", 999999],
+      ["state", "count", 1],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H6 Self only",
+    "steps": [
+      ["load", "agora", "{\"entries\":[{\"payer\":\"B\",\"cents\":-1,\"members\":\"B\"}],\"theme\":\"light\"}"],
+      ["state", "balances", [0, 0, 0]],
+      ["state", "transfers", []],
+      ["state", "total", -1],
+      ["state", "count", 1],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H7 Duplicate member",
+    "steps": [
+      ["load", "agora", "{\"entries\":[{\"payer\":\"A\",\"cents\":100,\"members\":\"CBA\"}],\"theme\":\"light\"}"],
+      ["input", "#payer", "A"],
+      ["input", "#cents", "7"],
+      ["input", "#members", "ABA"],
+      ["click", "#add"],
+      ["state", "balances", [66, -33, -33]],
+      ["state", "transfers", ["B>A:33", "C>A:33"]],
+      ["state", "total", 100],
+      ["state", "count", 1],
+      ["state", "error", true],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H8 Undo after failed submission",
+    "steps": [
+      [
+        "load",
+        "agora",
+        "{\"entries\":[{\"payer\":\"A\",\"cents\":100,\"members\":\"CBA\"},{\"payer\":\"C\",\"cents\":17,\"members\":\"B\"}],\"theme\":\"light\"}"
+      ],
+      ["input", "#payer", "C"],
+      ["input", "#cents", "0"],
+      ["input", "#members", "AC"],
+      ["click", "#add"],
+      ["click", "#undo"],
+      ["state", "balances", [66, -33, -33]],
+      ["state", "transfers", ["B>A:33", "C>A:33"]],
+      ["state", "total", 100],
+      ["state", "count", 1],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H9 Out of range",
+    "steps": [
+      ["load", "agora", "{\"entries\":[],\"theme\":\"light\"}"],
+      ["input", "#payer", "B"],
+      ["input", "#cents", "1000000"],
+      ["input", "#members", "BC"],
+      ["click", "#add"],
+      ["state", "balances", [0, 0, 0]],
+      ["state", "transfers", []],
+      ["state", "total", 0],
+      ["state", "count", 0],
+      ["state", "error", true],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H10 Two identical items",
+    "steps": [
+      ["load", "agora", "{\"entries\":[{\"payer\":\"B\",\"cents\":-5,\"members\":\"AC\"}],\"theme\":\"light\"}"],
+      ["input", "#payer", "B"],
+      ["input", "#cents", "-5"],
+      ["input", "#members", "AC"],
+      ["click", "#add"],
+      ["state", "balances", [6, -10, 4]],
+      ["state", "transfers", ["B>A:6", "B>C:4"]],
+      ["state", "total", -10],
+      ["state", "count", 2],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  }
+]

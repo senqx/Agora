@@ -37,6 +37,8 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 
 ### Added
 
+- [Four-way comparison kit](benchmarks/comparison/README.md) with two development tasks, aggregate Gemma baselines and a [Codex handoff](benchmarks/comparison/PROMPT.md) for GPT and Claude.
+
 - [Independent repair investigation](docs/workflow.md#task-workflow) for new sessions. A failed repair stays in the history while the next developer works from the retained version. Older checkpoints keep their original repair sequence.
 - An optional [live direct-review monitor](benchmarks/review/README.md#monitor-in-workspace) shows active requests, returned ballots and completed comparisons. It stays disabled unless you select a run label.
 - **Roster proposals.** In Create team, **Ask the orchestrator** asks the orchestrator’s model for roles and counts that fit the team’s purpose. Nothing changes until you choose **Use suggested team**.
