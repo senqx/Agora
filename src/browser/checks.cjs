@@ -256,6 +256,11 @@ setTimeout(finish, 15000)
       frames.join('')
     const chromeArgs = [
       '--headless=new',
+      // Edge's Windows compatibility relaunch detaches the browser from
+      // our result pipe and prevents cleanup of the temporary profile.
+      ...(process.platform === 'win32' && /^msedge\.exe$/i.test(path.basename(exe))
+        ? ['--edge-skip-compat-layer-relaunch']
+        : []),
       '--no-first-run',
       '--disable-gpu',
       '--disable-background-networking',

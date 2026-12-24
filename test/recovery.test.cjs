@@ -431,7 +431,7 @@ test('Private project control previews, rejects and starts an exact project only
     {
       fields: [],
       verify: async () => {},
-      send: async (c, text, signal, buttons) => sent.push(text + (buttons ? ' approve ' + buttons.code : '')),
+      send: async (c, text, signal, buttons) => sent.push(text + (buttons?.code ? ' approve ' + buttons.code : '')),
       read: async () => inbox.slice()
     }
   )
@@ -442,13 +442,23 @@ test('Private project control previews, rejects and starts an exact project only
     return sent.at(-1)
   }
   const mode = { id: 'telegram', enabled: true, inbound: true, directions: true }
+  channels.choose(0, { id: 'telegram', operator: 'owner', previous: '', confirm: true })
   assert.throws(() => channels.set(0, { ...mode, directions: false, control: true }))
   channels.set(0, mode)
+  assert.match(await send('hello'), /⚠️ Message not sent/)
+  assert.match(await send('/chat'), /💬 Orchestrator/)
+  assert.match(await send('/menu'), /🧭 Agora menu/)
+  assert.match(await send('hello'), /⚠️ Message not sent/)
+  await send('/chat')
+  assert.match(await send('/status'), /🧭 Agora menu/)
+  assert.match(await send('pick a team'), /⚠️ Message not sent/)
+  await send('/chat')
   const question = await send('I want a clock')
   assert.match(question, /1\. A countdown timer\n2\. A stopwatch\n/)
   assert.doesNotMatch(question, /3\./)
   assert.match(await send('pick ' + question.match(/approve ([a-f0-9]{8})/)[1] + ' 1'), /built-in chat/)
   channels.set(0, { ...mode, control: true })
+  await send('/chat')
   const preview = await send('Show the pending proposal')
   assert.match(preview, /Acceptance criteria: Stop at zero/)
   const first = preview.match(/approve ([a-f0-9]{12})/)[1]

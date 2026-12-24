@@ -71,6 +71,7 @@ const runtime = [
   'src/browser/injected/harness.cjs',
   'src/chat/chat.cjs',
   'src/chat/plugins.cjs',
+  'src/chat/channel-policy.cjs',
   'src/cli/bridge.cjs',
   'src/cli/cli.cjs',
   'src/cli/commands.cjs',

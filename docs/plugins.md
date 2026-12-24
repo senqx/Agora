@@ -4,9 +4,21 @@
 
 ## Setup and permissions
 
+### Choose a primary channel
+
+In a launched team's **Communication plugins**, enable the channel and save changes first. Then choose **Make primary** and confirm the account locally. Choose the desired access level and save again. An operator can have one primary provider account across the installation. With no primary, all external channels are read-only. Losing connectivity or switching a connection off never promotes a secondary channel. Use **Remove primary access** to revoke write access across teams.
+
+By default every connection belongs to the local operator `owner`. To represent different people, set `AGORA_<PROVIDER>_<TEAM>_OPERATOR` on the server. Use a stable lowercase ID beginning with a letter, up to 40 letters, digits, underscores or hyphens. For example, set `AGORA_TELEGRAM_7_OPERATOR=alex` and `AGORA_SLACK_7_OPERATOR=alex` for Alex, and `AGORA_TEAMS_7_OPERATOR=sam` for Sam. Assign the same ID to that person's connections on other teams. Operator assignments are trusted local configuration. Each team supports one configured recipient per provider.
+
+For Telegram, configure the token and private chat ID below. Use a dedicated bot with no other poller. Select **Notifications and status queries** for secondary access. Send `/start` to see buttons, or use `/status`, `/teams` and `/projects`. On a primary connection, tap **💬 Chat with Orchestrator** or send `/chat` before typing a message. **🧭 Leave chat**, `/menu` and all three navigation buttons return to browsing. Ordinary menu text is never forwarded. Explicit question and approval buttons still act on their prompts. Queries only show the connected team. Select notification events independently for each connection. Turning off **Waiting for input** also suppresses new binding question prompts. Replies to initiated conversations stay on the originating channel.
+
+Changing primary clears queued deliveries, expires approval and question buttons, and resets remote answer and control grants for that operator on every team. Existing inbound connections on the newly selected account can chat. Re-enable elevated modes separately. Already accepted work can finish.
+
+On upgrade, old connections without an operator binding are suspended. Confirm the recipient and re-enable each desired connection. A changed recipient also requires reconnection. The legacy message bridge additionally requires an enabled primary inbound account matching the bound sender address (user ID, email or Telegram chat ID).
+
 The built-in chat uses short, plain technical language by default. It preserves identifiers and code, supports **emphasis**, lists and fenced code snippets, and offers a copy button. This style borrows from [ASD-STE100](https://www.asd-ste100.org/) without enforcing its dictionary or claiming conformance. See the [communication decision and example](core-decisions.md#communication).
 
-Open a launched team’s settings from Team Hub and expand **Communication plugins**. Configure the host first, choose a mode, and select **Save plugins**. All channels start off. **Off** discards pending messages. The server needs outbound internet access and must stay running. There is no need to expose the web panel to the internet.
+Open a launched team’s settings from Team Hub and expand **Communication plugins**. Configure the host first, choose a mode, and select **Save changes**. All channels start off. **Off** hides the channel controls. Saving discards pending messages and keeps notification choices for the same recipient. The server needs outbound internet access and must stay running. There is no need to expose the web panel to the internet.
 
 - **Notifications only** sends short project updates.
 - **Notifications and chat** also accepts messages and sends orchestrator replies. While a project is running, these messages go to its chat.
@@ -19,7 +31,7 @@ The following examples use team 7. Replace 7 with the numeric team ID shown by `
 | Plugin | Variables for team 7 | How to address the orchestrator |
 |---|---|---|
 | Microsoft Teams | AGORA_TEAMS_7_TOKEN, AGORA_TEAMS_7_CHAT, AGORA_TEAMS_7_USER | Use the chat ID and the operator’s Microsoft user ID. Use a dedicated one-on-one chat. In answer or control mode write `What is the status?` In chat-only mode include the `Agora 7:` prefix. |
-| Telegram | AGORA_TELEGRAM_7_TOKEN, AGORA_TELEGRAM_7_CHAT | Use a dedicated bot. Start a private chat with it and configure the operator’s numeric private chat ID. Send `What is the status?` |
+| Telegram | AGORA_TELEGRAM_7_TOKEN, AGORA_TELEGRAM_7_CHAT | Use a dedicated bot. Start a private chat with it and configure the operator’s numeric private chat ID. Send `/start` to browse. On the primary channel, enter `/chat` before sending a message. |
 | Slack | AGORA_SLACK_7_TOKEN, AGORA_SLACK_7_CHAT, AGORA_SLACK_7_USER | Use a bot token, the direct message conversation ID starting with D, and the operator's Slack member ID. Send `What is the status?` in the bot DM. |
 | Outlook | AGORA_OUTLOOK_7_TOKEN, AGORA_OUTLOOK_7_EMAIL | Use a dedicated mailbox and configure one operator email address. Send a fresh plain text email to that mailbox with subject `Agora 7` and the request in the body. |
 
@@ -35,7 +47,7 @@ Address the assistant with “Agora, what is the status?” or the numbered team
 
 **Answering from a phone**
 
-1. Use a dedicated private conversation per team. Enable answer or control mode for Telegram, Teams or Slack. For Teams and Slack configure the interactive connection below. Send a normal message such as “What is the status?”
+1. Use a dedicated private conversation per team. Enable answer or control mode for Telegram, Teams or Slack. For Teams and Slack configure the interactive connection below. On Telegram enter `/chat` first. Send a normal message such as “What is the status?”
 2. Tap a suggested answer. Long choices can have numbered buttons that refer to the full text above. For a custom answer tap **Other**, wait for the prompt, then write your answer in the original private chat within ten minutes. In Teams the Workflow card can appear in a separate chat. Return to the configured one-on-one conversation for your written response. Say “Cancel” to leave the question open.
 3. Check the receipt. For a live team question only an explicit choice or the message after **Other** gives direction. Ordinary chat can answer conversational follow-ups. Stale buttons cannot resolve a new question. After recovery use the newly issued buttons.
 

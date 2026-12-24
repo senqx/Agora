@@ -147,10 +147,10 @@ async function portable(t, answer = () => '') {
     fs.cpSync(path.join(repo, f), path.join(root, f), { recursive: true })
   const node = async (...args) => (await run(process.execPath, args, { cwd: root, env, windowsHide: true })).stdout
   const cli = (...args) => node('agora.cjs', ...args)
-  const serve = async () => {
+  const serve = async (extra = {}) => {
     server = spawn(process.execPath, ['agora.cjs', 'serve'], {
       cwd: root,
-      env,
+      env: { ...env, ...extra },
       windowsHide: true,
       stdio: ['ignore', 'ignore', 'pipe']
     })
@@ -176,6 +176,40 @@ async function portable(t, answer = () => '') {
     })
   return { root, base, url, calls, cli, node, serve, post }
 }
+
+test('Team Hub routes require confirmation and reject stale or secondary grants', async t => {
+  const { base, cli, serve, post } = await portable(t)
+  await cli('add', 'fixture', base)
+  await cli('bind', 'fixture', 'alpha')
+  // Leave both adapters off so no external poll runs.
+  await serve({
+    AGORA_TELEGRAM_0_TOKEN: 'fixture',
+    AGORA_TELEGRAM_0_CHAT: '42',
+    AGORA_SLACK_0_TOKEN: 'fixture',
+    AGORA_SLACK_0_CHAT: 'D12',
+    AGORA_SLACK_0_USER: 'alex'
+  })
+  await cli('team-new', 'examples/seven.json')
+  const set = body => post('/teams/0/plugins', body)
+  const first = { action: 'primary', id: 'telegram', operator: 'owner', previous: '' }
+  assert.equal((await set(first)).ok, false)
+  const chosen = await set({ ...first, confirm: true })
+  assert.equal(chosen.ok, true)
+  const telegram = (await chosen.json()).find(p => p.id === 'telegram')
+  assert.equal(telegram.primary, true)
+  const change = { ...first, id: 'slack', confirm: true }
+  assert.equal((await set(change)).ok, false)
+  assert.equal((await set({ ...change, previous: telegram.revision })).ok, true)
+  const entries = JSON.parse(await cli('plugins', '0'))
+  assert.deepEqual(
+    entries.filter(p => p.primary).map(p => p.id),
+    ['slack']
+  )
+  const grant = { id: 'telegram', enabled: true, inbound: true, directions: true, control: true }
+  assert.equal((await set(grant)).ok, false)
+  assert.equal((await set({ id: 'slack', enabled: false, revision: telegram.revision })).ok, false)
+  await assert.rejects(cli('plugins', '0', 'telegram', 'control'), /primary/)
+})
 
 test('A clean installation keeps its workspace separate and refuses unsafe CLI input', { timeout: 120000 }, async t => {
   const { root, url, cli, serve, post } = await portable(t)

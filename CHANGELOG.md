@@ -20,6 +20,7 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 
 - **Team edits** are refused while a project of that team is interrupted and can be resumed. Resume or discard it first. Editing the team by hand withdraws the plan Undo.
 - **Model responses** larger than 32 MB are refused.
+- **Chat plugins.** Each operator picks one primary channel in Team Hub. Only the primary channel can chat, answer team questions or approve projects. Other channels send notifications and answer `/status`, `/teams` and `/projects`. Telegram chat starts with `/chat`. Connections saved by an earlier version are suspended until you confirm the recipient and enable them again. See [Chat plugins](docs/plugins.md#choose-a-primary-channel).
 
 ### Fixed
 
