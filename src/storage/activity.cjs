@@ -36,6 +36,9 @@ function transition(r, e) {
       }
       for (const id of e.waiting || []) set(id, 'Waiting for input', 'Operator response', ['user'])
       break
+    case 'Investigation complete':
+      set(e.actor, 'Waiting for input', 'Implementation', [e.to])
+      break
     case 'Read-back':
     case 'Preparing':
     case 'Planning':

@@ -83,6 +83,7 @@ const runtime = [
   'src/server/hub.cjs',
   'src/server/lock.cjs',
   'src/server/pages.cjs',
+  'src/server/review.cjs',
   'src/server/routes.cjs',
   'src/server/server.cjs',
   'src/server/web.cjs',
@@ -104,9 +105,10 @@ const runtime = [
   'src/voting/prompts.cjs',
   'src/voting/voting.cjs',
   'src/workflow/scenarios.cjs',
+  'src/workflow/correction.cjs',
   'src/workflow/tasks.cjs',
   'src/workflow/workspace.cjs',
-  ...['sizing', 'team-hub', 'team-lab', 'workspace'].map(name => 'web/' + name + '.html'),
+  ...['review', 'sizing', 'team-hub', 'team-lab', 'workspace'].map(name => 'web/' + name + '.html'),
   ...['brand', 'orchestrator', 'shared', 'smoke'].map(name => 'web/fragments/' + name + '.html'),
   ...['Iris-17-dark', 'Iris-17-light', 'Loading-dark', 'Loading-light'].map(
     name => 'web/assets/Agora-' + name + '.svg'

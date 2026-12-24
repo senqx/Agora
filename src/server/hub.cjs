@@ -987,6 +987,7 @@ function createHub({ host, instance, pages }) {
       // Every session runs src/workflow/tasks.cjs under the current voting rule. Audit and
       // recovery read these fields, so each session records them.
       workflowPolicy: 'tasks-v1',
+      repairPolicy: 'investigate-v1',
       reviewPolicy: 'independent-v1',
       votingProtocol: voting.protocol,
       votingPolicy: 'consensus',
