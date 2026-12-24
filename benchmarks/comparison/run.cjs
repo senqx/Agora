@@ -62,7 +62,8 @@ function usage(arm) {
     output = sum('output'),
     seconds = sum('ms') / 1000
   const comparable =
-    rows.every(r => r.reported && r.output <= r.cap) &&
+    // The pilot request carries no cap. Its allocation in the README is 2,700 generated tokens.
+    rows.every(r => r.reported && r.output <= (r.cap ?? 2700)) &&
     input + output <= plan.maxTokens &&
     output <= plan.maxOutput &&
     seconds <= plan.maxSeconds

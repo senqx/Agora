@@ -1554,7 +1554,7 @@ function createHub({ host, instance, pages }) {
     }
   })
   setInterval(() => channelsService.tick().catch(() => {}), 15000).unref()
-  // Telegram clients wait for an acknowledgement after a tap.
+  // Read faster while a conversation, question or approval is open, so replies arrive within seconds.
   setInterval(() => channelsService.tick(true).catch(() => {}), 2000).unref()
   // The HTTP router is the only consumer. Reassigned state is exposed through functions.
   return {

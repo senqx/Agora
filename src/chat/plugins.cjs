@@ -117,19 +117,26 @@ function selfNote(text, team) {
   const addressed = /^Agora[, :]+([^\d][\s\S]*)$/i.exec(body)
   return addressed ? 'Agora ' + team + ': ' + addressed[1].trim() : ''
 }
-function labeled(text, buttons) {
-  const tag =
-    buttons?.options || / · Question #/.test(text)
-      ? '🟣 Question'
-      : buttons || /\bapprove [a-f0-9]{12}\b/i.test(text)
-        ? '🟠 Approval'
-        : / · (?:The team approved|Answer recorded|Development session started)/.test(text)
-          ? '🟢 Confirmed'
-          : / · (?:Work stopped|The team is waiting|I need your input)/.test(text)
-            ? '🔴 Attention'
-            : '🔵 Update'
-  return tag + ' · Agora\n' + text
+// Every channel uses the same labels, commands and replies. Each message Agora delivers starts with
+// the marker, so it stands apart from the operator's own messages. A label names its purpose.
+const marker = '🤖 Agora · '
+const labels = {
+  update: '🔔 Update · ',
+  question: '📌 Team question · ',
+  followup: '💬 ',
+  decision: '📝 Project decision · ',
+  menu: '🧭 Menu · ',
+  chat: '💬 Orchestrator chat · ',
+  answer: '📌 Answer question · '
 }
+const hasLabel = text => Object.values(labels).some(label => text.startsWith(label))
+// Agora's own messages start with the marker, an optional label and the team. Some channels show them as
+// sent by the operator, so they must never be read back as requests. The labels contain no regular expression syntax.
+const ownMessage = new RegExp(
+  '^(?:Agora \\d+:|(?:' + marker + ')?(?:' + Object.values(labels).join('|') + ')?Team \\d+ ·)',
+  'iu'
+)
+const readOnly = '⚠️ Read-only channel. Use /status, /projects or /teams.'
 const builtins = [
   {
     id: 'teams',
@@ -152,7 +159,6 @@ const builtins = [
       }
     },
     async send(c, text, signal, buttons) {
-      if (c.SELF) text = labeled(text, buttons)
       if (buttons) return teamsCard(buttons.token, text, buttons, signal)
       await json(
         graph + '/chats/' + encodeURIComponent(c.CHAT) + '/messages',
@@ -224,6 +230,7 @@ const builtins = [
   {
     id: 'telegram',
     name: 'Telegram',
+    // Telegram also shows the shared commands as buttons under each message.
     menu: true,
     fields: ['TOKEN', 'CHAT'],
     directions: true,
@@ -552,7 +559,7 @@ function create({
       const options = q.options || []
       const body = [q.text, ...options.map((v, i) => i + 1 + '. ' + v)].join('\n')
       const title =
-        (p.menu ? (q === followups.get(s) ? '💬 ' : '📌 Team question · ') : '') +
+        (q === followups.get(s) ? labels.followup : labels.question) +
         'Team ' +
         team +
         ' · ' +
@@ -563,13 +570,11 @@ function create({
       const hint = buttons
         ? 'Choose an answer or select Other to write your own.'
         : q === followups.get(s)
-          ? p.menu
-            ? 'Use /chat, then reply in your own words.'
-            : 'Reply in your own words.'
+          ? 'Use /chat, then reply in your own words.'
           : 'Reply with this prefix and your answer.\nAgora ' + team + ': #' + code + ' '
       const text =
         title + (complete ? body : body.slice(0, 2900) + '…\nOpen Agora for the full question.') + '\n\n' + hint
-      await p.send(c, text, signal, buttons ? { code, team, token, options } : undefined)
+      await p.send(c, marker + text, signal, buttons ? { code, team, token, options } : undefined)
       if (!alive()) return
       sent.set(q, code)
       s.status = 'Question sent'
@@ -608,15 +613,21 @@ function create({
     sockets.get(s)?.close()
     sockets.delete(s)
   }
-  async function converse(team, s, text, alive, menu = false) {
+  async function converse(team, s, text, alive) {
     if (!alive()) return null
-    if (/^\/(status|teams|projects)$/i.test(text)) return overview(team, text.toLowerCase())
-    if (/^\/(start|help)$/i.test(text))
-      return (
-        '/status · /teams · /projects\n' +
-        (policy.primary(db, s) ? 'Send a message to the orchestrator.' : '⚠️ Read-only channel.')
-      )
-    if (!policy.primary(db, s)) return '⚠️ Read-only channel. Use /status, /teams or /projects.'
+    // A command leaves chat and cancels a written answer. Only /chat forwards later text to the Orchestrator.
+    if (text.startsWith('/')) {
+      writing.delete(s)
+      chatting.delete(s)
+      if (/^\/(status|teams|projects)$/i.test(text)) return overview(team, text.toLowerCase())
+      if (!policy.primary(db, s)) return readOnly
+      if (/^\/chat$/i.test(text)) {
+        chatting.add(s)
+        return 'Your messages now go to the Orchestrator. Use /menu to leave chat.'
+      }
+      return 'Use /status, /projects or /teams to browse. Nothing is sent to the Orchestrator until you use /chat.'
+    }
+    if (!policy.primary(db, s)) return readOnly
     if (/^#[a-f0-9]{8}\s/i.test(text)) return answer(team, s, text)
     const command = /^(approve|reject)\s+([a-f0-9]{12})$/i.exec(text)
     if (command) {
@@ -646,7 +657,7 @@ function create({
       }
       if (q !== target) return record(s, q, text)
     }
-    if (menu && !chatting.has(s) && !pick && !draft) return '⚠️ Message not sent. Choose Chat with Orchestrator first.'
+    if (!chatting.has(s) && !pick && !draft) return '⚠️ Message not sent. Use /chat to talk to the Orchestrator first.'
     if (target) followups.delete(s)
     const result = await reply(team, text, !!s.control, target)
     if (typeof result === 'string') return result
@@ -661,6 +672,18 @@ function create({
     if (preview.length + prefix.length > 3400) return '⚠️ Proposal too long to preview safely. Review it in Agora.'
     previews.set(s, { code, decide: result.decide, text: result.text, preview })
     return preview
+  }
+  // A reply carries the label of the state it leaves the conversation in.
+  function queueReply(team, s, response) {
+    const label =
+      response === previews.get(s)?.preview
+        ? labels.decision
+        : writing.has(s)
+          ? labels.answer
+          : chatting.has(s)
+            ? labels.chat
+            : labels.menu
+    s.outbox.push((label + 'Team ' + team + ' · ' + response).slice(0, 3400))
   }
   async function pump(team, id, s) {
     const p = plugins.get(id),
@@ -702,7 +725,7 @@ function create({
               result = '⚠️ Ask for a new preview.'
             }
             if (current() && result !== null) {
-              s.outbox.push('Team ' + team + ' · ' + result)
+              queueReply(team, s, result)
               save()
             }
           },
@@ -719,22 +742,19 @@ function create({
         const message = s.outbox[0]
         try {
           const prefix = 'Team ' + team + ' · '
-          if (buttons && preview && message === prefix + preview.preview)
-            await p.send(c, (p.menu ? '📝 Project decision · ' : '') + prefix + preview.text, signal, {
+          if (buttons && preview && message === labels.decision + prefix + preview.preview)
+            await p.send(c, marker + labels.decision + prefix + preview.text, signal, {
               code: preview.code,
               team,
               token
             })
-          else if (p.menu) {
-            const chat = chatting.has(s)
-            const label = /^(🧭|💬|📌)/u.test(message) ? '' : '🔔 Update · '
+          else
             await p.send(
               c,
-              label + message,
+              marker + (hasLabel(message) ? message : labels.update + message),
               signal,
-              s.inbound ? { menu: true, primary: policy.primary(db, s), chat } : undefined
+              p.menu && s.inbound ? { menu: true, primary: policy.primary(db, s), chat: chatting.has(s) } : undefined
             )
-          } else await p.send(c, message, signal)
           if (!alive()) return
           if (s.outbox[0] === message) s.outbox.shift()
           s.sendFailures = 0
@@ -784,7 +804,7 @@ function create({
         const addressed = m.text.startsWith(prefix)
         const privateChat =
           builtins.includes(p) && (id === 'telegram' || id === 'slack' || (id === 'teams' && s.directions))
-        if (!addressed && (!privateChat || /^(?:Agora \d+:|Team \d+ ·)/i.test(m.text))) continue
+        if (!addressed && (!privateChat || ownMessage.test(m.text))) continue
         const text = (addressed ? m.text.slice(prefix.length) : m.text).trim()
         s.seen = [...s.seen.slice(-199), m.id]
         save()
@@ -793,34 +813,13 @@ function create({
         if (!text || text.length > 2400) continue
         let response
         try {
-          if (p.menu && text.startsWith('/')) {
-            writing.delete(s)
-            chatting.delete(s)
-            if (/^\/chat$/i.test(text) && policy.primary(db, s)) {
-              chatting.add(s)
-              response = 'Your messages now go to the Orchestrator. Use /menu to leave chat.'
-            } else if (/^\/(status|teams|projects)$/i.test(text)) {
-              response = await converse(team, s, text, alive)
-            } else {
-              response = policy.primary(db, s)
-                ? 'Browse below. Nothing is sent to the Orchestrator until you choose Chat.'
-                : '⚠️ Read-only channel. Choose a view below.'
-            }
-          } else response = await converse(team, s, text, alive, p.menu)
+          response = await converse(team, s, text, alive)
         } catch {
           response = '⚠️ Please open Agora to continue this conversation.'
         }
         if (!alive()) return
         if (response === null) continue
-        const label =
-          !p.menu || response === previews.get(s)?.preview
-            ? ''
-            : writing.has(s)
-              ? '📌 Answer question · '
-              : chatting.has(s)
-                ? '💬 Orchestrator chat · '
-                : '🧭 Agora menu · '
-        s.outbox.push((label + 'Team ' + team + ' · ' + response).slice(0, 3400))
+        queueReply(team, s, response)
         s.status = 'Reply queued'
         save()
       }
@@ -838,16 +837,20 @@ function create({
       controllers.delete(key)
     }
   }
+  // A quick tick reaches only channels with an open conversation, question, approval or queued reply.
+  // A channel's own interval, such as Slack's, still limits how often its inbox is read.
+  const engaged = state =>
+    chatting.has(state) ||
+    writing.has(state) ||
+    previews.has(state) ||
+    followups.has(state) ||
+    state.outbox.length > 0 ||
+    prompts.get(state)?.size > 0
   async function tick(quick = false) {
     await Promise.allSettled(
       Object.entries(db).flatMap(([team, channels]) =>
         Object.entries(team.startsWith('$') ? {} : channels)
-          .filter(
-            ([id, state]) =>
-              !quick ||
-              (id === 'telegram' &&
-                (previews.has(state) || state.outbox.length || prompts.get(state)?.size || followups.has(state)))
-          )
+          .filter(([, state]) => !quick || engaged(state))
           .map(([id, state]) => pump(+team, id, state))
       )
     )
