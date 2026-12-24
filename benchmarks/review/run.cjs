@@ -183,7 +183,7 @@ async function run(id, arm) {
       }
     }
     const start = Date.now()
-    const data = await request(body),
+    const data = await require('./track.cjs')(dir + 'live.json', { id, arm, actor: a.id, start }, () => request(body)),
       choice = data.choices[0]
     if (choice.message.reasoning_content || choice.message.thinking) throw Error('Thinking mode differs')
     if (typeof choice.message.content !== 'string') throw Error('No model message')

@@ -239,6 +239,8 @@ function createRouter(hub) {
         return await e.handle(req, res)
       }
       if (req.method === 'GET') {
+        if (pages.review && req.url === '/review') return send(pages.review, 200, true)
+        if (pages.review && req.url === '/review/live') return send(require('./review.cjs').snapshot())
         const asset = pages.asset(req.url)
         if (asset) {
           res.writeHead(200, {

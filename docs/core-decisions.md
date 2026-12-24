@@ -56,6 +56,8 @@ The current default is `consensus-v8`. Each required voter submits a private bal
 
 **Pay for verification in stages.** Browser checks cost no tokens, so every scenario runs three times before anyone votes. A failed binding scenario returns the version without a vote. Triage costs one or two model calls, and only for a disagreement on a build that passes everything else. The whole team votes once, on a version that has passed every check. Reproducing a wrong expectation three times still gives a wrong test, which is why acceptance tests get a blind cross-check and your approval. See [the task workflow](workflow.md#task-workflow).
 
+**Keep the last usable version.** A candidate can improve an aggregate score while breaking a different requirement. Compare results by scenario identity. Every assigned failure must be fixed and every prior pass preserved. A separate investigator gets one attempt per failed baseline to trace the mismatch and suggest a way to check the explanation. Browser results decide whether the repair worked. See [the workflow](workflow.md#task-workflow).
+
 **Preserve verified regressions.** A scenario that passed three runs and failed its negative control stays in the suite, and later sessions keep the team-written ones that still fit the contract. Do not change expectations to make a build pass. A plausible but unverified suggestion remains advice for the next repair.
 
 ## Communication

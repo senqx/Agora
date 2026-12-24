@@ -7,8 +7,10 @@ const { web } = require('../paths.cjs')
 const template = name => fs.readFileSync(path.join(web, name), 'utf8')
 const brand = template('fragments/brand.html')
 const shared = template('fragments/shared.html')
+const review = require('./review.cjs')
 const page = name =>
   template(name)
+    .replace('<!--AGORA_REVIEW-->', review.enabled ? '<a href="/review">Review monitor</a>' : '')
     .replace('<!--AGORA_BRAND-->', () => brand)
     .replace('<!--AGORA_SHARED-->', () => shared)
 const gem = size =>
@@ -18,6 +20,7 @@ const gem = size =>
   )
 const assets = /^\/Agora-(?:Iris-17|Loading)-(?:light|dark)\.svg$/
 module.exports = {
+  review: review.enabled ? template('review.html') : null,
   panel: page('workspace.html'),
   home: page('team-hub.html'),
   lab: page('team-lab.html'),

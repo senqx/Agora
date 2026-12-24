@@ -304,6 +304,16 @@ test(
         ['Turn the brief into executable acceptance tests', () => example],
         // The independent check disagrees with A1, so the orchestrator rechecks its draft once.
         ['Predict results from the brief', () => ({ values: expected.map((value, i) => (i ? value : [0, 0, 0, 0])) })],
+        [
+          'Investigate independently before proposing edits',
+          () => ({
+            expected: 'single merge',
+            observed: 'cascade',
+            cause: 'repeated merge',
+            source: '<!doctype html>',
+            probe: 'trace the first move'
+          })
+        ],
         ['Write one complete standalone HTML page', () => (builds++ ? page : page.replace(slide, cascade))],
         ['Write acceptance scenarios from the brief', () => ({ scenarios: hidden })],
         ['Find behavior the tests miss', () => ({ scenarios: [exploratory] })],
@@ -379,6 +389,13 @@ test(
       /FAIL A2 A tile merges only once per move · Step 3 · board\.0 expected \[4,4,0,0\] got \[8,0,0,0\]/
     )
     assert.match(firstResults.text, /H1\.1 verified and now binding/)
+    const investigationCall = calls.find(([, marker]) => marker?.startsWith('Investigate independently'))
+    assert.ok(investigationCall)
+    assert.ok(
+      calls.some(
+        ([, marker, prompt]) => marker?.startsWith('Write one complete') && prompt.includes('trace the first move')
+      )
+    )
     const repair = done.tickets.find(t => t.title === 'Repair v1')
     assert.equal(repair.owner, 2)
     assert.match(
@@ -422,7 +439,8 @@ test(
     assert.match(second.find(e => e.type === 'Testing').text, /Running 14 scenarios/)
 
     // A repair starts from the latest approved version. The report first updates the acceptance tests.
-    builds = 1
+    // The first correction introduces a regression. The next developer must get the approved base again.
+    builds = 0
     const report = 'Merging two tiles must add their sum to the score.'
     command('repair', { session: 3, feedback: report })
     const update = await wait(hub, r => r.questions?.some(q => q.stage === 'Acceptance tests'))
@@ -433,8 +451,57 @@ test(
     const base = again.events.findLast(e => e.type === 'Approved')
     assert.deepEqual(repaired.sessions[2].base, { session: 2, version: base.version, digest: base.digest })
     assert.equal(repaired.tickets.find(t => t.session === 3 && t.owner === 1).title, 'Repair v2 of session 2')
-    const fix = calls.find(([, marker, prompt]) => marker?.startsWith('Write one complete') && prompt.includes(report))
+    const repairs = calls.filter(
+      ([, marker, prompt]) => marker?.startsWith('Write one complete') && prompt.includes(report)
+    )
+    assert.equal(repairs.length, 2)
+    const fix = repairs[1]
+    assert.match(fix[2], /v1 rejected/)
     assert.match(fix[2], /Current version v2 of session 2:\n<!doctype html>/)
     assert.match(fix[2], /Reported problem: Merging two tiles must add their sum to the score\./)
   }
 )
+const { checkCorrection, validateDiagnosis } = require('../src/workflow/correction.cjs')
+
+test('Corrections must fix every target and preserve earlier passes by identity', () => {
+  const before = new Map([
+    ['target', false],
+    ['passing', true],
+    ['other', false]
+  ])
+  const check = (rows, targets = ['target']) => checkCorrection(before, new Map(rows), targets)
+  assert.equal(check(before, []).accepted, false)
+  assert.deepEqual(check(before).unresolved, ['target'])
+  const changed = [
+    ['passing', true],
+    ['other', true],
+    ['target', false]
+  ]
+  assert.equal(check(changed).accepted, false)
+  assert.equal(
+    check([
+      ['target', true],
+      ['passing', false]
+    ]).accepted,
+    false
+  )
+  assert.deepEqual(check([['target', true]]).regressions, ['passing'])
+  assert.equal(check([['passing', true]]).accepted, false)
+  assert.equal(check(changed, ['other', 'target']).accepted, false)
+  assert.equal(check(changed, ['unknown']).accepted, false)
+  assert.equal(check(changed, ['passing']).accepted, false)
+  assert.equal(
+    check([
+      ['target', true],
+      ['passing', true]
+    ]).accepted,
+    true
+  )
+})
+test('An investigator must supply an exact source excerpt or state uncertainty', () => {
+  const fields = { expected: '10', observed: '8', cause: 'addition', source: 'a + b', probe: 'compare with a=6,b=4' }
+  assert.deepEqual(validateDiagnosis(fields, 'return a + b'), fields)
+  assert.throws(() => validateDiagnosis(fields, 'return a - b'), /absent/)
+  assert.throws(() => validateDiagnosis({ ...fields, probe: ' ' }, 'a + b'), /probe/)
+  assert.throws(() => validateDiagnosis({ ...fields, cause: 'x'.repeat(241) }, 'a + b'), /cause/)
+})

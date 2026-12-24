@@ -89,6 +89,7 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 | Agree | The orchestrator turns your brief into a small test contract and Given, When, Then scenarios. You approve them once per project. See [formats](docs/formats.md). |
 | Build | One developer writes the page while a tester from another model family writes hidden tests from the brief alone. Developers take turns, so each repair gets a fresh view. |
 | Test | The browser runs every scenario three times. A failure becomes a repair task with the steps, the expected result and what the build did. A hidden test must also fail when its action is removed. |
+| Repair | A separate agent investigates the first point of failure. The next developer must fix the assigned failures and keep every passing check green. Agora retains the previous version if the edit fails. |
 | Triage | When the build and a hidden test disagree, a third agent predicts the result without seeing either answer. The orchestrator settles a split. You decide only what the brief leaves open. |
 | Review | Every agent except the author votes privately. At least 80% YES approves and at least 80% NO returns the version. A split triggers one anonymous exchange and a final ballot. What the team cannot settle goes to the orchestrator and then to you. See [voting](docs/voting.md). |
 | Keep | Approval freezes the passing scenarios as a regression suite that later sessions must keep passing. |
@@ -114,6 +115,8 @@ Closing the browser leaves the team running. Use `pause` and `resume` for a shor
 </details>
 
 ## Benchmarks
+
+To watch a direct-review run, [enable the review monitor](benchmarks/review/README.md#monitor-in-workspace) before starting the dashboard. Team Hub and Workspace then link to the active case and completed results.
 
 Open **Team activity** after a run or use `node agora.cjs audit PROJECT_ID` to see reported tokens by model and activity. Each development session counts dispatched requests including retries. Missing provider usage is shown separately. Totals exclude setup and chat outside the development session.
 
