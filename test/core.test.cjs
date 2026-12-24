@@ -703,15 +703,16 @@ test('Approval buttons bind to the private operator and current proposal across 
     service.choose(0, { id, operator, previous: revision, confirm: true })
     service.set(0, { id, enabled: true, inbound: true, directions: true, control: true })
   }
+  // Date each message when it is sent. A channel ignores messages older than its latest enable.
   const text = 'Agora 0: timer',
     chat = { type: 'private', id: 42 },
-    date = Date.now() + 1000
+    date = () => Date.now() + 1000
   enable('telegram')
-  telegram.push({ update_id: 0, message: { chat, from: { id: 42 }, date: date / 1000, text: '/chat' } })
+  telegram.push({ update_id: 0, message: { chat, from: { id: 42 }, date: date() / 1000, text: '/chat' } })
   await service.tick()
   await service.tick()
   assert.match(sent.at(-1).text, /💬 Orchestrator/)
-  telegram.push({ update_id: 1, message: { chat, from: { id: 42 }, date: date / 1000, text } })
+  telegram.push({ update_id: 1, message: { chat, from: { id: 42 }, date: date() / 1000, text } })
   await service.tick()
   await service.tick()
   const message = sent.at(-1)
@@ -755,7 +756,7 @@ test('Approval buttons bind to the private operator and current proposal across 
   pending = []
   // Switch the primary while a real Telegram approval button is outstanding.
   for (let i = 0; i < 3 && service.list(0).find(p => p.id === 'telegram').queued; i++) await service.tick()
-  telegram.push({ update_id: 8, message: { chat, from: { id: 42 }, date: date / 1000, text } })
+  telegram.push({ update_id: 8, message: { chat, from: { id: 42 }, date: date() / 1000, text } })
   await service.tick()
   await service.tick()
   const stale = sent.at(-1).reply_markup.inline_keyboard[0][0]
@@ -782,7 +783,7 @@ test('Approval buttons bind to the private operator and current proposal across 
       id,
       messageType: 'message',
       from: { user: { id: 'u' } },
-      createdDateTime: new Date(date).toISOString(),
+      createdDateTime: new Date(date()).toISOString(),
       body: { content }
     })
   post('1', text)
@@ -802,7 +803,7 @@ test('Approval buttons bind to the private operator and current proposal across 
   assert.deepEqual(answers, ['Use the office theme', 'Light'])
   service.remove(0)
   enable('slack')
-  history.push({ type: 'message', user: 'u', ts: String(date / 1000), text })
+  history.push({ type: 'message', user: 'u', ts: String(date() / 1000), text })
   await service.tick()
   await service.tick()
   let action = sent.at(-1).blocks.at(-1).elements[0]

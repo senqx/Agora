@@ -65,7 +65,7 @@ Refresh Team Hub and open **Mosaic Lab → Build** to reproduce the view above. 
 
 4. **Review the proposed action and apply it.** The orchestrator then shows the acceptance tests it drafted from your brief. Approve them or describe changes. Follow assignments in **Tasks** and decisions in **Team activity**. When the team finishes, inspect **Project files** and the launch instructions. Try the one-sided reset yourself.
 
-**Working from your phone?** Connect a private [Telegram, Slack or Microsoft Teams chat](docs/plugins.md). With project control enabled, you can review a brief, start work and answer team questions. Telegram supports buttons directly. Slack needs Socket Mode and Teams needs a Power Automate workflow. Keep the local server running. External channels are off by default.
+**Working from your phone?** Connect a private [Telegram, Slack or Microsoft Teams chat](docs/plugins.md) and make it your primary channel in Team Hub. With project control enabled, you can review a brief, start work and answer team questions. Other channels stay read-only. Telegram supports buttons directly. Slack needs Socket Mode and Teams needs a Power Automate workflow. Keep the local server running. External channels are off by default.
 
 <details>
 <summary><strong>Connect an existing OpenAI-compatible server from the CLI</strong></summary>
