@@ -94,7 +94,10 @@ const groups = {
     library: ['TEAM', 'List library items and assignments.'],
     publish: ['TEAM FILE [skill|note]', 'Publish a document or skill.'],
     'assign-skill': ['TEAM NAME TARGETS_JSON', 'Assign a skill to agents, groups or roles.'],
-    plugins: ['TEAM [ID off|notify|chat|answer|control]', 'Inspect or configure a communication plugin.']
+    plugins: [
+      'TEAM [ID off|notify|chat|answer|control]',
+      'Inspect or configure a communication plugin. Select the primary account in Team Hub. Secondary chat mode allows status queries only.'
+    ]
   }
 }
 const commands = Object.assign(Object.create(null), ...Object.values(groups))

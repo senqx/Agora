@@ -91,7 +91,7 @@ node agora.cjs help run --json
 | `library TEAM` | List library items and assignments. |
 | `publish TEAM FILE [skill\|note]` | Publish a document or skill. |
 | `assign-skill TEAM NAME TARGETS_JSON` | Assign a skill to agents, groups or roles. |
-| `plugins TEAM [ID off\|notify\|chat\|answer\|control]` | Inspect or configure a communication plugin. |
+| `plugins TEAM [ID off\|notify\|chat\|answer\|control]` | Inspect or configure a communication plugin. Select the primary account in Team Hub. Secondary chat mode allows status queries only. |
 
 ## Choosing the right arguments
 

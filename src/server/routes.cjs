@@ -94,7 +94,9 @@ function createRouter(hub) {
         requireThat(engines.has(team), 'Choose a launched team.')
         if (req.method === 'GET') return send(channelsService.list(team))
         requireThat(req.method === 'POST' && req.headers.origin === 'http://' + host, 'Local panel only')
-        return send(channelsService.set(team, await readBody(req, 2048)))
+        const body = await readBody(req, 2048)
+        if (body.action === 'primary') return send(channelsService.choose(team, body))
+        return send(channelsService.set(team, body))
       }
       const chatRoute = req.url.match(/^\/orchestrator\/(\d+)\/(\d+)$/)
       if (chatRoute) {

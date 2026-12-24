@@ -570,6 +570,7 @@ function createHub({ host, instance, pages }) {
     const id = c.team,
       team = teams.find(x => x.id === id)
     requireThat(team?.status === 'live' && team.channel === 'chat', 'A live chat team is required')
+    requireThat(channelsService.canForward(id, c.provider, c.address), 'Use the primary channel for this team.')
     const result = teamCommand({ action: 'contact', id, text: c.text, priority: c.priority ?? 2 })
     return { team: id, provider: c.provider, address: c.address, reply: result.notes.at(-1)?.text }
   }
@@ -1083,7 +1084,7 @@ function createHub({ host, instance, pages }) {
                 ? 'The team approved the result. Open built-in chat to review it.'
                 : 'Work stopped. Open built-in chat to review the issue.'
         try {
-          channelsService.notify(p.team, p.name + ' · ' + summary, type === 'Waiting for input')
+          channelsService.notify(p.team, p.name + ' · ' + summary, type === 'Waiting for input', type)
         } catch {
           console.error('Could not queue an optional channel notification.')
         }
@@ -1487,6 +1488,18 @@ function createHub({ host, instance, pages }) {
     })
   }
   const channelsService = plugins.create({
+    overview(id, command) {
+      const team = teams.find(t => t.id === id && t.status === 'live')
+      const items = projects.filter(p => p.team === id && !p.deleted)
+      const title = team.name + ' · Team ' + id
+      if (command === '/teams') return title
+      if (command === '/projects')
+        return [
+          title,
+          ...items.map(p => '#' + p.id + ' ' + p.name + ' · ' + (liveRuns.get(p.id)?.status || p.status))
+        ].join('\n')
+      return title + '\nProjects: ' + items.length + '\nRunning: ' + items.filter(p => liveRuns.has(p.id)).length
+    },
     active: id => teams.some(t => t.id === id && t.status === 'live') && engines.has(id),
     atomic,
     questions: id => projects.filter(p => p.team === id).flatMap(p => liveRuns.get(p.id)?.questions?.() || []),

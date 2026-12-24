@@ -4,6 +4,110 @@ const assert = require('node:assert/strict'),
   test = require('node:test')
 const { resolve, local } = require('../src/models/registry.cjs')
 const deliberation = require('../src/voting/voting.cjs')
+
+test('Primary switches revoke old previews across teams without changing another operator', async t => {
+  const { create } = require('../src/chat/plugins.cjs')
+  const fs = require('node:fs')
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'agora-channels-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const inbox = new Map(),
+    sent = [],
+    writes = [],
+    decisions = [],
+    env = {}
+  let seq = 0
+  const providers = ['telegram', 'slack'].map(id => ({
+    id,
+    fields: ['CHAT'],
+    directions: true,
+    read: async (_, { team }) => inbox.get(team + id)?.splice(0) || [],
+    send: async (_, text, signal, buttons) => sent.push({ id, text, buttons })
+  }))
+  for (const team of [0, 1, 2]) {
+    for (const p of providers) {
+      const prefix = 'AGORA_' + p.id.toUpperCase() + '_' + team
+      env[prefix + '_CHAT'] = team === 2 ? '99' : '42'
+      env[prefix + '_OPERATOR'] = team === 2 ? 'bob' : 'alex'
+    }
+  }
+  const open = () =>
+    create({
+      file: dir + '/channels.json',
+      env,
+      providers,
+      active: () => true,
+      atomic: (file, data) => fs.writeFileSync(file, JSON.stringify(data)),
+      reply: async (team, text, control) => {
+        writes.push([team, text])
+        return control ? { text: 'Preview', decide: op => decisions.push(op) } : 'OK'
+      }
+    })
+  let hub = open()
+  const row = (team, id) => hub.list(team).find(p => p.id === id)
+  const choose = (team, id, clear = false) => {
+    const { operator, revision } = row(team, id)
+    hub.choose(team, { id, operator, previous: revision, confirm: true, clear })
+  }
+  const send = async (team, id, text) => {
+    inbox.set(team + id, [{ id: String(++seq), time: Date.now() + 1, text: 'Agora ' + team + ': ' + text }])
+    await hub.tick()
+    await hub.tick()
+    return sent.at(-1)
+  }
+  const mode = { enabled: true, inbound: true }
+  const grant = { ...mode, id: 'telegram', directions: true, control: true }
+  hub.set(0, { ...mode, id: 'slack', subscriptions: ['Blocked'] })
+  assert.throws(() => hub.set(0, grant), /primary/)
+  assert.match((await send(0, 'slack', 'start')).text, /Read-only/)
+  choose(0, 'telegram')
+  choose(2, 'telegram')
+  for (const team of [0, 1, 2]) hub.set(team, grant)
+  const preview = await send(1, 'telegram', 'launch')
+  const code = preview.text.match(/approve ([a-f0-9]{12})/)[1]
+  assert.equal(hub.canForward(1, 'telegram', '42'), true)
+  choose(0, 'slack')
+  assert.equal(hub.canForward(1, 'telegram', '42'), false)
+  assert.equal(hub.canForward(0, 'slack', '42'), true)
+  assert.equal(hub.canForward(0, 'slack', '99'), false)
+  assert.equal(row(2, 'telegram').control, true)
+  assert.equal(row(1, 'telegram').control, false)
+  assert.throws(() => hub.choose(0, { id: 'telegram', operator: 'alex', previous: '', confirm: true }), /changed/)
+  assert.match((await send(1, 'telegram', 'approve ' + code)).text, /Read-only/)
+  assert.match((await send(1, 'telegram', '/status')).text, /Team 1 · Team 1/)
+  await send(0, 'slack', 'hello')
+  hub = open()
+  assert.equal(row(0, 'slack').primary, true)
+  choose(0, 'telegram')
+  hub.set(1, grant)
+  assert.match((await send(1, 'telegram', 'approve ' + code)).text, /No matching/)
+  assert.deepEqual(decisions, [])
+  assert.deepEqual(writes, [
+    [1, 'launch'],
+    [0, 'hello']
+  ])
+  choose(1, 'telegram', true)
+  assert.equal(
+    hub.list(0).some(p => p.primary),
+    false
+  )
+  assert.equal(row(2, 'telegram').primary, true)
+  sent.length = 0
+  hub.notify(0, 'Ready', false, 'Ready for inspection')
+  hub.notify(0, 'Blocked', false, 'Blocked')
+  await hub.tick()
+  await hub.tick()
+  assert.deepEqual(
+    sent.filter(m => m.id === 'slack').map(m => m.text),
+    ['Team 0 · Blocked']
+  )
+  env.AGORA_TELEGRAM_2_CHAT = '100'
+  assert.equal(row(2, 'telegram').enabled, false)
+  assert.equal(row(2, 'telegram').primary, false)
+  assert.equal(hub.canForward(2, 'telegram', '100'), false)
+  await send(2, 'telegram', 'wrong account')
+  assert.equal(writes.length, 2)
+})
+
 function privatePanel(call, events) {
   const actors = [1, 2, 3].map(id => ({ id, role: 'Engineer' }))
   return deliberation.deliberate({
@@ -427,6 +531,7 @@ test('Optional channels are disabled by default, filter and deduplicate inbound 
   await hub.tick()
   assert.deepEqual(sent, [])
   assert.throws(() => hub.set(2, { id: 'fixture', enabled: true }))
+  hub.choose(3, { id: 'fixture', operator: 'owner', previous: '', confirm: true })
   hub.set(3, { id: 'fixture', enabled: true, inbound: true })
   hub.notify(3, 'Done')
   const time = Date.now() + 100
@@ -441,8 +546,15 @@ test('Optional channels are disabled by default, filter and deduplicate inbound 
   assert.deepEqual(requests, [[3, 'Hello']])
   assert.deepEqual(sent, ['Team 3 · Done', 'Team 3 · Answer'])
   assert(!saved.includes('sensitive') && !JSON.stringify(hub.list(3)).includes('sensitive'))
-  hub.notify(3, 'Discard')
+  hub.set(3, { id: 'fixture', enabled: true, inbound: true, subscriptions: ['Blocked'] })
+  hub.notify(3, 'Discard', false, 'Blocked')
   hub.set(3, { id: 'fixture', enabled: false })
+  assert.equal(hub.list(3)[0].enabled, false)
+  assert.deepEqual(hub.list(3)[0].subscriptions, ['Blocked'])
+  await hub.tick()
+  hub.set(3, { id: 'fixture', enabled: true })
+  assert.deepEqual(hub.list(3)[0].subscriptions, ['Blocked'])
+  assert.equal(hub.list(3)[0].inbound, false)
   await hub.tick()
   assert.equal(sent.length, 2)
 })
@@ -484,6 +596,7 @@ test('Remote answers require opt-in, a current channel code and an explicit repl
     }
   }
   pending = [q]
+  hub.choose(0, { id: 'fixture', operator: 'owner', previous: '', confirm: true })
   hub.set(0, { id: 'fixture', enabled: true, inbound: true })
   await hub.tick()
   assert.equal(sent.length, 0)
@@ -585,11 +698,19 @@ test('Approval buttons bind to the private operator and current proposal across 
       }
     })
   })
-  const enable = id => service.set(0, { id, enabled: true, inbound: true, directions: true, control: true })
+  const enable = id => {
+    const { operator, revision } = service.list(0).find(p => p.id === id)
+    service.choose(0, { id, operator, previous: revision, confirm: true })
+    service.set(0, { id, enabled: true, inbound: true, directions: true, control: true })
+  }
   const text = 'Agora 0: timer',
     chat = { type: 'private', id: 42 },
     date = Date.now() + 1000
   enable('telegram')
+  telegram.push({ update_id: 0, message: { chat, from: { id: 42 }, date: date / 1000, text: '/chat' } })
+  await service.tick()
+  await service.tick()
+  assert.match(sent.at(-1).text, /💬 Orchestrator/)
   telegram.push({ update_id: 1, message: { chat, from: { id: 42 }, date: date / 1000, text } })
   await service.tick()
   await service.tick()
@@ -632,6 +753,28 @@ test('Approval buttons bind to the private operator and current proposal across 
   await service.tick()
   assert.deepEqual(answers, ['Use the office theme'])
   pending = []
+  // Switch the primary while a real Telegram approval button is outstanding.
+  for (let i = 0; i < 3 && service.list(0).find(p => p.id === 'telegram').queued; i++) await service.tick()
+  telegram.push({ update_id: 8, message: { chat, from: { id: 42 }, date: date / 1000, text } })
+  await service.tick()
+  await service.tick()
+  const stale = sent.at(-1).reply_markup.inline_keyboard[0][0]
+  assert.match(stale.callback_data, /^approve /)
+  enable('teams')
+  telegram.push(choose(9, stale))
+  await service.tick()
+  await service.tick()
+  assert.deepEqual(decisions, ['apply'])
+  assert.match(sent.at(-1).text, /⚠️ Read-only/)
+  const menu = sent.at(-1).reply_markup.inline_keyboard[0]
+  assert.deepEqual(
+    menu.map(b => b.callback_data),
+    ['/status', '/projects', '/teams']
+  )
+  telegram.push(choose(10, menu[0]))
+  await service.tick()
+  await service.tick()
+  assert.match(sent.at(-1).text, /Team 0 · Team 0/)
   service.remove(0)
   enable('teams')
   const post = (id, content) =>

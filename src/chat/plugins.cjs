@@ -1,6 +1,7 @@
 'use strict'
 // Only operator-installed modules are loaded. The web API accepts IDs, never code or URLs.
 const path = require('node:path')
+const policy = require('./channel-policy.cjs')
 const { data } = require('../paths.cjs')
 const graph = 'https://graph.microsoft.com/v1.0'
 const telegram = 'https://api.telegram.org/bot'
@@ -223,19 +224,39 @@ const builtins = [
   {
     id: 'telegram',
     name: 'Telegram',
+    menu: true,
     fields: ['TOKEN', 'CHAT'],
     directions: true,
     async verify(c) {
       if (!/^[1-9]\d*$/.test(c.CHAT)) throw Error('Use a private chat ID.')
     },
     async send(c, text, signal, buttons) {
-      const reply_markup = buttons
+      const reply_markup = buttons?.menu
         ? {
-            inline_keyboard: buttons.options
-              ? choices(buttons).map(({ label, value }) => [{ text: label, callback_data: value }])
-              : [choices(buttons).map(({ label, value }) => ({ text: label, callback_data: value }))]
+            inline_keyboard: [
+              [
+                { text: '📊 Status', callback_data: '/status' },
+                { text: '📁 Projects', callback_data: '/projects' },
+                { text: '👥 Team', callback_data: '/teams' }
+              ],
+              ...(buttons.primary
+                ? [
+                    [
+                      buttons.chat
+                        ? { text: '🧭 Leave chat · Menu', callback_data: '/menu' }
+                        : { text: '💬 Chat with Orchestrator', callback_data: '/chat' }
+                    ]
+                  ]
+                : [])
+            ]
           }
-        : undefined
+        : buttons
+          ? {
+              inline_keyboard: buttons.options
+                ? choices(buttons).map(({ label, value }) => [{ text: label, callback_data: value }])
+                : [choices(buttons).map(({ label, value }) => ({ text: label, callback_data: value }))]
+            }
+          : undefined
       await json(
         telegram + c.TOKEN + '/sendMessage',
         null,
@@ -258,11 +279,11 @@ const builtins = [
           String(q.message.chat.id) === c.CHAT &&
           String(q.from?.id) === c.CHAT &&
           !q.from.is_bot &&
-          decision.test(q.data)
+          (decision.test(q.data) || ['/status', '/projects', '/teams', '/chat', '/menu'].includes(q.data))
         await json(
           telegram + c.TOKEN + '/answerCallbackQuery',
           null,
-          { callback_query_id: q.id, text: valid ? 'Checking…' : 'Unavailable' },
+          { callback_query_id: q.id, text: valid ? 'Checking…' : '⚠️ Unavailable' },
           signal
         ).catch(() => {})
         if (valid)
@@ -331,6 +352,7 @@ const builtins = [
 ]
 function create({
   active,
+  overview = team => 'Team ' + team,
   reply,
   questions = () => [],
   atomic,
@@ -355,7 +377,7 @@ function create({
       throw Error('Invalid channel module')
     plugins.set(p.id, p)
   }
-  const db = require('../storage/storage.cjs').readJson(file, {})
+  let db = require('../storage/storage.cjs').readJson(file, {})
   const save = () => atomic(file, db),
     controllers = new Map(),
     pending = new Set()
@@ -366,14 +388,69 @@ function create({
     if (p.id === 'teams' && env['AGORA_TEAMS_' + team + '_SELF'] === '1') c.SELF = true
     return c
   }
+  function identity(p, team) {
+    return policy.identity(p, config(p, team), env['AGORA_' + p.id.toUpperCase() + '_' + team + '_OPERATOR']?.trim())
+  }
+  function choose(team, { id, operator, previous, confirm, clear = false }) {
+    const p = plugins.get(id)
+    if (!active(team) || !p?.read || confirm !== true) throw Error('Confirm a primary channel in Team Hub.')
+    const who = identity(p, team)
+    const current = db.$primary?.[who.operator]
+    if (who.operator !== operator || (current?.revision || '') !== previous)
+      throw Error('Channel settings changed. Reload before confirming.')
+    if (!clear && list(team).find(row => row.id === id).missing.length)
+      throw Error('Configure the channel credentials first.')
+    if (clear && !policy.primary(db, who)) throw Error('This channel is not primary.')
+    const next = { ...db, $primary: { ...db.$primary } }
+    next.$primary[operator] = {
+      id: clear ? null : id,
+      principal: clear ? null : who.principal,
+      revision: require('node:crypto').randomUUID()
+    }
+    const revoked = []
+    for (const [number, channels] of Object.entries(db)) {
+      if (number.startsWith('$')) continue
+      for (const [channel, s] of Object.entries(channels)) {
+        if (s.operator !== operator) continue
+        // Object replacement invalidates every outstanding preview, answer
+        // code, conversation continuation and in-flight authorization check.
+        if (next[number] === channels) next[number] = { ...channels }
+        next[number][channel] = {
+          ...s,
+          directions: false,
+          control: false,
+          outbox: [],
+          since: Date.now(),
+          status: 'Primary changed'
+        }
+        revoked.push([number + '/' + channel, s])
+      }
+    }
+    atomic(file, next)
+    db = next
+    for (const [key, state] of revoked) {
+      controllers.get(key)?.abort()
+      closeSocket(state)
+    }
+    return list(team)
+  }
   function list(team) {
     return [...plugins.values()].map(p => {
-      const s = db[team]?.[p.id],
+      const who = identity(p, team),
+        stored = db[team]?.[p.id],
+        paused = db.$preferences?.[team]?.[p.id],
+        s = policy.matches(stored, who) ? stored : null,
         c = config(p, team)
       const missing = p.fields.filter(k => !c[k]).map(k => 'AGORA_' + p.id.toUpperCase() + '_' + team + '_' + k)
       return {
         id: p.id,
         name: p.name,
+        operator: who.operator,
+        primary: policy.primary(db, who),
+        primaryId: db.$primary?.[who.operator]?.id || null,
+        revision: db.$primary?.[who.operator]?.revision || '',
+        events: policy.events,
+        subscriptions: s?.subscriptions || (policy.matches(paused, who) ? paused.subscriptions : policy.events),
         canRead: !!p.read,
         enabled: !!s,
         inbound: !!s?.inbound,
@@ -381,12 +458,12 @@ function create({
         directions: !!s?.directions,
         control: !!s?.control,
         missing,
-        status: s?.status || '',
+        status: stored && !s ? 'Reconnect to confirm recipient' : s?.status || '',
         queued: s?.outbox.length || 0
       }
     })
   }
-  function set(team, { id, enabled, inbound = false, directions = false, control = false }) {
+  function set(team, { id, enabled, inbound = false, directions = false, control = false, subscriptions, revision }) {
     const p = plugins.get(id),
       entry = list(team).find(row => row.id === id)
     if (!active(team) || !p || typeof enabled !== 'boolean' || typeof inbound !== 'boolean' || (inbound && !p.read))
@@ -396,10 +473,16 @@ function create({
     if (typeof control !== 'boolean' || (control && !directions))
       throw Error('Project control requires a private answer channel.')
     if (enabled && entry.missing.length) throw Error('Set the listed environment variables and restart Agora.')
+    if (revision !== undefined && revision !== entry.revision) throw Error('Primary changed. Reload before saving.')
+    if (enabled && (directions || control) && !entry.primary)
+      throw Error('Select this account as primary in Team Hub before granting write access.')
+    const selected = policy.subscriptions(subscriptions ?? entry.subscriptions)
+    const who = identity(p, team)
     const key = team + '/' + id
     if (
       enabled &&
       entry.enabled &&
+      JSON.stringify(selected) === JSON.stringify(entry.subscriptions) &&
       entry.inbound === inbound &&
       entry.directions === directions &&
       entry.control === control
@@ -411,22 +494,34 @@ function create({
     if (enabled)
       db[team][id] = {
         team,
+        ...who,
+        subscriptions: selected,
         inbound,
         directions,
         control,
         since: Date.now(),
-        seen: db[team][id]?.seen || [],
-        offset: db[team][id]?.offset,
+        seen: entry.enabled ? db[team][id].seen : [],
+        offset: entry.enabled ? db[team][id].offset : undefined,
         outbox: [],
         status: 'Enabled'
       }
-    else delete db[team][id]
+    else {
+      // Keep only notification choices for the same recipient, never permissions or queued data.
+      if (entry.enabled) {
+        db.$preferences ??= {}
+        db.$preferences[team] ??= {}
+        db.$preferences[team][id] = { ...who, subscriptions: entry.subscriptions }
+      }
+      delete db[team][id]
+    }
+    if (enabled && db.$preferences?.[team]) delete db.$preferences[team][id]
     save()
     return list(team)
   }
-  function notify(team, text, isQuestion = false) {
+  function notify(team, text, isQuestion = false, event) {
     if (!active(team)) return
     for (const s of Object.values(db[team] || {})) {
+      if (event && !s.subscriptions?.includes(event)) continue
       if (isQuestion && s.directions) continue
       s.outbox.push(('Team ' + team + ' · ' + text).slice(0, 3400))
       s.outbox = s.outbox.slice(-30)
@@ -439,7 +534,7 @@ function create({
     followups = new WeakMap(),
     writing = new WeakMap()
   function pendingQuestions(team, s) {
-    const items = s.directions ? questions(team) : []
+    const items = s.directions && s.subscriptions.includes('Waiting for input') ? questions(team) : []
     const followup = followups.get(s)
     return followup ? [...items, followup] : items
   }
@@ -457,6 +552,7 @@ function create({
       const options = q.options || []
       const body = [q.text, ...options.map((v, i) => i + 1 + '. ' + v)].join('\n')
       const title =
+        (p.menu ? (q === followups.get(s) ? '💬 ' : '📌 Team question · ') : '') +
         'Team ' +
         team +
         ' · ' +
@@ -467,7 +563,9 @@ function create({
       const hint = buttons
         ? 'Choose an answer or select Other to write your own.'
         : q === followups.get(s)
-          ? 'Reply in your own words.'
+          ? p.menu
+            ? 'Use /chat, then reply in your own words.'
+            : 'Reply in your own words.'
           : 'Reply with this prefix and your answer.\nAgora ' + team + ': #' + code + ' '
       const text =
         title + (complete ? body : body.slice(0, 2900) + '…\nOpen Agora for the full question.') + '\n\n' + hint
@@ -486,35 +584,45 @@ function create({
     const match = /^#([a-f0-9]{8})\s+([\s\S]+)$/i.exec(text)
     if (!match) return 'Select an answer on the current question.'
     const q = resolveQuestion(team, s, match[1].toLowerCase())
-    if (!q || q === followups.get(s)) return 'This question is closed or the code is invalid. No answer was applied.'
+    if (!q || q === followups.get(s)) return '⚠️ This question is closed or the code is invalid. No answer was applied.'
     let value = match[2].trim()
     if (q.options?.length && /^\d+$/.test(value)) {
       value = q.options[Number(value) - 1]
-      if (!value) return 'Choose a listed option number or write your instruction.'
+      if (!value) return '⚠️ Choose a listed option number or write your instruction.'
     }
     return record(s, q, value)
   }
   function record(s, q, value) {
-    if (!value || value.length > 1800) return 'Enter an answer of 1 to 1,800 characters.'
+    if (!value || value.length > 1800) return '⚠️ Enter an answer of 1 to 1,800 characters.'
     q.answer(value)
     prompts.get(s)?.delete(q)
     return 'Answer recorded for ' + q.projectName + ' · #' + q.id + '.'
   }
   // Keep confirmation codes out of model input. A code is valid only in the
   // channel that requested the preview, for the exact saved proposal.
+  // A new connection or a change of primary always starts in navigation.
+  const chatting = new WeakSet()
   const previews = new WeakMap()
   const sockets = new WeakMap()
   function closeSocket(s) {
     sockets.get(s)?.close()
     sockets.delete(s)
   }
-  async function converse(team, s, text, alive) {
+  async function converse(team, s, text, alive, menu = false) {
+    if (!alive()) return null
+    if (/^\/(status|teams|projects)$/i.test(text)) return overview(team, text.toLowerCase())
+    if (/^\/(start|help)$/i.test(text))
+      return (
+        '/status · /teams · /projects\n' +
+        (policy.primary(db, s) ? 'Send a message to the orchestrator.' : '⚠️ Read-only channel.')
+      )
+    if (!policy.primary(db, s)) return '⚠️ Read-only channel. Use /status, /teams or /projects.'
     if (/^#[a-f0-9]{8}\s/i.test(text)) return answer(team, s, text)
     const command = /^(approve|reject)\s+([a-f0-9]{12})$/i.exec(text)
     if (command) {
       const saved = previews.get(s)
       if (!s.control || !saved || saved.code !== command[2].toLowerCase())
-        return 'No matching preview. Ask for the current proposal.'
+        return '⚠️ No matching preview. Ask for the current proposal.'
       previews.delete(s)
       closeSocket(s)
       return saved.decide(command[1].toLowerCase() === 'approve' ? 'apply' : 'reject', alive)
@@ -526,7 +634,7 @@ function create({
       const q = resolveQuestion(team, s, pick?.[1] || draft.code)
       writing.delete(s)
       if (!q || (!pick && (draft.expires < Date.now() || draft.q !== q)))
-        return 'That question is no longer active. No answer was applied.'
+        return '⚠️ That question is no longer active. No answer was applied.'
       if (pick?.[2] === 'other') {
         writing.set(s, { q, code: pick[1], since: Date.now(), expires: Date.now() + 600000 })
         return 'Your next message will answer “' + q.text.slice(0, 180) + '”. Write your answer, or say Cancel.'
@@ -534,10 +642,11 @@ function create({
       if (!pick && /^cancel$/i.test(text)) return 'Cancelled. The question remains open.'
       if (pick) {
         text = q.options?.[Number(pick[2]) - 1]
-        if (!text) return 'That option is unavailable.'
+        if (!text) return '⚠️ That option is unavailable.'
       }
       if (q !== target) return record(s, q, text)
     }
+    if (menu && !chatting.has(s) && !pick && !draft) return '⚠️ Message not sent. Choose Chat with Orchestrator first.'
     if (target) followups.delete(s)
     const result = await reply(team, text, !!s.control, target)
     if (typeof result === 'string') return result
@@ -545,18 +654,18 @@ function create({
       followups.set(s, result)
       return null
     }
-    if (!s.control || !alive()) return 'Project control is off.'
+    if (!s.control || !alive()) return '⚠️ Project control is off.'
     const code = require('node:crypto').randomBytes(6).toString('hex')
     const prefix = 'Agora ' + team + ': '
     const preview = result.text + '\n\n' + prefix + 'approve ' + code + '\n' + prefix + 'reject ' + code
-    if (preview.length + prefix.length > 3400) return 'Proposal too long to preview safely. Review it in Agora.'
+    if (preview.length + prefix.length > 3400) return '⚠️ Proposal too long to preview safely. Review it in Agora.'
     previews.set(s, { code, decide: result.decide, text: result.text, preview })
     return preview
   }
   async function pump(team, id, s) {
     const p = plugins.get(id),
       key = team + '/' + id
-    if (!p || pending.has(key) || !active(team)) return
+    if (!p || pending.has(key) || !active(team) || !policy.matches(s, identity(p, team))) return
     const c = config(p, team)
     if (Object.values(c).some(x => !x) || (!s.outbox.length && !s.inbound)) return
     const controller = new AbortController(),
@@ -565,7 +674,7 @@ function create({
     pending.add(key)
     controllers.set(key, controller)
     try {
-      if ((s.directions || c.SELF) && p.verify && !prompts.has(s)) {
+      if ((s.directions || c.SELF || id === 'telegram') && p.verify && !prompts.has(s)) {
         await p.verify(c, signal)
         if (!alive()) return
       }
@@ -577,7 +686,7 @@ function create({
             ? env['AGORA_TEAMS_' + team + '_FLOW_URL']
             : null
       const interactive = (id === 'telegram' || !!token) && builtins.includes(p)
-      const buttons = interactive && (preview || pendingQuestions(team, s).length)
+      const buttons = policy.primary(db, s) && interactive && (preview || pendingQuestions(team, s).length)
       if (!buttons) closeSocket(s)
       if (buttons && id === 'slack' && !(sockets.get(s)?.readyState <= 1)) {
         const current = () => db[team]?.[id] === s && active(team)
@@ -590,7 +699,7 @@ function create({
             try {
               result = await converse(team, s, value, current)
             } catch {
-              result = 'Ask for a new preview.'
+              result = '⚠️ Ask for a new preview.'
             }
             if (current() && result !== null) {
               s.outbox.push('Team ' + team + ' · ' + result)
@@ -611,8 +720,21 @@ function create({
         try {
           const prefix = 'Team ' + team + ' · '
           if (buttons && preview && message === prefix + preview.preview)
-            await p.send(c, prefix + preview.text, signal, { code: preview.code, team, token })
-          else await p.send(c, message, signal)
+            await p.send(c, (p.menu ? '📝 Project decision · ' : '') + prefix + preview.text, signal, {
+              code: preview.code,
+              team,
+              token
+            })
+          else if (p.menu) {
+            const chat = chatting.has(s)
+            const label = /^(🧭|💬|📌)/u.test(message) ? '' : '🔔 Update · '
+            await p.send(
+              c,
+              label + message,
+              signal,
+              s.inbound ? { menu: true, primary: policy.primary(db, s), chat } : undefined
+            )
+          } else await p.send(c, message, signal)
           if (!alive()) return
           if (s.outbox[0] === message) s.outbox.shift()
           s.sendFailures = 0
@@ -634,7 +756,7 @@ function create({
       }
       if (!s.inbound) return
       try {
-        await syncQuestions(p, c, team, s, signal, alive, interactive, token)
+        if (policy.primary(db, s)) await syncQuestions(p, c, team, s, signal, alive, interactive, token)
       } catch {
         if (!alive()) return
         // A question the provider rejects is retried on the next pass. It must not
@@ -671,13 +793,34 @@ function create({
         if (!text || text.length > 2400) continue
         let response
         try {
-          response = await converse(team, s, text, alive)
+          if (p.menu && text.startsWith('/')) {
+            writing.delete(s)
+            chatting.delete(s)
+            if (/^\/chat$/i.test(text) && policy.primary(db, s)) {
+              chatting.add(s)
+              response = 'Your messages now go to the Orchestrator. Use /menu to leave chat.'
+            } else if (/^\/(status|teams|projects)$/i.test(text)) {
+              response = await converse(team, s, text, alive)
+            } else {
+              response = policy.primary(db, s)
+                ? 'Browse below. Nothing is sent to the Orchestrator until you choose Chat.'
+                : '⚠️ Read-only channel. Choose a view below.'
+            }
+          } else response = await converse(team, s, text, alive, p.menu)
         } catch {
-          response = 'Please open Agora to continue this conversation.'
+          response = '⚠️ Please open Agora to continue this conversation.'
         }
         if (!alive()) return
         if (response === null) continue
-        s.outbox.push(('Team ' + team + ' · ' + response).slice(0, 3400))
+        const label =
+          !p.menu || response === previews.get(s)?.preview
+            ? ''
+            : writing.has(s)
+              ? '📌 Answer question · '
+              : chatting.has(s)
+                ? '💬 Orchestrator chat · '
+                : '🧭 Agora menu · '
+        s.outbox.push((label + 'Team ' + team + ' · ' + response).slice(0, 3400))
         s.status = 'Reply queued'
         save()
       }
@@ -698,7 +841,7 @@ function create({
   async function tick(quick = false) {
     await Promise.allSettled(
       Object.entries(db).flatMap(([team, channels]) =>
-        Object.entries(channels)
+        Object.entries(team.startsWith('$') ? {} : channels)
           .filter(
             ([id, state]) =>
               !quick ||
@@ -716,8 +859,22 @@ function create({
       closeSocket(s)
     }
     delete db[team]
+    if (db.$preferences) delete db.$preferences[team]
     save()
   }
-  return { list, set, notify, tick, remove }
+  function canForward(team, provider, address) {
+    const id = provider === 'email' ? 'outlook' : provider
+    const p = plugins.get(id)
+    const s = db[team]?.[id]
+    if (!p || !s?.inbound || !active(team)) return false
+    const c = config(p, team)
+    return (
+      Object.values(c).every(Boolean) &&
+      address === (c.USER || c.EMAIL || c.CHAT) &&
+      policy.matches(s, identity(p, team)) &&
+      policy.primary(db, s)
+    )
+  }
+  return { list, set, choose, notify, tick, remove, canForward }
 }
 module.exports = { create, builtins }
