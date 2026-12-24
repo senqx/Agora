@@ -124,6 +124,7 @@ For comparisons, record the commit, policy, model assignments, concurrency limit
 
 | Experiment | Voters | What to compare |
 | --- | ---: | --- |
+| [Four-way development comparison](benchmarks/comparison/README.md) | Solo or three reviewers | Compare GPT and Claude with Gemma on Even Ledger and Minute Room. [Codex handoff](benchmarks/comparison/PROMPT.md) |
 | [Direct review](benchmarks/review/README.md) | 1 solo vs 15 reviewers | Check 32 fixed cases with local models. See the [operator prompt](benchmarks/review/PROMPT.md). |
 | [Ember Tiles](benchmarks/ember/README.md) | 6 reviewers + 1 author | Give every condition the same acceptance tests and compare each version on ten private checks using GPT, Claude or local models. |
 | [Tideglass](benchmarks/tideglass/README.md) | 21 | Watch a scripted, offline demonstration of a large team in the browser. It uses no model. |

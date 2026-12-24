@@ -21,7 +21,7 @@
   "scripts": {
     "start": "node agora.cjs serve",
     "doctor": "node agora.cjs doctor",
-    "test": "node --test test/browser-retry.test.cjs test/review-monitor.test.cjs test/core.test.cjs test/portable.test.cjs test/smoke.test.cjs test/workflow.test.cjs test/tasks.test.cjs test/recovery.test.cjs test/docs.test.cjs",
+    "test": "node --test test/comparison.test.cjs test/browser-retry.test.cjs test/review-monitor.test.cjs test/core.test.cjs test/portable.test.cjs test/smoke.test.cjs test/workflow.test.cjs test/tasks.test.cjs test/recovery.test.cjs test/docs.test.cjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

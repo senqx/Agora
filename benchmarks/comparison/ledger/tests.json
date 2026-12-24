@@ -1,0 +1,334 @@
+{
+  "contract": {
+    "load": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "payer": {
+                "enum": ["A", "B", "C"]
+              },
+              "cents": {
+                "type": "integer"
+              },
+              "members": {
+                "type": "string"
+              }
+            },
+            "required": ["payer", "cents", "members"]
+          }
+        },
+        "theme": {
+          "enum": ["light", "dark"]
+        }
+      },
+      "required": ["entries", "theme"]
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "balances": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "transfers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "total": {
+          "type": "integer"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "boolean"
+        },
+        "theme": {
+          "enum": ["light", "dark"]
+        }
+      },
+      "required": ["balances", "transfers", "total", "count", "error", "theme"]
+    },
+    "keys": [],
+    "controls": {
+      "#payer": "text input for A, B or C",
+      "#cents": "text input for signed integer cents",
+      "#members": "text input for members",
+      "#add": "append entry",
+      "#undo": "undo entry",
+      "#clear": "empty ledger",
+      "#theme": "toggle theme"
+    },
+    "display": {
+      "#ledger": "entry list",
+      "#balances": "balances",
+      "#transfers": "settlements",
+      "#error": "validation message"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "P1",
+      "title": "Add a purchase with a remainder",
+      "given": {
+        "entries": [],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "input": ["#payer", "A"]
+        },
+        {
+          "input": ["#cents", "100"]
+        },
+        {
+          "input": ["#members", "CBA"]
+        },
+        {
+          "click": "#add"
+        }
+      ],
+      "then": [
+        {
+          "state": "balances",
+          "equals": [66, -33, -33]
+        },
+        {
+          "state": "transfers",
+          "equals": ["B>A:33", "C>A:33"]
+        },
+        {
+          "state": "total",
+          "equals": 100
+        },
+        {
+          "state": "count",
+          "equals": 1
+        },
+        {
+          "state": "error",
+          "equals": false
+        },
+        {
+          "state": "theme",
+          "equals": "light"
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "title": "Negative shares",
+      "given": {
+        "entries": [
+          {
+            "payer": "B",
+            "cents": -5,
+            "members": "AC"
+          }
+        ],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "click": "#theme"
+        }
+      ],
+      "then": [
+        {
+          "state": "balances",
+          "equals": [3, -5, 2]
+        },
+        {
+          "state": "transfers",
+          "equals": ["B>A:3", "B>C:2"]
+        },
+        {
+          "state": "total",
+          "equals": -5
+        },
+        {
+          "state": "count",
+          "equals": 1
+        },
+        {
+          "state": "error",
+          "equals": false
+        },
+        {
+          "state": "theme",
+          "equals": "dark"
+        }
+      ]
+    },
+    {
+      "id": "P3",
+      "title": "Undo last purchase",
+      "given": {
+        "entries": [
+          {
+            "payer": "A",
+            "cents": 100,
+            "members": "CBA"
+          },
+          {
+            "payer": "B",
+            "cents": -5,
+            "members": "AC"
+          },
+          {
+            "payer": "C",
+            "cents": 17,
+            "members": "B"
+          }
+        ],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "click": "#undo"
+        }
+      ],
+      "then": [
+        {
+          "state": "balances",
+          "equals": [69, -38, -31]
+        },
+        {
+          "state": "transfers",
+          "equals": ["B>A:38", "C>A:31"]
+        },
+        {
+          "state": "total",
+          "equals": 95
+        },
+        {
+          "state": "count",
+          "equals": 2
+        },
+        {
+          "state": "error",
+          "equals": false
+        },
+        {
+          "state": "theme",
+          "equals": "light"
+        }
+      ]
+    },
+    {
+      "id": "P4",
+      "title": "Reject fractional cents",
+      "given": {
+        "entries": [
+          {
+            "payer": "A",
+            "cents": 100,
+            "members": "CBA"
+          }
+        ],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "input": ["#payer", "B"]
+        },
+        {
+          "input": ["#cents", "1.5"]
+        },
+        {
+          "input": ["#members", "AB"]
+        },
+        {
+          "click": "#add"
+        }
+      ],
+      "then": [
+        {
+          "state": "balances",
+          "equals": [66, -33, -33]
+        },
+        {
+          "state": "transfers",
+          "equals": ["B>A:33", "C>A:33"]
+        },
+        {
+          "state": "total",
+          "equals": 100
+        },
+        {
+          "state": "count",
+          "equals": 1
+        },
+        {
+          "state": "error",
+          "equals": true
+        },
+        {
+          "state": "theme",
+          "equals": "light"
+        }
+      ]
+    },
+    {
+      "id": "P5",
+      "title": "Clear keeps theme",
+      "given": {
+        "entries": [
+          {
+            "payer": "B",
+            "cents": -5,
+            "members": "AC"
+          },
+          {
+            "payer": "C",
+            "cents": 17,
+            "members": "B"
+          }
+        ],
+        "theme": "light"
+      },
+      "when": [
+        {
+          "click": "#theme"
+        },
+        {
+          "click": "#clear"
+        }
+      ],
+      "then": [
+        {
+          "state": "balances",
+          "equals": [0, 0, 0]
+        },
+        {
+          "state": "transfers",
+          "equals": []
+        },
+        {
+          "state": "total",
+          "equals": 0
+        },
+        {
+          "state": "count",
+          "equals": 0
+        },
+        {
+          "state": "error",
+          "equals": false
+        },
+        {
+          "state": "theme",
+          "equals": "dark"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+[
+  {
+    "name": "H1 Cancel at shared boundary",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[[0,20],[20,60]],\"theme\":\"light\"}"],
+      ["input", "#minute", "20"],
+      ["click", "#cancel"],
+      ["state", "slots", ["0-20"]],
+      ["state", "free", 40],
+      ["state", "earliest", 20],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H2 Exclude end",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[[8,14]],\"theme\":\"light\"}"],
+      ["input", "#minute", "14"],
+      ["click", "#cancel"],
+      ["state", "slots", ["8-14"]],
+      ["state", "free", 54],
+      ["state", "earliest", 14],
+      ["state", "error", true],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H3 Exact internal gap",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[[19,60]],\"theme\":\"light\"}"],
+      ["input", "#start", "0"],
+      ["input", "#end", "9"],
+      ["click", "#book"],
+      ["state", "slots", ["0-9", "19-60"]],
+      ["state", "free", 10],
+      ["state", "earliest", 9],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H4 Fragmented capacity",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[[9,21],[30,42]],\"theme\":\"light\"}"],
+      ["input", "#start", "51"],
+      ["input", "#end", "60"],
+      ["click", "#book"],
+      ["state", "slots", ["9-21", "30-42", "51-60"]],
+      ["state", "free", 27],
+      ["state", "earliest", -1],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H5 Whole session",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[],\"theme\":\"light\"}"],
+      ["input", "#start", "0"],
+      ["input", "#end", "60"],
+      ["click", "#book"],
+      ["state", "slots", ["0-60"]],
+      ["state", "free", 0],
+      ["state", "earliest", -1],
+      ["state", "error", false],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H6 Invalid leading zero",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[],\"theme\":\"light\"}"],
+      ["input", "#start", "01"],
+      ["input", "#end", "9"],
+      ["click", "#book"],
+      ["state", "slots", []],
+      ["state", "free", 60],
+      ["state", "earliest", 0],
+      ["state", "error", true],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H7 Reject enclosing interval",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[[23,25]],\"theme\":\"light\"}"],
+      ["input", "#start", "2"],
+      ["input", "#end", "60"],
+      ["click", "#book"],
+      ["state", "slots", ["23-25"]],
+      ["state", "free", 58],
+      ["state", "earliest", 0],
+      ["state", "error", true],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H8 Error persists across theme",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[[10,18]],\"theme\":\"dark\"}"],
+      ["input", "#start", "20"],
+      ["input", "#end", "20"],
+      ["click", "#book"],
+      ["click", "#theme"],
+      ["state", "slots", ["10-18"]],
+      ["state", "free", 52],
+      ["state", "earliest", 0],
+      ["state", "error", true],
+      ["state", "theme", "light"]
+    ]
+  },
+  {
+    "name": "H9 Recovery after invalid entry",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[[22,33]],\"theme\":\"dark\"}"],
+      ["input", "#start", "54"],
+      ["input", "#end", "61"],
+      ["click", "#book"],
+      ["input", "#start", "50"],
+      ["input", "#end", "60"],
+      ["click", "#book"],
+      ["state", "slots", ["22-33", "50-60"]],
+      ["state", "free", 39],
+      ["state", "earliest", 0],
+      ["state", "error", false],
+      ["state", "theme", "dark"]
+    ]
+  },
+  {
+    "name": "H10 Reject decimal",
+    "steps": [
+      ["load", "agora", "{\"bookings\":[[5,8]],\"theme\":\"light\"}"],
+      ["input", "#start", "3.5"],
+      ["input", "#end", "5"],
+      ["click", "#book"],
+      ["state", "slots", ["5-8"]],
+      ["state", "free", 57],
+      ["state", "earliest", 8],
+      ["state", "error", true],
+      ["state", "theme", "light"]
+    ]
+  }
+]

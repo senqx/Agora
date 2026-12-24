@@ -1,0 +1,5 @@
+{
+  "name": "Minute Room",
+  "brief": "Build a standalone offline HTML room reservation planner for a 60-minute session. No libraries, network or persistence. Include accessible keyboard controls and switchable light and dark themes.",
+  "criteria": "A booking [start,end) occupies integer minutes start through end-1. Require 0 <= start < end <= 60. Text inputs must be canonical unsigned decimal integers: no whitespace, signs, decimals or leading zero except 0. Reject overlaps. Adjacent bookings are distinct. Cancel removes just the booking containing the specified minute (0..59), and fails if none. Rejected actions set error=true without changing bookings. Successful book, cancel or clear sets error=false. Theme toggling preserves error and bookings. Begin empty in light mode. Show sorted bookings, free minute count, earliest start of a continuous 10-minute free slot (-1 if none), and visible errors. Synchronous window.agora.load(input) replaces bookings from valid possibly unsorted integer pairs, sets theme and clears errors. window.agora.state() returns slots as sorted strings like [\"0-5\",\"5-10\"], free, earliest, error and theme."
+}
