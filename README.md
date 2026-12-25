@@ -65,7 +65,7 @@ Refresh Team Hub and open **Mosaic Lab → Build** to reproduce the view above. 
 
 4. **Review the proposed action and apply it.** The orchestrator then shows the acceptance tests it drafted from your brief. Approve them or describe changes. Follow assignments in **Tasks** and decisions in **Team activity**. When the team finishes, inspect **Project files** and the launch instructions. Try the one-sided reset yourself.
 
-**Working from your phone?** Connect a private [Telegram, Slack or Microsoft Teams chat](docs/plugins.md) and make it your primary channel in Team Hub. With project control enabled, you can review a brief, start work and answer team questions. Other channels stay read-only. Telegram supports buttons directly. Slack needs Socket Mode and Teams needs a Power Automate workflow. Keep the local server running. External channels are off by default.
+**Working from your phone?** Connect a private [Telegram, Slack or Microsoft Teams chat](docs/plugins.md), or a private Teams channel through the [example module](examples/teams-channel.cjs), and make it your primary channel in Team Hub. With project control enabled, you can review a brief, start work and answer team questions. Reply with a choice's number, its opening words such as `approve`, or your own words. Telegram also shows buttons. Buttons need Socket Mode in Slack and a Power Automate workflow in a Teams chat. Other channels stay read-only. Keep the local server running. External channels are off by default.
 
 <details>
 <summary><strong>Connect an existing OpenAI-compatible server from the CLI</strong></summary>
@@ -91,7 +91,7 @@ This sets the default for unassigned agents. Check overrides with `node agora.cj
 | Test | The browser runs every scenario three times. A failure becomes a repair task with the steps, the expected result and what the build did. A hidden test must also fail when its action is removed. |
 | Repair | A separate agent investigates the first point of failure. The next developer must fix the assigned failures and keep every passing check green. Agora retains the previous version if the edit fails. |
 | Triage | When the build and a hidden test disagree, a third agent predicts the result without seeing either answer. The orchestrator settles a split. You decide only what the brief leaves open. |
-| Review | Every agent except the author votes privately. At least 80% YES approves and at least 80% NO returns the version. A split triggers one anonymous exchange and a final ballot. What the team cannot settle goes to the orchestrator and then to you. See [voting](docs/voting.md). |
+| Review | Every agent except the author votes privately. At least 80% YES approves and at least 80% NO returns the version. A split triggers one anonymous exchange and a final ballot. What the team cannot settle goes to the orchestrator and then to you. When two repairs that follow a rejected review both break the same approved test, you decide whether the test or the review is right. See [voting](docs/voting.md). |
 | Keep | Approval freezes the passing scenarios as a regression suite that later sessions must keep passing. |
 
 For the scorekeeper, a reset test that starts at zero can pass even if the button does nothing. Agora runs a control that omits the last action. If the assertion still passes, the test has failed to show that the action matters. [How a team works](docs/workflow.md#task-workflow)

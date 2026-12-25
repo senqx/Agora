@@ -6,7 +6,7 @@ A small reproducible example is especially useful here. If the team accepts a br
 
 ## Run a clean checkout
 
-Use Node.js 24 or newer. Install Git and Chrome, Chromium or Edge for full test coverage. If browser detection fails, set `AGORA_BROWSER` to the executable path. Use a separate checkout from your personal workspace.
+Use Node.js 24 or newer. Install Git and Firefox, Chrome, Chromium or Edge for full test coverage. If browser detection fails, set `AGORA_BROWSER` to the executable path. Use a separate checkout from your personal workspace.
 
 ```sh
 node agora.cjs doctor
