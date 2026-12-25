@@ -2,6 +2,7 @@
 const fs = require('node:fs'),
   path = require('node:path'),
   registry = require('../models/registry.cjs')
+const { pick } = require('../storage/activity.cjs')
 const locks = new Set()
 const { createHash } = require('node:crypto')
 const check = (ok, msg) => {
@@ -460,7 +461,8 @@ async function chat({
         body.op === 'send' && typeof body.text === 'string' && body.text.trim().length <= 2400,
         'Message exceeds 2,400 characters.'
       )
-      const text = body.text.trim(),
+      // A reply to a clarification can name a suggested answer by its number or opening words.
+      const text = pick(body.clarification ? last.options : [], body.text.trim()),
         a = attachment(body.attachment)
       check(text || a, 'Write a message or choose a file.')
       check(model, 'Assign a model to A00 or set a team default under Models to enable conversation.')

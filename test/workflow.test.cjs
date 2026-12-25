@@ -318,6 +318,27 @@ test('mid-project clarification accepts variable suggestions and custom answers'
     assert.equal(r.questions.length, 0)
   }
 })
+test('A reply picks an option by its number or opening words and keeps any other text', async () => {
+  const r = { events: [] }
+  const q = require('../src/storage/activity.cjs').inputQueue(new AbortController().signal, () => {}, r)
+  const options = ['Drop the test. The reviewers are right.', 'Keep the test. The reviewers are wrong.']
+  for (const [typed, answer] of [
+    ['2', options[1]],
+    ['drop', options[0]],
+    ['Keep the test', options[1]],
+    ['Keep the test. The reviewers are wrong.', options[1]],
+    ['3', '3'],
+    ['Keep A10.4 but fix its angle', 'Keep A10.4 but fix its angle']
+  ]) {
+    const pending = q.ask(0, 'Which one is right?', { kind: 'direction', stage: 'Test conflict', options })
+    assert.deepEqual(q.reply(r.questions[0].id, typed), { ok: true, answer })
+    assert.equal(await pending, answer)
+  }
+  // Recovery replays the recorded answer unchanged.
+  const pending = q.ask(0, 'Approve?', { kind: 'direction', stage: 'Acceptance tests', options: ['Approve.'] })
+  q.answer(r.questions[0].id, 'approve')
+  assert.equal(await pending, 'approve')
+})
 test('utilization uses elapsed time, unions parallel work, and separates queue and pause', () => {
   let time = 0
   const meter = require('../src/storage/activity.cjs').utilization([0, 1, 2], () => time)

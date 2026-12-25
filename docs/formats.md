@@ -158,6 +158,8 @@ Voters answer one question with a private JSON ballot. Each ballot cites one evi
 
 The team asks only for decisions it cannot make from the brief. Each question offers choices and a free-text answer. Answer in Workspace chat, with `node agora.cjs answer PROJECT REQUEST "TEXT"` or through a [chat plugin](plugins.md).
 
+A reply picks a choice by its number, such as `2`, or by its opening words, such as `approve`, `stop`, `drop` or `keep the test`. Any other reply is a free-text answer. The same rule applies to the orchestrator's clarifying questions. The receipt shows the answer the team received.
+
 | Question | Choices | A free-text answer |
 | --- | --- | --- |
 | Acceptance tests, once per project | `Approve these acceptance tests.` | Describes changes. The orchestrator revises the draft and asks again. |
