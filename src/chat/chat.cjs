@@ -107,7 +107,7 @@ const tools = {
   create:
     '{"action":"create","name":"Short product title","brief":"Specific deliverable and behavior for the team","criteria":"Observable pass conditions specific to this request"}',
   start:
-    '{"action":"start","direction":"Additional instructions for this session, or empty string to use the existing project brief unchanged"}',
+    '{"action":"start","direction":"Only what this session adds to or corrects in the project brief, at most 600 characters. The team already has the brief, so never repeat it. Use an empty string to build the brief unchanged."}',
   repair: '{"action":"repair","feedback":"What failed, how to reproduce it and expected behavior"}'
 }
 function jsonObject(choice) {
@@ -156,7 +156,17 @@ function parsePlan(choice, allowed) {
       cleanReply(s) !== s.trim() ||
       s.includes('\u0000')
     )
-      bad('Provide ' + key + ' as plain text, ' + min + ' to ' + max + ' characters.')
+      bad(
+        'Provide ' +
+          key +
+          ' as plain text, ' +
+          min +
+          ' to ' +
+          max +
+          ' characters. Yours has ' +
+          (typeof s === 'string' ? s.trim().length : 0) +
+          '.'
+      )
     return s.trim()
   }
   const action = value.action
