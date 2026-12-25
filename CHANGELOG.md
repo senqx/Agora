@@ -34,6 +34,7 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - A question that a chat provider rejects no longer stops the inbox.
 - The dashboard shows abstentions as abstentions and keeps the project status on every tab.
 - Workspace chat shows messages that arrive through chat plugins without a page reload.
+- A chat plugin shows why the orchestrator refused a message, as built-in chat does, instead of asking you to open Agora. The orchestrator now sends only the change for a new session, so a correction to an existing project is no longer refused for repeating the whole brief.
 - Chat plugins send a long team question in numbered parts instead of cutting it off, so acceptance tests can be reviewed and approved remotely.
 - Browser checks run a page's submit handler when a test clicks a submit button, so pages built on forms no longer fail. Navigation and network access stay blocked.
 - The comparison runner no longer marks every row as over budget because the pilot request has no cap.

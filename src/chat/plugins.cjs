@@ -2,6 +2,7 @@
 // Only operator-installed modules are loaded. The web API accepts IDs, never code or URLs.
 const path = require('node:path')
 const policy = require('./channel-policy.cjs')
+const { failure } = require('../server/web.cjs')
 const { data } = require('../paths.cjs')
 const graph = 'https://graph.microsoft.com/v1.0'
 const telegram = 'https://api.telegram.org/bot'
@@ -827,8 +828,11 @@ function create({
         let response
         try {
           response = await converse(team, s, text, alive)
-        } catch {
-          response = '⚠️ Please open Agora to continue this conversation.'
+        } catch (error) {
+          // The same reason the built-in chat shows. Internal errors stay in the Agora terminal.
+          const [status, reason] = failure(error)
+          if (status >= 500) console.error('Chat plugin message failed:', error?.stack || error)
+          response = '⚠️ ' + reason
         }
         if (!alive()) return
         if (response === null) continue

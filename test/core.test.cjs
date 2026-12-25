@@ -38,6 +38,7 @@ test('Primary switches revoke old previews across teams without changing another
       active: () => true,
       atomic: (file, data) => fs.writeFileSync(file, JSON.stringify(data)),
       reply: async (team, text, control) => {
+        if (text === 'refuse') throw Error('The orchestrator could not produce a valid response. No action was taken.')
         writes.push([team, text])
         return control ? { text: 'Preview', decide: op => decisions.push(op) } : 'OK'
       }
@@ -64,6 +65,8 @@ test('Primary switches revoke old previews across teams without changing another
   for (const team of [0, 1, 2]) hub.set(team, grant)
   assert.match((await send(1, 'telegram', 'launch')).text, /Message not sent/)
   await send(1, 'telegram', '/chat')
+  // A refusal reaches the channel with the reason the built-in chat shows.
+  assert.match((await send(1, 'telegram', 'refuse')).text, /⚠️ The orchestrator could not produce a valid response/)
   const preview = await send(1, 'telegram', 'launch')
   const code = preview.text.match(/approve ([a-f0-9]{12})/)[1]
   assert.equal(hub.canForward(1, 'telegram', '42'), true)
