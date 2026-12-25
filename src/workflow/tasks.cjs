@@ -24,6 +24,8 @@ const dropTest = 'Drop the test. The build behaves as intended.'
 const keepGoing = 'Continue with six more builds.'
 const stopSession = 'Stop this session.'
 const retryTests = 'Try again.'
+const dropConflict = 'Drop the test. The reviewers are right.'
+const keepConflict = 'Keep the test. The reviewers are wrong.'
 const acceptanceRules = [
   'Write the contract and 6 to 16 acceptance scenarios that check the acceptance criteria.',
   'The contract is the only interface the tests use. Keep it small: the state a user can see and the actions a user can take.',
@@ -677,7 +679,11 @@ async function tasks({
             passedCount: rows.filter(row => row.passes === runs).length,
             results: rows.map(row => ({ name: row.name, passed: row.passes === runs, error: row.failures?.[0] }))
           })
-          return { rejected: true, problems: [...new Set([reason, ...previous.problems, ...failed])] }
+          return {
+            rejected: true,
+            regressions: gate.regressions,
+            problems: [...new Set([reason, ...previous.problems, ...failed])]
+          }
         }
       }
       const checked = pending.map((item, i) => ({ item, row: rows[binding.length + i] }))
@@ -912,6 +918,45 @@ async function tasks({
     if (answer !== keepGoing) directions.push(answer)
   }
 
+  // An approved test that two repairs of a rejected version both break contradicts the review. The
+  // user decides which one is right, so the team never builds against both forever.
+  const conflicts = new Map()
+  let approvedTests = spec
+  async function settleConflict(item, problems) {
+    conflicts.clear()
+    const review = previous.problems.find(x => x.startsWith('Reviewer: ')) || previous.problems[0] || ''
+    const answer = await direction(
+      'Test conflict',
+      'The reviewers rejected ' +
+        previous.label +
+        ', and two repairs that follow the review both break this approved test.\n\nReview: ' +
+        review.replace(/^Reviewer: /, '').slice(0, 900) +
+        '\n\nTest:\n' +
+        scenarios.render(item.scenario) +
+        '\n\nWhich one is right?',
+      orchestrator,
+      ticket,
+      [dropConflict, keepConflict]
+    )
+    if (answer !== dropConflict) {
+      directions.push(
+        answer === keepConflict
+          ? 'Acceptance test ' + item.scenario.id + ' is correct. A review objection that contradicts it is wrong.'
+          : answer
+      )
+      return problems
+    }
+    binding.splice(binding.indexOf(item), 1)
+    previous.results.delete(item)
+    approvedTests = scenarios.remove(approvedTests, item.scenario.id)
+    keepTests?.(approvedTests)
+    event('Test dropped', item.scenario.id + ' dropped at your direction because the reviewers showed it was wrong.', {
+      actor: 0,
+      scenario: item.scenario.id
+    })
+    return previous.problems
+  }
+
   // Developers rotate, so a repair gets a fresh view and possibly another model.
   // A repair session starts from the approved version it was asked to fix.
   const outcomes = new Map()
@@ -959,16 +1004,25 @@ async function tasks({
     } else {
       const attempt = await examine(html, version, developer)
       problems = attempt.problems
+      let declined = false
       if (!problems.length) {
         const decision = await review(html, version, developer)
         if (decision.accepted) return release(html, version, developer)
+        declined = true
         problems = [
           ...decision.comments.map(c => 'Reviewer: ' + voting.anonymous(c.text)),
           ...(decision.resolution?.action === 'revise' ? ['Resolution: ' + decision.resolution.reason] : [])
         ]
         if (!problems.length) problems = ['The team did not approve v' + version + '. Address the review.']
+      } else if (attempt.rejected && previous?.declined) {
+        for (const item of attempt.regressions) conflicts.set(item, (conflicts.get(item) || 0) + 1)
+        const item = attempt.regressions.find(x => x.scenario && conflicts.get(x) >= 2)
+        if (item) problems = await settleConflict(item, problems)
       }
-      if (!attempt.rejected) previous = { html, author: developer, label: 'v' + version, ...attempt, problems }
+      if (!attempt.rejected) {
+        previous = { html, author: developer, label: 'v' + version, ...attempt, problems, declined }
+        conflicts.clear()
+      }
       outcomes.set(digest, { version, problems })
     }
     if (!guardedRepairs) previous = { html, label: 'v' + version }

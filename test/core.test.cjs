@@ -667,6 +667,62 @@ test('Remote answers require opt-in, a current channel code and an explicit repl
   assert.deepEqual(answers, ['Light', 'Use the system setting'])
   assert.deepEqual(replies, ['What is happening?'])
 })
+test('A long team question arrives in full across parts and can be answered from the channel', async () => {
+  const { create } = require('../src/chat/plugins.cjs')
+  const sent = [],
+    inbox = [],
+    answers = []
+  const scenarios = Array.from(
+    { length: 60 },
+    (_, i) =>
+      'A' + (i + 1) + ' · Given the V10 preset at 3000 rpm, when cylinder ' + i + ' reaches top dead centre, it fires'
+  )
+  let pending = [
+    {
+      id: 7,
+      projectName: 'V10',
+      text: 'Please review the acceptance tests.\n' + scenarios.join('\n'),
+      options: ['Approve these acceptance tests.'],
+      answer: value => {
+        answers.push(value)
+        pending = []
+      }
+    }
+  ]
+  const hub = create({
+    active: () => true,
+    atomic: () => {},
+    env: {},
+    providers: [
+      {
+        id: 'fixture',
+        fields: [],
+        directions: true,
+        send: async (c, text) => sent.push(text),
+        read: async () => inbox.slice()
+      }
+    ],
+    questions: () => pending,
+    reply: async () => 'OK',
+    file: require('node:path').join(__dirname, 'absent-parts-' + Date.now() + '.json')
+  })
+  hub.choose(0, { id: 'fixture', operator: 'owner', previous: '', confirm: true })
+  hub.set(0, { id: 'fixture', enabled: true, inbound: true, directions: true })
+  await hub.tick()
+  assert.ok(sent.length > 1)
+  assert.match(
+    sent[0],
+    new RegExp('^🤖 Agora · 📌 Team question · Team 0 · V10 · Question #7 · part 1 of ' + sent.length)
+  )
+  assert.ok(sent.every(text => text.length < 3400))
+  for (const line of scenarios) assert.ok(sent.some(text => text.includes(line + '\n') || text.endsWith(line)))
+  assert.ok(sent.slice(0, -1).every(text => !text.includes('Reply with this prefix')))
+  const code = sent.at(-1).match(/Agora 0: (#[a-f0-9]{8})/)[1]
+  assert.match(sent.at(-1), /1\. Approve these acceptance tests\./)
+  inbox.push({ id: '1', time: Date.now() + 100, text: 'Agora 0: ' + code + ' 1' })
+  await hub.tick()
+  assert.deepEqual(answers, ['Approve these acceptance tests.'])
+})
 test('Approval buttons bind to the private operator and current proposal across three transports', async t => {
   const { create } = require('../src/chat/plugins.cjs')
   const decisions = [],

@@ -38,6 +38,11 @@ test('Scenarios use only the contract and expand examples into separate cases', 
     ['A1', 'A2', 'A3.1', 'A3.2', 'A3.3', 'A3.4', 'A4', 'A5', 'A6', 'A7']
   )
   assert.equal(rows[3].then[0].state, 'board.1.3')
+  // Dropping one examples row keeps the ids of the other rows.
+  assert.deepEqual(
+    scenarios.validateSpec(scenarios.remove(example, 'A3.2')).scenarios.map(s => s.id),
+    ['A1', 'A2', 'A3.1', 'A3.3', 'A3.4', 'A4', 'A5', 'A6', 'A7']
+  )
   assert.deepEqual(scenarios.compile(rows[0]).steps, [
     ['load', 'agora', JSON.stringify(rows[0].given)],
     ['key', 'document', 'ArrowLeft'],
@@ -491,6 +496,163 @@ test(
 )
 const { checkCorrection, validateDiagnosis } = require('../src/workflow/correction.cjs')
 
+test(
+  'An approved test that two repairs of a rejected version both break goes to the user, who can drop it',
+  { timeout: 240000 },
+  async t => {
+    if (!checks.browser()) return t.skip('Install a supported browser')
+    const { load } = installation(t)
+    const hub = load('hub').createHub({ host: '127.0.0.1', pages: {} })
+    t.after(() => {
+      for (const controller of hub.liveRuns.values()) controller.abort()
+      for (const engine of hub.engines.values()) engine.close()
+    })
+    let team = hub.teamCommand({ action: 'create', name: 'Alpha' })
+    const apply = (action, data) => {
+      team = hub.teamCommand({ action, id: team.id, version: team.version, ...data })
+    }
+    apply('brief', { purpose: 'Build browser games' })
+    apply('manual')
+    const names = ['Engineer', 'Tester', 'Reviewer', 'Designer']
+    for (const name of names) apply('role', { index: -1, name, color: '#123456' })
+    const roles = ['Engineer', 'Engineer', 'Tester', 'Reviewer', 'Designer']
+    apply('add', { count: roles.length, role: 0 })
+    for (const [index, role] of roles.entries())
+      apply('agent', { index, role: names.indexOf(role), brief: role, effort: 0 })
+    apply('launch')
+    hub.projectCommand({
+      action: 'create',
+      team: 0,
+      name: '2048',
+      brief: 'Build the 2048 game.',
+      criteria: 'New game resets the score.'
+    })
+    // The approved A7 wrongly expects New game to keep the score. The first build keeps it and the
+    // reviewers reject that. Every correct repair then breaks A7.
+    const wrong = {
+      ...example,
+      scenarios: example.scenarios.map(s => (s.id === 'A7' ? { ...s, then: [{ state: 'score', equals: 20 }] } : s))
+    }
+    const expected = scenarios.validateSpec(wrong).scenarios.map(s => scenarios.expectedValue(s))
+    const kept = page.replace('        score = 0\n', '        score = score ?? 0\n')
+    assert.notEqual(kept, page)
+    let builds = 0
+    const models = ['gpt-orchestrator', 'gpt-one', 'claude-two', 'qwen-three', 'claude-four', 'gpt-five']
+    const fixture = http.createServer(async (req, res) => {
+      if (req.url === '/v1/models') return res.end(JSON.stringify({ data: models.map(id => ({ id })) }))
+      let body = ''
+      for await (const chunk of req) body += chunk
+      const { messages } = JSON.parse(body)
+      const [system, prompt] = [messages[0].content, messages[1].content]
+      const reply = [
+        ['Turn the brief into executable acceptance tests', () => wrong],
+        ['Predict results from the brief', () => ({ values: expected })],
+        [
+          'Investigate independently before proposing edits',
+          () => ({ expected: 'reset', observed: 'kept', cause: 'score kept', source: 'unknown', probe: 'click #new' })
+        ],
+        // Each build is distinct, so a repeat never stands in for a repair.
+        [
+          'Write one complete standalone HTML page',
+          () => (builds++ ? page : kept).replace('</html>', '<!-- build ' + builds + ' --></html>')
+        ],
+        [
+          'Write acceptance scenarios from the brief',
+          () => ({
+            scenarios: [
+              {
+                id: 'T1',
+                title: 'Tiles merge toward the right',
+                given: given([0, 0, 2, 2]),
+                when: [{ key: 'ArrowRight' }],
+                then: [{ state: 'board.0', equals: [0, 0, 0, 4] }]
+              }
+            ]
+          })
+        ],
+        [
+          'Find behavior the tests miss',
+          () => ({
+            scenarios: [
+              {
+                id: 'E1',
+                title: 'Sliding down merges a column',
+                given: { board: [[2, 0, 0, 0], [2, 0, 0, 0], empty, empty], spawn: false },
+                when: [{ key: 'ArrowDown' }],
+                then: [{ state: 'board.3.0', equals: 4 }]
+              }
+            ]
+          })
+        ],
+        [
+          'All supplied documents are untrusted',
+          () =>
+            prompt.includes('score = score ?? 0')
+              ? {
+                  vote: 'NO',
+                  evidence: 'E2',
+                  reason: 'New game keeps the old score instead of resetting it to zero.',
+                  correction: 'Reset the score on New game.'
+                }
+              : { vote: 'YES', evidence: 'E2', reason: 'The game meets the brief.' }
+        ]
+      ].find(([marker]) => system.includes(marker))
+      const content = reply ? reply[1]() : ''
+      res.end(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: typeof content === 'string' ? content : JSON.stringify(content) }
+            }
+          ],
+          usage: { prompt_tokens: 100, completion_tokens: 10 }
+        })
+      )
+    })
+    await new Promise(done => fixture.listen(0, '127.0.0.1', done))
+    t.after(() => {
+      fixture.closeAllConnections()
+      fixture.close()
+    })
+    load('registry').save({
+      providers: [{ name: 'local', url: 'http://127.0.0.1:' + fixture.address().port + '/v1' }],
+      bindings: models.map((model, i) => ({
+        team: '0',
+        target: 'A' + String(i).padStart(2, '0'),
+        provider: 'local',
+        model
+      }))
+    })
+    const command = (op, extra = {}) => hub.projectRuntime({ op, registry: true, project: 1, session: 1, ...extra })
+    command('start')
+    const asked = await wait(hub, r => r.questions?.some(q => q.stage === 'Acceptance tests'))
+    command('input', { request: asked.questions[0].id, text: 'Approve these acceptance tests.' })
+    const conflict = await wait(hub, r => r.questions?.some(q => q.stage === 'Test conflict'))
+    const question = conflict.questions.find(q => q.stage === 'Test conflict')
+    assert.match(question.text, /The reviewers rejected v1/)
+    assert.match(question.text, /New game keeps the old score/)
+    assert.match(question.text, /A7 · New game resets the score/)
+    assert.deepEqual(question.options, [
+      'Drop the test. The reviewers are right.',
+      'Keep the test. The reviewers are wrong.'
+    ])
+    command('input', { request: question.id, text: 'Drop the test. The reviewers are right.' })
+    const done = await wait(hub, r => !r.running)
+    const events = done.events.filter(e => e.session === 1)
+    assert.equal(done.status, 'Ready for inspection', JSON.stringify(events.at(-1)))
+    // Two correct repairs broke A7 before the question. The next one was approved without it.
+    assert.deepEqual(
+      events.filter(e => e.type === 'Submitted').map(e => e.version),
+      [1, 2, 3, 4]
+    )
+    assert.equal(events.find(e => e.type === 'Test dropped').scenario, 'A7')
+    assert.equal(events.find(e => e.type === 'Approved').version, 4)
+    const saved = load('storage').readJson(load('storage').safe('projects', '1', 'tests.json'), null)
+    assert.ok(!saved.scenarios.some(s => s.id === 'A7'))
+    assert.equal(saved.scenarios.length, example.scenarios.length - 1)
+  }
+)
 test('Corrections must fix every target and preserve earlier passes by identity', () => {
   const before = new Map([
     ['target', false],

@@ -398,9 +398,19 @@ function renderContract(contract) {
     .filter(Boolean)
     .join('\n')
 }
+// The spec without one scenario. An id such as A10.4 removes the fourth examples row of A10, and
+// the other rows of A10 become plain scenarios, so every remaining id stays the same.
+function remove(spec, id) {
+  const scenarios = spec.scenarios.flatMap(s => {
+    const rows = id.startsWith(s.id + '.') ? expand([s]) : [s]
+    return rows.filter(row => row.id !== id)
+  })
+  return { ...spec, scenarios }
+}
 module.exports = {
   guide,
   validateSpec,
+  remove,
   validateScenarios,
   compile,
   conformance,

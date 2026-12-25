@@ -21,6 +21,7 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - **Model responses** larger than 32 MB are refused.
 - **Team setup** asks only about the goal, the first result and the focus. Every team is reached through built-in chat and chat plugins. The chat-or-inbox choice, the model question and the unlinked team contact page are removed. Assign models in Models or Workspace.
 - **Acceptance tests.** Each retry shows the orchestrator its previous draft with every problem found at once. When three attempts fail, the orchestrator asks you to try again or describe a smaller first version, and the session waits instead of stopping.
+- **Test conflicts.** When the team rejects a version and two repairs that follow the review both break the same approved test, the team asks you which one is right instead of building against both. Dropping the test removes it from the project's acceptance tests. See [Workflow](docs/workflow.md#task-workflow).
 - **Chat plugins.** Each operator picks one primary channel in Team Hub. Only the primary channel can chat, answer team questions or approve projects. Other channels send notifications and answer `/status`, `/teams` and `/projects`. Every channel uses the same commands, labels and replies, each Agora message starts with 🤖 Agora, and chat with the orchestrator starts with `/chat`. Telegram also shows the commands as buttons. Agora reads a channel every 2 seconds while you chat or a question or approval is open, and every 15 seconds otherwise. Choosing chat, answers or approvals on a channel makes it primary after one confirmation. A channel that is not set up lists the server settings it needs. Connections saved by an earlier version are suspended until you confirm the recipient and enable them again. See [Chat plugins](docs/plugins.md#choose-a-primary-channel).
 
 ### Fixed
@@ -33,6 +34,7 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - A question that a chat provider rejects no longer stops the inbox.
 - The dashboard shows abstentions as abstentions and keeps the project status on every tab.
 - Workspace chat shows messages that arrive through chat plugins without a page reload.
+- Chat plugins send a long team question in numbered parts instead of cutting it off, so acceptance tests can be reviewed and approved remotely.
 - Browser checks run a page's submit handler when a test clicks a submit button, so pages built on forms no longer fail. Navigation and network access stay blocked.
 - The comparison runner no longer marks every row as over budget because the pilot request has no cap.
 

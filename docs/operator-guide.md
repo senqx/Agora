@@ -185,10 +185,11 @@ For a future reliability study, keep independent held-out projects. Randomize ta
 
 ## Operator direction
 
-When a choice remains unresolved, A00 asks you for direction in the active project's built-in chat. The alert stays visible until you open it. If a notification plugin is enabled it gets a short notice. Give binding instructions in the local UI or CLI. Inbound messages from plugins remain ordinary conversation.
+When a choice remains unresolved, A00 asks you for direction in the active project's built-in chat. The alert stays visible until you open it. Answer in the local UI, the CLI or a [primary chat channel](plugins.md#choose-a-primary-channel) that answers team questions. Channels with notifications get a short notice.
 
 - Approve the acceptance tests once per project, or describe what to change.
 - Decide a hidden test that the build and the test disagree on, when the brief does not settle it.
+- Decide whether an approved test or a rejected review is right, when two repairs that follow the review both break the test.
 - Decide a review vote that the team and the orchestrator could not settle.
 - After every six builds without an approved version, continue or stop the session.
 - A missing model, an unreadable artifact or an incomplete vote remains an error. Fix the underlying problem before retrying.
