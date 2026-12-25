@@ -66,7 +66,19 @@ test('Scenarios use only the contract and expand examples into separate cases', 
   reject({ ...base, then: [{ state: 'lives', equals: 3 }] }, /contract state lacks/)
   reject({ ...base, then: [{ state: 'score', equals: 'high' }] }, /does not allow/)
   reject({ ...base, given: { board: 'none' }, then: [{ state: 'score', equals: 0 }] }, /load format/)
-  reject({ id: 'B2', title: 'Check', then: [{ state: 'board', unchanged: true }] }, /only expect board unchanged/)
+  reject({ id: 'B2', title: 'Check', then: [{ state: 'board', unchanged: true }] }, /given must set board/)
+  // Every problem in a draft is reported at once.
+  assert.throws(
+    () =>
+      scenarios.validateScenarios(
+        [
+          { ...base, when: [{ key: 'Enter' }], then: [{ state: 'score', equals: 0 }] },
+          { id: 'B3', title: 'Check', then: [{ state: 'lives', equals: 3 }] }
+        ],
+        contract
+      ),
+    /B1 uses key Enter outside the contract\. B3 reads lives, which the contract state lacks\./
+  )
   assert.throws(() => scenarios.validateSpec({ ...example, contract: { ...contract, theme: {} } }), /unknown field/)
   assert.match(scenarios.render(rows[1], true), /Then board\.0 is \?$/)
   assert.match(scenarios.renderContract(contract), /^window\.agora\.load\(\{board array, score integer/)
@@ -287,6 +299,16 @@ test(
         then: [{ state: 'score', equals: 10 }]
       }
     ]
+    // The first draft has two problems. The retry must list both and show the draft back.
+    let drafts = 0
+    const flawed = {
+      ...example,
+      scenarios: [
+        ...example.scenarios,
+        { id: 'B1', title: 'Score stays', when: [{ key: 'ArrowLeft' }], then: [{ state: 'score', unchanged: true }] },
+        { id: 'B2', title: 'Unknown control', when: [{ click: '#missing' }], then: [{ state: 'score', equals: 0 }] }
+      ]
+    }
     const exploratory = {
       id: 'E1',
       title: 'Sliding down merges a column',
@@ -301,7 +323,7 @@ test(
       const { model, messages } = JSON.parse(body)
       const system = messages[0].content
       const reply = [
-        ['Turn the brief into executable acceptance tests', () => example],
+        ['Turn the brief into executable acceptance tests', () => (drafts++ ? example : flawed)],
         // The independent check disagrees with A1, so the orchestrator rechecks its draft once.
         ['Predict results from the brief', () => ({ values: expected.map((value, i) => (i ? value : [0, 0, 0, 0])) })],
         [
@@ -376,6 +398,12 @@ test(
     // The cross-check came from another model family than the orchestrator and led to one recheck.
     assert.equal(events.find(e => e.type === 'Investigating' && e.stage === 'Acceptance tests').actor, 3)
     assert.equal(events.filter(e => e.type === 'Preparing' && e.stage === 'Acceptance tests').length, 2)
+    const retry = events.find(e => e.type === 'Draft retry')
+    assert.match(retry.text, /B1 expects score unchanged, so given must set score\./)
+    assert.match(retry.text, /B2 clicks #missing outside the contract\./)
+    const corrected = calls.filter(([, marker]) => marker?.startsWith('Turn the brief'))[1][2]
+    assert.match(corrected, /Your previous reply:\n\{.*"id":"B2"/s)
+    assert.match(corrected, /Correct every problem listed/)
 
     // Developers rotate: the first build has the cascade defect, the second developer fixes it.
     const submitted = events.filter(e => e.type === 'Submitted')

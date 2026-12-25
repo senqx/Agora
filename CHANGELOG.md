@@ -19,7 +19,9 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - **Documentation.** The operator guide is split into [operator guide](docs/operator-guide.md), [models](docs/models.md), [operations](docs/operations.md) and [plugins](docs/plugins.md). [Voting](docs/voting.md) is the single reference for the decision rule.
 - **Team edits** are refused while a project of that team is interrupted and can be resumed. Resume or discard it first. Editing the team by hand withdraws the plan Undo.
 - **Model responses** larger than 32 MB are refused.
-- **Chat plugins.** Each operator picks one primary channel in Team Hub. Only the primary channel can chat, answer team questions or approve projects. Other channels send notifications and answer `/status`, `/teams` and `/projects`. Every channel uses the same commands, labels and replies, each Agora message starts with 🤖 Agora, and chat with the orchestrator starts with `/chat`. Telegram also shows the commands as buttons. Agora reads a channel every 2 seconds while you chat or a question or approval is open, and every 15 seconds otherwise. Connections saved by an earlier version are suspended until you confirm the recipient and enable them again. See [Chat plugins](docs/plugins.md#choose-a-primary-channel).
+- **Team setup** asks only about the goal, the first result and the focus. Every team is reached through built-in chat and chat plugins. The chat-or-inbox choice, the model question and the unlinked team contact page are removed. Assign models in Models or Workspace.
+- **Acceptance tests.** Each retry shows the orchestrator its previous draft with every problem found at once. When three attempts fail, the orchestrator asks you to try again or describe a smaller first version, and the session waits instead of stopping.
+- **Chat plugins.** Each operator picks one primary channel in Team Hub. Only the primary channel can chat, answer team questions or approve projects. Other channels send notifications and answer `/status`, `/teams` and `/projects`. Every channel uses the same commands, labels and replies, each Agora message starts with 🤖 Agora, and chat with the orchestrator starts with `/chat`. Telegram also shows the commands as buttons. Agora reads a channel every 2 seconds while you chat or a question or approval is open, and every 15 seconds otherwise. Choosing chat, answers or approvals on a channel makes it primary after one confirmation. A channel that is not set up lists the server settings it needs. Connections saved by an earlier version are suspended until you confirm the recipient and enable them again. See [Chat plugins](docs/plugins.md#choose-a-primary-channel).
 
 ### Fixed
 
@@ -30,6 +32,7 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - A project that never ran can be finished or archived.
 - A question that a chat provider rejects no longer stops the inbox.
 - The dashboard shows abstentions as abstentions and keeps the project status on every tab.
+- Workspace chat shows messages that arrive through chat plugins without a page reload.
 - Browser checks run a page's submit handler when a test clicks a submit button, so pages built on forms no longer fail. Navigation and network access stay blocked.
 - The comparison runner no longer marks every row as over budget because the pilot request has no cap.
 

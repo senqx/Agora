@@ -3056,92 +3056,93 @@
         const plugins = await api(url)
         if (!box.isConnected) return
         const icons = { telegram: '✈️', teams: '👥', slack: '#️⃣', outlook: '📧' }
+        // Chat, answers and approvals use the one primary channel. Choosing them makes a channel primary.
+        const primaryModes = ['two', 'direct', 'control']
+        const option = (value, label, selected) =>
+          '<option value=' + value + (selected ? ' selected' : '') + '>' + label + '</option>'
         box.innerHTML =
-          '<p>One primary channel per user can chat across teams. Other channels are read-only.</p>' +
+          '<p>Choose what each channel does for this team. Chat, answers and approvals happen in your primary channel. Choosing one of them makes that channel primary. Other channels send notifications and answer /status, /projects and /teams.</p>' +
           plugins
             .map(p => {
-              const mode = p.enabled
-                ? p.control
-                  ? 'control'
-                  : p.directions
-                    ? 'direct'
-                    : p.inbound
-                      ? 'two'
-                      : 'out'
-                : 'off'
-              const detail = p.missing.length
-                ? '⚠️ To connect, set ' + p.missing.join(', ') + ' on the Agora server and restart it.'
-                : p.status + (p.queued ? ' · ' + p.queued + ' queued' : '')
-              return (
-                '<details class="channel" ' +
+              const card = (state, body) =>
+                '<details class="channel' +
+                (state ? ' off' : '') +
+                '" ' +
                 (expanded === p.id ? 'open' : '') +
-                '><summary>' +
-                '<b aria-hidden="true">' +
+                '><summary><b aria-hidden="true">' +
                 (icons[p.id] || '🔌') +
                 '</b><span>' +
                 esc(p.name) +
                 '<small>' +
                 esc(p.operator) +
-                ' · <span data-mode></span></small></span>' +
-                '<b class="badge" aria-live="polite"></b></summary><div class="options">' +
+                ' · <span data-mode>' +
+                esc(state) +
+                '</span></small></span><b class="badge" aria-live="polite">' +
+                (state ? '⚠️ Not set up' : '') +
+                '</b></summary><div class="options">' +
+                body +
+                '</div></details>'
+              // A channel needs its settings on the server before it can be turned on.
+              if (p.missing.length && !p.enabled)
+                return card(
+                  'Not set up on this server',
+                  '<p>Agora needs these settings before this channel can be used:</p><ul>' +
+                    p.missing.map(name => '<li><code>' + esc(name) + '</code></li>').join('') +
+                    '</ul><p>Add them to the environment of the Agora service, for example in its --env-file, and restart Agora. docs/plugins.md in the Agora folder explains where to find each value.</p>'
+                )
+              const mode = !p.enabled
+                ? 'off'
+                : p.control
+                  ? 'control'
+                  : p.directions
+                    ? 'direct'
+                    : p.inbound
+                      ? p.primary
+                        ? 'two'
+                        : 'read'
+                      : 'out'
+              const becomes = p.primary ? '' : ' · becomes primary'
+              return card(
+                '',
                 '<label>⚙️ Access for this team<select data-plugin="' +
-                esc(p.id) +
-                '" ' +
-                (p.missing.length && !p.enabled ? 'disabled' : '') +
-                '><option value=off>⏻ Off</option><option value=out ' +
-                (mode === 'out' ? 'selected' : '') +
-                '>🔔 Notifications only</option>' +
-                (p.canRead
-                  ? '<option value=two ' +
-                    (mode === 'two' ? 'selected' : '') +
-                    '>' +
-                    (p.primary ? '💬 Notifications and chat' : '🧭 Notifications and status queries') +
-                    '</option>'
-                  : '') +
-                (p.primary && p.canDirect
-                  ? '<option value=direct ' +
-                    (mode === 'direct' ? 'selected' : '') +
-                    '>💬 Chat and answer team questions</option>' +
-                    '<option value=control ' +
-                    (mode === 'control' ? 'selected' : '') +
-                    '>✅ Answer questions and approve projects</option>'
-                  : '') +
-                '</select></label><small data-note role=status></small>' +
-                (p.missing.length ? '<small>' + esc(detail) + '</small>' : '') +
-                '<div data-controls>' +
-                (!p.missing.length ? '<small>' + esc(detail) + '</small>' : '') +
-                (p.canRead
-                  ? '<p data-guide>🧭 Menu · Use /status, /projects or /teams to browse without sending messages.' +
-                    (p.primary ? '<br>💬 Chat · Use /chat to talk to the Orchestrator and /menu to exit.' : '') +
-                    '</p>'
-                  : '') +
-                (p.primary && p.canDirect ? '<small data-permissions></small>' : '') +
-                '<details><summary>🔔 Notifications</summary>' +
-                p.events
-                  .map(
-                    event =>
-                      '<label><input type=checkbox data-event-for="' +
-                      esc(p.id) +
-                      '" value="' +
-                      esc(event) +
-                      '" ' +
-                      (p.subscriptions.includes(event) ? 'checked' : '') +
-                      '> ' +
-                      esc(event.replace(/[-_]/g, ' ')) +
-                      '</label>'
-                  )
-                  .join('') +
-                '</details>' +
-                (p.canRead
-                  ? '<button type=button data-primary="' +
-                    esc(p.id) +
-                    '" ' +
-                    (p.missing.length && !p.primary ? 'disabled' : '') +
-                    '>' +
-                    (p.primary ? '🔒 Remove primary access' : '★ Make primary') +
-                    '</button>'
-                  : '') +
-                '</div></div></details>'
+                  esc(p.id) +
+                  '">' +
+                  option('off', '⏻ Off', mode === 'off') +
+                  option('out', '🔔 Notifications only', mode === 'out') +
+                  (p.canRead && !p.primary
+                    ? option('read', '🧭 Notifications and status queries', mode === 'read')
+                    : '') +
+                  (p.canRead ? option('two', '💬 Chat with the orchestrator' + becomes, mode === 'two') : '') +
+                  (p.canRead && p.canDirect
+                    ? option('direct', '💬 Chat and answer team questions' + becomes, mode === 'direct') +
+                      option('control', '✅ Answer questions and approve projects' + becomes, mode === 'control')
+                    : '') +
+                  '</select></label><small data-note role=status></small><div data-controls><small>' +
+                  esc(p.status + (p.queued ? ' · ' + p.queued + ' queued' : '')) +
+                  '</small>' +
+                  (p.canRead
+                    ? '<p data-guide>🧭 Menu · Use /status, /projects or /teams to browse without sending messages.<br>💬 Chat · On the primary channel, use /chat to talk to the Orchestrator and /menu to exit.</p>'
+                    : '') +
+                  '<small data-permissions></small><details><summary>🔔 Notifications</summary>' +
+                  p.events
+                    .map(
+                      event =>
+                        '<label><input type=checkbox data-event-for="' +
+                        esc(p.id) +
+                        '" value="' +
+                        esc(event) +
+                        '" ' +
+                        (p.subscriptions.includes(event) ? 'checked' : '') +
+                        '> ' +
+                        esc(event) +
+                        '</label>'
+                    )
+                    .join('') +
+                  '</details>' +
+                  (p.primary
+                    ? '<button type=button data-clear-primary="' + esc(p.id) + '">🔒 Remove primary access</button>'
+                    : '') +
+                  '</div>'
               )
             })
             .join('') +
@@ -3153,36 +3154,40 @@
           const update = () => {
             const off = select.value === 'off'
             const changed = select.value !== initial
+            const promote = primaryModes.includes(select.value) && !p.primary
             card.classList.toggle('off', off)
-            card.querySelector('.badge').textContent = off ? '⏻ Disabled' : p.primary ? '★ Primary' : '🔒 Read-only'
+            card.querySelector('.badge').textContent = off
+              ? '⏻ Off'
+              : p.primary
+                ? '★ Primary'
+                : promote
+                  ? '★ Becomes primary'
+                  : select.value === 'read'
+                    ? '🔒 Read-only'
+                    : '🔔 Notifications'
             card.querySelector('[data-mode]').textContent = changed
               ? 'Unsaved'
-              : p.missing.length
-                ? '⚠️ Setup needed'
-                : off
-                  ? 'Off for this team'
-                  : select.selectedOptions[0].text
+              : off
+                ? 'Off for this team'
+                : select.selectedOptions[0].text.replace(' · becomes primary', '')
             card.querySelector('[data-note]').textContent = off
-              ? (p.enabled
-                  ? '⚠️ Save to disable this channel and discard pending messages.'
-                  : 'No messages or notifications for this team.') +
-                (p.primary ? ' Primary assignment is unchanged across teams.' : '')
-              : changed
-                ? 'Save changes to apply this access level.'
-                : ''
+              ? p.enabled
+                ? '⚠️ Saving turns this channel off and discards its pending messages.'
+                : 'No messages or notifications for this team.'
+              : promote
+                ? 'Saving makes this your primary channel. Your other channels lose chat and approval access.'
+                : changed
+                  ? 'Save changes to apply this access level.'
+                  : ''
             card.querySelector('[data-controls]').hidden = off
             for (const input of card.querySelectorAll('[data-event-for]')) input.disabled = off
             for (const hint of card.querySelectorAll('[data-guide]')) hint.hidden = off || select.value === 'out'
-            const permissions = card.querySelector('[data-permissions]')
-            if (permissions)
-              permissions.textContent =
-                select.value === 'control'
-                  ? '⚠️ Answers direct the team. Approving a project can start work. Use a private chat per team.'
-                  : select.value === 'direct'
-                    ? '⚠️ Answers direct the team. Use a private chat per team.'
-                    : ''
-            const primary = card.querySelector('[data-primary]')
-            if (primary) primary.disabled = off || changed || (!p.primary && !!p.missing.length)
+            card.querySelector('[data-permissions]').textContent =
+              select.value === 'control'
+                ? '⚠️ Answers direct the team. Approving a project can start work. Use a private chat per team.'
+                : select.value === 'direct'
+                  ? '⚠️ Answers direct the team. Use a private chat per team.'
+                  : ''
           }
           select.onchange = () => {
             $('pluginStatus').textContent = ''
@@ -3190,17 +3195,16 @@
           }
           update()
         }
-        for (const button of box.querySelectorAll('[data-primary]')) {
+        for (const button of box.querySelectorAll('[data-clear-primary]')) {
           button.onclick = async () => {
-            const p = plugins.find(row => row.id === button.dataset.primary)
-            const change = p.primary ? 'Remove external write access' : 'Make ' + p.name + ' primary'
+            const p = plugins.find(row => row.id === button.dataset.clearPrimary)
             if (
               !confirm(
-                '⚠️ ' +
-                  change +
+                '⚠️ Remove chat, answer and approval access from ' +
+                  p.name +
                   ' for ' +
                   p.operator +
-                  ' across all teams? This resets answer and control permissions, clears pending deliveries and invalidates old buttons. Unsaved edits will be lost.'
+                  ' on every team? Pending deliveries are cleared and old buttons stop working. Unsaved edits are lost.'
               )
             )
               return
@@ -3211,7 +3215,7 @@
                 id: p.id,
                 operator: p.operator,
                 previous: p.revision,
-                clear: p.primary,
+                clear: true,
                 confirm: true
               })
               await channelSettings(id, p.id)
@@ -3222,25 +3226,70 @@
           }
         }
         $('pluginSave').onclick = async () => {
-          $('pluginSave').disabled = true
-          try {
-            for (const select of box.querySelectorAll('[data-plugin]')) {
-              const p = plugins.find(row => row.id === select.dataset.plugin)
-              const subscriptions = Array.from(box.querySelectorAll('[data-event-for]:checked'))
+          const wanted = Array.from(box.querySelectorAll('[data-plugin]'), select => {
+            const p = plugins.find(row => row.id === select.dataset.plugin)
+            const value = select.value
+            return {
+              p,
+              enabled: value !== 'off',
+              inbound: ['read', ...primaryModes].includes(value),
+              directions: value === 'direct' || value === 'control',
+              control: value === 'control',
+              promote: primaryModes.includes(value) && !p.primary,
+              subscriptions: Array.from(box.querySelectorAll('[data-event-for]:checked'))
                 .filter(input => input.dataset.eventFor === p.id)
                 .map(input => input.value)
-              const enabled = select.value !== 'off',
-                control = select.value === 'control',
-                inbound = ['two', 'direct', 'control'].includes(select.value),
-                directions = select.value === 'direct' || control
+            }
+          })
+          const promote = wanted.filter(w => w.promote)
+          if (promote.length > 1) {
+            $('pluginStatus').textContent =
+              '⚠️ Choose chat, answers or approvals on one channel only. That channel becomes your primary channel.'
+            return
+          }
+          const chosen = promote[0]?.p
+          if (
+            chosen &&
+            !confirm(
+              'Make ' +
+                chosen.name +
+                ' your primary channel? Only the primary channel can chat, answer team questions and approve projects. Your other channels lose that access on every team, their pending messages are cleared and old buttons stop working.'
+            )
+          )
+            return
+          $('pluginSave').disabled = true
+          try {
+            // Every channel of an operator shares one revision, which changes with the primary channel.
+            const revisions = Object.fromEntries(plugins.map(p => [p.id, p.revision]))
+            if (chosen) {
+              const rows = await api(url, {
+                action: 'primary',
+                id: chosen.id,
+                operator: chosen.operator,
+                previous: chosen.revision,
+                confirm: true
+              })
+              for (const row of rows) revisions[row.id] = row.revision
+            }
+            for (const w of wanted) {
+              const p = w.p
               if (
-                p.enabled !== enabled ||
-                p.inbound !== inbound ||
-                p.directions !== directions ||
-                p.control !== control ||
-                (enabled && subscriptions.join() !== p.subscriptions.join())
+                p.enabled !== w.enabled ||
+                p.inbound !== w.inbound ||
+                p.directions !== w.directions ||
+                p.control !== w.control ||
+                w.promote ||
+                (w.enabled && w.subscriptions.join() !== p.subscriptions.join())
               )
-                await api(url, { id: p.id, enabled, inbound, directions, control, subscriptions, revision: p.revision })
+                await api(url, {
+                  id: p.id,
+                  enabled: w.enabled,
+                  inbound: w.inbound,
+                  directions: w.directions,
+                  control: w.control,
+                  subscriptions: w.subscriptions,
+                  revision: revisions[p.id]
+                })
             }
             const open = box.querySelector('.channel[open] [data-plugin]')
             await channelSettings(id, open?.dataset.plugin)
@@ -3269,9 +3318,6 @@
           '<form class=box id=teamForm><h2>General</h2><label>Team name<input id=newName required maxlength=60 value="' +
           esc(d.name) +
           '"></label>' +
-          (live
-            ? '<label>Primary contact<select id=channelPref><option value=chat>Built-in chat</option><option value=inbox>Task inbox</option></select></label>'
-            : '') +
           '<div class="row end"><span id=saved role=status></span><button class=primary>Save changes</button></div></form>' +
           '<section class=box><h2>Team configuration</h2><a class=settingLink href="#groups/' +
           d.id +
@@ -3298,7 +3344,6 @@
           '<button class=remove id=deleteTeam>Delete team</button></div>'
       )
       if (live) {
-        $('channelPref').value = d.channel
         channelSettings(d.id)
         $('teamForm').insertAdjacentHTML(
           'afterend',
@@ -3315,8 +3360,7 @@
             action: 'preferences',
             id: d.id,
             version: d.version,
-            name: $('newName').value,
-            channel: live ? $('channelPref').value : d.channel
+            name: $('newName').value
           })
           if (location.hash === '#settings/' + d.id) {
             $('error').textContent = ''
@@ -4153,7 +4197,8 @@
     function renderTeam() {
       $('crumb').hidden = false
       agoraTitle(t.status === 'live' ? 'Orchestrator' : 'Setup', t.name)
-      if (t.status === 'live') return contact()
+      // A launched team is used from its Workspace.
+      if (t.status === 'live') return location.replace('/team/' + t.id + '/')
       if (!step)
         step = !t.channel ? 'brief' : !t.roles.length && !t.manual ? 'choice' : !t.gate.reason ? 'ready' : 'agents'
       if (step === 'brief') {
@@ -4233,7 +4278,7 @@
           (t.roles.length ? '<button onclick="go(\'agents\')">Keep my roster</button>' : '') +
           '<button class=primary onclick="go(\'choice\')">See suggestion →</button></div>'
       } else {
-        let selectOnly = ['contact', 'kind'].includes(q.key)
+        let selectOnly = q.key === 'kind'
         box.innerHTML =
           (opening
             ? '<p class=quick-note>Start with an example or write your own</p><div class="bar examples">' +
@@ -4250,11 +4295,7 @@
             : '<form id=talkForm class=composer><textarea aria-label="Message to orchestrator" id=utterance maxlength="' +
               q.limit +
               '" rows="2" required placeholder="' +
-              (q.key === 'model'
-                ? 'Model name only, no API keys'
-                : q.key === 'goal'
-                  ? 'Describe what you’d like to accomplish…'
-                  : 'Type your answer…') +
+              (q.key === 'goal' ? 'Describe what you’d like to accomplish…' : 'Type your answer…') +
               '">' +
               esc(q.value) +
               '</textarea><div class=row><small>Enter to send · Shift + Enter for a new line</small><button class=primary id=submitReply>' +
@@ -4267,12 +4308,12 @@
           if (
             t.gate.ready &&
             q.value !== value.trim() &&
-            q.key !== 'contact' &&
             !confirm('Changing the brief requires confirming each agent again. Continue?')
           )
             return
           correcting = ''
-          send('answer', { key: q.key, value }, !revise && q.key === 'contact' ? 'choice' : 'brief')
+          // The last answer leads straight to the suggested team.
+          send('answer', { key: q.key, value }, !revise && q === rows.at(-1) ? 'choice' : 'brief')
         }
         box.querySelectorAll('[data-choice]').forEach(b => (b.onclick = () => reply(q.choices[+b.dataset.choice])))
         if (!selectOnly) {
@@ -4470,8 +4511,6 @@
             '</select></label></div><label>Responsibilities & instructions<textarea rows=6 id=instructions maxlength=2500 required placeholder="Describe what this agent is responsible for.">' +
             esc(a.brief) +
             '</textarea></label><small>' +
-            esc(t.model) +
-            ' · ' +
             esc(
               [
                 'Requirements',
@@ -4538,66 +4577,10 @@
           .join('') +
         '<div class=notice>Modeled minimum ' +
         (t.gate.score * 100).toFixed(2) +
-        '% · advisory estimate</div><p>' +
-        (t.channel === 'chat' ? 'In-app chat' : 'Task inbox') +
-        ' · ' +
-        esc(t.model) +
-        '</p><small>This simulation assumes 75% skill and shared errors. Test your actual team below.</small><div class="bar end"><button onclick="go(\'agents\')">Edit team</button><button class=primary id=launch>Launch →</button></div></section>'
+        '% · advisory estimate</div><small>This simulation assumes 75% skill and shared errors. Test your actual team below.</small><div class="bar end"><button onclick="go(\'agents\')">Edit team</button><button class=primary id=launch>Launch →</button></div></section>'
       $('launch').parentElement.insertAdjacentHTML('beforebegin', '<div id=smokeBox></div>')
       $('launch').disabled = true
       window.setupSmoke(t.id, true)
-    }
-    function contact() {
-      let chat = t.channel === 'chat'
-      html(
-        '<div class=narrow><div class=row><h1>' +
-          esc(t.name) +
-          '</h1></div><section class=box><h2><span class="guide"><svg class="gem" aria-hidden="true" viewBox="0 0 64 64" width="32" height="32"><g class="beatHead"><circle cx="32" cy="17" r="14" fill="#F4A728"/><g transform="translate(32 15) scale(0.875)"><circle cx="-8" cy="0" r="2.5" fill="#542F17"/><circle cx="8" cy="0" r="2.5" fill="#542F17"/><path fill="none" d="M-5 5Q0 10 5 5" stroke="#542F17" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g></g><path class="beatArms" fill="none" d="M5 31Q19 43 32 38Q46 37 59 16" stroke="#F4A728" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path fill="#F4A728" d="M19 37Q32 30 45 37L40 53Q38 61 32 61Q26 61 24 53Z"/><path class="beatStick" fill="none" d="M54 20L60 3" stroke="#F4A728" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Orchestrator</span> · ' +
-          (chat ? 'Chat' : 'Task inbox') +
-          '</h2><p class=brief>' +
-          esc(t.purpose) +
-          '</p><div id=conversation></div><form id=contactForm><label>' +
-          (chat ? 'Send status, pause, resume, or task followed by a title' : 'Task title') +
-          '<input required maxlength=120 id=msg placeholder="' +
-          (chat ? 'task Review a new proposal' : 'Review a new proposal') +
-          '"></label><div class="bar end"><select id=prio style="width:auto">' +
-          options(['P0 Critical', 'P1 High', 'P2 Normal', 'P3 Low'], 2) +
-          '</select><button class=primary>' +
-          (chat ? 'Send' : 'Propose task') +
-          '</button></div><small>Local simulation. The team votes on each idea before creating a ticket.</small></form></section></div>'
-      )
-      function show(rows) {
-        $('conversation').innerHTML = rows
-          .map(
-            x =>
-              '<div class=sep><small class="' +
-              (x.from === 'Orchestrator' ? 'guide-name' : '') +
-              '">' +
-              esc(x.from) +
-              ' · ' +
-              new Date(x.time).toLocaleTimeString() +
-              '</small><p class=brief>' +
-              esc(x.text) +
-              '</p></div>'
-          )
-          .join('')
-      }
-      show(t.stats.notes)
-      $('contactForm').onsubmit = async e => {
-        e.preventDefault()
-        if (busy) return
-        busy = true
-        try {
-          let d = await api('/setup', { action: 'contact', id: t.id, text: $('msg').value, priority: num('prio') })
-          show(d.notes)
-          $('msg').value = ''
-          $('error').textContent = ''
-        } catch (e) {
-          fail(e)
-        } finally {
-          busy = false
-        }
-      }
     }
     function draw() {
       renderTeam()
@@ -4667,14 +4650,14 @@
           }
           return
         }
-        let m = location.hash.match(/^#team\/(\d+)(?:\/(contact|brief|choice|agents))?$/)
+        let m = location.hash.match(/^#team\/(\d+)(?:\/(brief|choice|agents))?$/)
         if (m) {
           let d = await api('/teams/' + m[1])
           if (token !== epoch) return
           t = d
           if (t.status === 'draft' && ['brief', 'choice', 'agents'].includes(m[2]) && (t.channel || m[2] === 'brief'))
             step = m[2]
-          if (t.status === 'live' && !location.hash.endsWith('/contact')) location.replace('/team/' + t.id + '/')
+          if (t.status === 'live') location.replace('/team/' + t.id + '/')
           else {
             draw()
             scrollTo(0, 0)

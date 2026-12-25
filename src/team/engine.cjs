@@ -870,8 +870,8 @@ function createEngine(file, meta, latestRun, hub) {
   function contact(msg, p) {
     let lower = msg.toLowerCase(),
       answer
-    if (meta.channel === 'inbox' || lower.startsWith('task ')) {
-      let title = meta.channel === 'inbox' ? msg : msg.slice(5).trim()
+    if (lower.startsWith('task ')) {
+      let title = msg.slice(5).trim()
       command({ action: 'submit', title, priority: p, valid: false, revision: db.revision })
       answer =
         db.jobs[0]?.proposal === db.proposalSeq

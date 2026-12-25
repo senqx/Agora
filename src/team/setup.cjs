@@ -109,11 +109,7 @@ function planFor(t) {
   return { proposal, why, d }
 }
 function conversation(t) {
-  let a =
-      t.answers ||
-      (t.channel
-        ? { goal: t.purpose, model: t.model, contact: t.channel === 'chat' ? 'In-app chat' : 'Task inbox' }
-        : {}),
+  let a = t.answers || (t.channel ? { goal: t.purpose } : {}),
     p = planFor(t)
   const scope = {
     Software: 'I’ll start with engineering and independent testing.',
@@ -132,28 +128,13 @@ function conversation(t) {
       'For “' + (milestone || 'the first result') + '”, what should I prioritize when dividing up the work?',
       ['Accuracy and testing', 'Fast delivery', 'Low cost', 'Privacy', 'Balanced'],
       500
-    ],
-    [
-      'model',
-      p.why.split('. ')[0] + '. Which model should the agents use to start? You can decide later.',
-      ['Local model', 'ChatGPT', 'Decide later'],
-      60
-    ],
-    [
-      'contact',
-      'How would you like to reach me after launch? Use chat for updates and commands, or the inbox to submit tasks with priorities.',
-      ['In-app chat', 'Task inbox'],
-      40
     ]
   ].filter(([key]) => key !== 'kind' || domain(a.goal || '') === 4 || a.kind)
   let rows = prompts.map(([key, question, choices, limit]) => ({ key, question, choices, limit, value: a[key] || '' }))
   return { rows, why: p.why, kind: p.d[0] }
 }
 function answer(t, c) {
-  if (c.key === 'contact' && !c.value) c = { ...c, value: 'In-app chat' }
-  t.answers ??= t.channel
-    ? { goal: t.purpose, model: t.model, contact: t.channel === 'chat' ? 'In-app chat' : 'Task inbox' }
-    : {}
+  t.answers ??= t.channel ? { goal: t.purpose } : {}
   let rows = conversation(t).rows,
     q = rows.find(x => x.key === c.key)
   if (c.key === 'kind' && !q && t.channel)
@@ -163,13 +144,13 @@ function answer(t, c) {
     'Please answer the current question.'
   )
   const value = c.value.trim()
-  if (['contact', 'kind'].includes(q.key)) requireThat(q.choices.includes(value), 'Select a listed answer.')
-  if (q.value !== value && t.members.length && q.key !== 'contact') t.members.forEach(x => (x.ready = false))
+  if (q.key === 'kind') requireThat(q.choices.includes(value), 'Select a listed answer.')
+  if (q.value !== value && t.members.length) t.members.forEach(x => (x.ready = false))
   if (q.key === 'goal' && q.value !== value) delete t.answers.kind
   t.answers[q.key] = value
   if (q.key === 'goal') t.purpose = value
-  if (q.key === 'model') t.model = value === 'Decide later' ? 'Local model' : value
-  t.channel = conversation(t).rows.some(x => !x.value) ? '' : t.answers.contact === 'In-app chat' ? 'chat' : 'inbox'
+  // A team is reached through built-in chat once every question has an answer.
+  t.channel = conversation(t).rows.some(x => !x.value) ? '' : 'chat'
 }
 const goodText = (x, n) => typeof x === 'string' && x.trim().length > 0 && x.length <= n
 const roleKey = x =>

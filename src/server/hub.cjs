@@ -181,10 +181,6 @@ function createHub({ host, instance, pages }) {
         'Choose a unique team name.'
       )
       const change = { name: c.name.trim(), version: t.version + 1 }
-      if (t.status === 'live') {
-        requireThat(['inbox', 'chat'].includes(c.channel), 'Choose a channel.')
-        change.channel = c.channel
-      }
       const old = { ...t }
       Object.assign(t, change)
       try {
@@ -338,19 +334,15 @@ function createHub({ host, instance, pages }) {
       answer(t, c)
       delete t.suggested
     } else if (c.action === 'brief') {
-      requireThat(
-        goodText(c.purpose, 1200) && goodText(c.model, 60) && ['chat', 'inbox'].includes(c.channel),
-        'Describe the goal, choose a channel and enter a model label.'
-      )
-      if (t.purpose !== c.purpose.trim() || t.model !== c.model.trim()) t.members.forEach(a => (a.ready = false))
+      requireThat(goodText(c.purpose, 1200), 'Describe the goal.')
+      if (t.purpose !== c.purpose.trim()) t.members.forEach(a => (a.ready = false))
       if (c.managerBrief !== undefined) {
         requireThat(goodText(c.managerBrief, 2500), 'Invalid orchestrator profile.')
         t.managerBrief = c.managerBrief.trim()
       }
       if (t.purpose !== c.purpose.trim()) delete t.suggested
       t.purpose = c.purpose.trim()
-      t.model = c.model.trim()
-      t.channel = c.channel
+      t.channel = 'chat'
     } else {
       requireThat(t.channel, 'Initialize the orchestrator first.')
       if (c.action === 'plan') {
@@ -569,7 +561,7 @@ function createHub({ host, instance, pages }) {
     )
     const id = c.team,
       team = teams.find(x => x.id === id)
-    requireThat(team?.status === 'live' && team.channel === 'chat', 'A live chat team is required')
+    requireThat(team?.status === 'live', 'A live team is required')
     requireThat(channelsService.canForward(id, c.provider, c.address), 'Use the primary channel for this team.')
     const result = teamCommand({ action: 'contact', id, text: c.text, priority: c.priority ?? 2 })
     return { team: id, provider: c.provider, address: c.address, reply: result.notes.at(-1)?.text }

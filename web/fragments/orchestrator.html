@@ -545,7 +545,10 @@
       notice = null,
       seen = '',
       timer,
-      replyTo = null
+      replyTo = null,
+      // The last drawn conversation, so a refresh redraws only when a message arrived.
+      shown = ''
+    const latest = data => data.rows.length + ':' + JSON.stringify(data.rows.at(-1) || null)
     const readKey = 'agora:notice:' + spaceId + ':'
     function answerButtons(box, options, question) {
       const group = document.createElement('div')
@@ -751,6 +754,7 @@
       return d
     }
     function draw(data) {
+      shown = latest(data)
       feed.replaceChildren()
       if (!data.model) {
         line(data.summary || 'No model connected.')
@@ -954,6 +958,20 @@
     }
     el('Launch').onclick = () => open(true)
     el('Close').onclick = () => open(false)
+    // Messages also arrive through Teams, Telegram and the other channels. While the panel is open,
+    // read the conversation every few seconds and redraw it only when it changed.
+    setInterval(async () => {
+      if (busy || el('Chat').hidden || document.hidden) return
+      try {
+        const res = await fetch(url)
+        const data = res.ok ? await res.json() : null
+        if (!data || busy || el('Chat').hidden || latest(data) === shown) return
+        draw(data)
+        displayNotice()
+      } catch {
+        // A missed read is retried on the next interval.
+      }
+    }, 3000)
     el('Attach').onclick = () => file.click()
     el('Remove').onclick = () => {
       clear()

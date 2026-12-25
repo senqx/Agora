@@ -24,7 +24,7 @@ node agora.cjs serve
 ```
 
 5. Leave the last command running. Open [Team Hub](http://127.0.0.1:4317/). Use another terminal in the same directory for status and control. The optional Windows launcher is Start-Agora.cmd. Run one instance per data directory.
-6. Create a team. Describe the goal, choose a focus, answer the model question, select in-app chat and choose **Ask the orchestrator** for a roster that fits the goal. Use it, edit it or build the team manually. Give every agent an assignment, choose colors for ordinary roles, complete the simulated admission check and launch the workspace.
+6. Create a team. Describe the goal, choose a focus and choose **Ask the orchestrator** for a roster that fits the goal. Use it, edit it or build the team manually. Give every agent an assignment, choose colors for ordinary roles, complete the simulated admission check and launch the workspace.
 7. Open [Models](http://127.0.0.1:4317/#models) to check available models or add a provider. Team Hub shows how many agents use each model. Open the team and select an agent in Workspace to set or change its model. Check the orchestrator separately.
 8. Open [Projects](http://127.0.0.1:4317/#projects), create a project and supply a brief and acceptance criteria. You can save it unassigned, then assign a launched team. Answer any clarification through its project card. Select Workspace or Tasks. Use Local model or Start development to review the resolved assignments. Confirm the start once.
 9. Watch the question, responses and assignments in either view. Select a checkpoint in Team activity or open the ticket to inspect the sequence. An approved file still needs a functional review. Download a version, examine the source and test in an isolated browser before using it.
@@ -223,7 +223,7 @@ A repair uses the model bindings at that time. Record changes before comparing r
 
 ## Workspace conversation
 
-Open the chat bubble in the lower right of Workspace. This built-in chat is available to each launched team, even when the older intake preference is Task inbox. Select the orchestrator in Workspace to assign its model or let it inherit a default. Without an assignment, opening the panel shows a local summary and a link to Models. The panel only appears in Workspace. Enter sends, Shift+Enter adds a line and Escape closes.
+Open the chat bubble in the lower right of Workspace. This built-in chat is available to each launched team and shows messages from chat plugins as they arrive. Select the orchestrator in Workspace to assign its model or let it inherit a default. Without an assignment, opening the panel shows a local summary and a link to Models. The panel only appears in Workspace. Enter sends, Shift+Enter adds a line and Escape closes.
 
 Each team has an Agora-chat-N.json file. A general team thread and each selected project have separate histories of up to 100 messages. The service stores them in plain text. Deleting the team removes its chat file. The model gets the team purpose, a status summary, current project brief and criteria when applicable, excerpts from the five latest project events, and up to twelve earlier messages. The chat reads current project state even when viewing earlier activity. Responses may take longer during a run on a shared server.
 
