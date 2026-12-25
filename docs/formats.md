@@ -163,6 +163,7 @@ The team asks only for decisions it cannot make from the brief. Each question of
 | Acceptance tests, once per project | `Approve these acceptance tests.` | Describes changes. The orchestrator revises the draft and asks again. |
 | Acceptance tests the orchestrator could not draft in three attempts | `Try again.` | Describes a smaller first version. The orchestrator drafts again with it. |
 | Hidden test the brief does not settle | `Keep the test. The build must change to pass it.` or `Drop the test. The build behaves as intended.` | Goes to the orchestrator, which keeps or drops the test accordingly. |
+| Approved test that two repairs after a rejected review both broke | `Drop the test. The reviewers are right.` or `Keep the test. The reviewers are wrong.` | Becomes a direction for every later build and review. The test stays. |
 | Review vote the team and the orchestrator cannot settle | `Proceed with the exact submission after mandatory checks.` or `Return the submission to its owner for revision.` | Returns the version with your text as the correction. It applies to that version only. |
 | Every six builds without approval | `Continue with six more builds.` or `Stop this session.` | Continues and becomes a direction for every later build. |
 

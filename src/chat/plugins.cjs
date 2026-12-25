@@ -558,24 +558,37 @@ function create({
       const code = require('node:crypto').randomBytes(4).toString('hex')
       const options = q.options || []
       const body = [q.text, ...options.map((v, i) => i + 1 + '. ' + v)].join('\n')
-      const title =
+      const subject =
         (q === followups.get(s) ? labels.followup : labels.question) +
         'Team ' +
         team +
         ' · ' +
-        (q === followups.get(s) ? 'Orchestrator' : q.projectName + ' · Question #' + q.id) +
-        '\n\n'
-      const complete = title.length + body.length <= 3150
-      const buttons = interactive && complete && options.length <= 4
+        (q === followups.get(s) ? 'Orchestrator' : q.projectName + ' · Question #' + q.id)
+      // A long question goes out in parts, so it can be read in full and answered away from Agora.
+      const parts = []
+      for (let rest = body; rest;) {
+        const newline = rest.lastIndexOf('\n', 2900)
+        const cut = rest.length <= 2900 ? rest.length : newline > 1500 ? newline : 2900
+        parts.push(rest.slice(0, cut))
+        rest = rest.slice(cut).replace(/^\n/, '')
+      }
+      const buttons = interactive && options.length <= 4
       const hint = buttons
         ? 'Choose an answer or select Other to write your own.'
         : q === followups.get(s)
           ? 'Use /chat, then reply in your own words.'
           : 'Reply with this prefix and your answer.\nAgora ' + team + ': #' + code + ' '
-      const text =
-        title + (complete ? body : body.slice(0, 2900) + '…\nOpen Agora for the full question.') + '\n\n' + hint
-      await p.send(c, marker + text, signal, buttons ? { code, team, token, options } : undefined)
-      if (!alive()) return
+      for (const [i, part] of parts.entries()) {
+        const last = i === parts.length - 1
+        const heading = subject + (parts.length > 1 ? ' · part ' + (i + 1) + ' of ' + parts.length : '')
+        await p.send(
+          c,
+          marker + heading + '\n\n' + part + (last ? '\n\n' + hint : ''),
+          signal,
+          last && buttons ? { code, team, token, options } : undefined
+        )
+        if (!alive()) return
+      }
       sent.set(q, code)
       s.status = 'Question sent'
       save()
