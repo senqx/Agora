@@ -12,6 +12,7 @@
 // tenant_id and expires_at in Unix seconds. The default is ~/.config/microsoft-graph/token.json.
 // Set AGORA_TEAMS_CHANNEL_TOKEN_FILE for another file. The token needs ChannelMessage.Read.All,
 // ChannelMessage.Send and ChannelMember.Read.All.
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -19,15 +20,16 @@ const path = require('node:path')
 const graph = 'https://graph.microsoft.com/v1.0'
 const tokenFile =
   process.env.AGORA_TEAMS_CHANNEL_TOKEN_FILE || path.join(os.homedir(), '.config', 'microsoft-graph', 'token.json')
-// Agora posts as the operator, so its own messages come back on read. They start with the marker, an
-// optional label and the team, for example "🤖 Agora · 🧭 Menu · Team 4 · …", and are never read as
-// instructions. Messages posted before the marker existed start with the label.
+// Agora posts as the operator, so its own messages come back on read. A card post has no text. Earlier text
+// posts start with the marker, an optional label and the team, for example "🤖 Agora · 🧭 Menu · Team 4 · …",
+// or with the label alone, and are never read as instructions.
 const ownMessage =
   /^(?:🤖 Agora · )?(?:(?:🔔 Update|📌 Team question|📌 Answer question|📝 Project decision|🧭 Menu|🧭 Agora menu|💬 Orchestrator chat) · |💬 )?Team \d+ · /u
-// Teams shows Agora's posts under the operator's name, so the marker and the label are bold and colored.
 const marker = '🤖 Agora · '
-const brand = '#6140c5'
-const labelColors = { '🔔': '#0f6cbd', '📌': '#b25e00', '📝': '#ca5010', '🧭': '#038387', '💬': '#5b5fc7' }
+// Teams shows Agora's posts under the operator's name, so each one is a full-width Adaptive Card. Its border
+// shows where the message starts and ends, and a colored header names the purpose. Cards here only display
+// text. You answer with an ordinary post.
+const headerStyles = { '🔔': 'accent', '📌': 'warning', '📝': 'attention', '🧭': 'emphasis', '💬': 'accent' }
 const posted = new Set()
 
 async function accessToken(signal) {
@@ -85,20 +87,37 @@ const plain = html =>
     .replaceAll('&amp;', '&')
     .trim()
 
-const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-const colored = (text, color) => '<b><span style="color:' + color + '">' + escape(text) + '</span></b>'
-
-function render(text) {
-  if (!text.startsWith(marker)) return escape(text).replaceAll('\n', '<br>')
-  const rest = text.slice(marker.length)
+// Each line is a rich text block, which shows the text exactly as written. An empty line becomes extra
+// space before the next one.
+function card(text) {
+  const rest = text.startsWith(marker) ? text.slice(marker.length) : text
   const label = /^(?:🔔|📌|📝|🧭|💬)[^·\n]* · /u.exec(rest)?.[0] || ''
-  const color = labelColors[Array.from(label)[0]]
-  return (
-    colored('🤖 Agora', brand) +
-    ' · ' +
-    (label ? colored(label.slice(0, -3), color) + ' · ' : '') +
-    escape(rest.slice(label.length)).replaceAll('\n', '<br>')
-  )
+  const lines = rest.slice(label.length).split('\n')
+  const header = {
+    type: 'TextBlock',
+    text: '🤖 Agora' + (label ? ' · ' + label.slice(0, -3) : ''),
+    weight: 'Bolder',
+    wrap: true
+  }
+  return {
+    type: 'AdaptiveCard',
+    version: '1.4',
+    msteams: { width: 'Full' },
+    body: [
+      { type: 'Container', style: headerStyles[Array.from(label)[0]] || 'emphasis', bleed: true, items: [header] },
+      ...lines.flatMap((line, i) =>
+        line.trim()
+          ? [
+              {
+                type: 'RichTextBlock',
+                inlines: [{ type: 'TextRun', text: line }],
+                spacing: i && !lines[i - 1].trim() ? 'Medium' : 'None'
+              }
+            ]
+          : []
+      )
+    ]
+  }
 }
 
 module.exports = {
@@ -119,8 +138,10 @@ module.exports = {
       throw Error('Use a private channel whose only member is the operator.')
   },
   async send(c, text, signal) {
+    const id = crypto.randomUUID()
     const message = await request('POST', channelPath(c) + '/messages', signal, {
-      body: { contentType: 'html', content: render(text) }
+      body: { contentType: 'html', content: '<attachment id="' + id + '"></attachment>' },
+      attachments: [{ id, contentType: 'application/vnd.microsoft.card.adaptive', content: JSON.stringify(card(text)) }]
     })
     posted.add(message.id)
     // Reads cover only the latest posts, so older IDs are no longer needed.
@@ -138,7 +159,7 @@ module.exports = {
         return {
           id: m.id,
           time: Date.parse(m.createdDateTime),
-          text: posted.has(m.id) || ownMessage.test(text) ? '' : text.startsWith(prefix) ? text : prefix + ' ' + text
+          text: !text || posted.has(m.id) || ownMessage.test(text) ? '' : text.startsWith(prefix) ? text : prefix + ' ' + text
         }
       })
   }

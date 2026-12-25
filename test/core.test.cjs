@@ -961,6 +961,65 @@ test('Approval buttons bind to the private operator and current proposal across 
   assert.deepEqual(answers, ['Use the office theme', 'Light', 'Automatic'])
   service.remove(0)
 })
+test('The Teams private channel posts each Agora message as a card and never reads it back', async t => {
+  const fs = require('node:fs'),
+    path = require('node:path')
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'agora-teams-channel-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const tokenFile = path.join(dir, 'token.json')
+  fs.writeFileSync(tokenFile, JSON.stringify({ access_token: 'mock', expires_at: Date.now() / 1000 + 3600 }))
+  // The module reads the token file location when it loads.
+  process.env.AGORA_TEAMS_CHANNEL_TOKEN_FILE = tokenFile
+  const channel = require('../examples/teams-channel.cjs')
+  delete process.env.AGORA_TEAMS_CHANNEL_TOKEN_FILE
+  let posted
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (opts.method === 'POST') {
+      posted = JSON.parse(opts.body)
+      return Response.json({ id: 'card' })
+    }
+    const content = id => '<attachment id="' + id + '"></attachment>'
+    return Response.json({
+      value: [
+        { id: 'card', body: { content: content(posted.attachments[0].id) } },
+        { id: 'old', body: { content: content('a1') } },
+        { id: 'mine', body: { content: '<p>1</p>' } }
+      ].map(m => ({
+        ...m,
+        messageType: 'message',
+        createdDateTime: new Date().toISOString(),
+        from: { user: { id: 'me' } }
+      }))
+    })
+  })
+  const config = { TEAM: 'team', CHANNEL: 'channel', USER: 'me' }
+  const signal = new AbortController().signal
+  await channel.send(
+    config,
+    '🤖 Agora · 📌 Team question · Team 0 · V10 · Question #4\n\nKeep *A3*?\n1. Keep it',
+    signal
+  )
+  const { id, contentType, content } = posted.attachments[0]
+  assert.equal(posted.body.content, '<attachment id="' + id + '"></attachment>')
+  assert.equal(contentType, 'application/vnd.microsoft.card.adaptive')
+  const [header, ...lines] = JSON.parse(content).body
+  assert.equal(header.style, 'warning')
+  assert.equal(header.items[0].text, '🤖 Agora · 📌 Team question')
+  // Text keeps its characters, and an empty line adds space before the next line.
+  assert.deepEqual(
+    lines.map(line => [line.inlines[0].text, line.spacing]),
+    [
+      ['Team 0 · V10 · Question #4', 'None'],
+      ['Keep *A3*?', 'Medium'],
+      ['1. Keep it', 'None']
+    ]
+  )
+  const rows = await channel.read(config, { team: 0 }, signal)
+  assert.deepEqual(
+    rows.map(row => row.text),
+    ['', '', 'Agora 0: 1']
+  )
+})
 test('Teams self-chat verifies sole membership and ignores personal notes and labeled echoes', async t => {
   const teams = require('../src/chat/plugins.cjs').builtins.find(p => p.id === 'teams')
   const config = { USER: 'me', CHAT: 'notes', TOKEN: 'mock', SELF: true }
