@@ -252,7 +252,7 @@ Delete is available on assigned, unassigned, finished and archived cards. The co
 
 ### Optional external conversations
 
-Keep chat in Agora available without provider registration. Connect each external identity explicitly per team and, where relevant, per project. Prefer a dedicated private bot conversation with verified sender and thread IDs. A label is useful for routing after identity verification. Use message IDs for deduplication and suppress echoes. Keep external channels read-only initially and open the corresponding Workspace for approvals.
+Keep chat in Agora available without provider registration. Connect each external identity explicitly per team and, where relevant, per project. Prefer a dedicated private bot conversation with verified sender and thread IDs. A label is useful for routing after identity verification. Use message IDs for deduplication and suppress echoes. Keep external channels read-only until you choose a [primary channel](plugins.md#choose-a-primary-channel). Answers and approvals then work there as they do in Workspace.
 
 The older /bridge/message endpoint handles authenticated legacy commands. It is separate from this model conversation and can change simulation state. It does not provision external accounts, synchronize threads or deliver notifications. Do not expose it directly to the internet.
 
