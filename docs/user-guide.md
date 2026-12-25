@@ -130,4 +130,4 @@ For a move, use **Projects → Save activity** or `export`. Use **Open activity*
 | Waiting for your direction | Use the pending request shown by the CLI or orchestrator. Do not start another run. |
 | Browser unavailable | Run `doctor` and set `AGORA_BROWSER` to an absolute browser executable path before restarting the service. |
 
-See the [operator troubleshooting table](operations.md#troubleshooting) and [security guidance](../SECURITY.md).
+See the [operator troubleshooting table](operations.md#troubleshooting) and [security guidance](../.github/SECURITY.md).

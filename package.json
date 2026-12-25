@@ -32,5 +32,13 @@
     "eslint-plugin-html": "8.2.1",
     "globals": "17.15.0",
     "prettier": "3.10.3"
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 120,
+    "trailingComma": "none",
+    "arrowParens": "avoid",
+    "endOfLine": "lf"
   }
 }

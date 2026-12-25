@@ -58,7 +58,14 @@ The smoke CLI returns agoraAccuracy and results. Each voter has parallel arrays 
 
 ### Individual initialization
 
-Run `node agora.cjs team-new examples/team.distributed.json --draft` with the service running. This example uses a nonvoting A00 and 21 voting seats. Each seat has its own scope under `examples/profiles/A00/init.md` through `examples/profiles/A21/init.md`. To customize the team, copy the definition and its profiles directory together and edit the files in that copy. A00's brief guides orchestration. Voter briefs describe different responsibilities such as input handling, threshold behavior and test coverage.
+A team definition gives each agent a `brief`, as in [examples/team.example.json](../examples/team.example.json), and can give the orchestrator a `managerBrief`. For a longer Markdown brief, point to a file instead:
+
+```json
+{
+  "orchestratorInit": "profiles/A00/init.md",
+  "agents": [{ "role": "Tester", "initFile": "profiles/A01/init.md" }]
+}
+```
 
 The orchestratorInit field and each agent's initFile are relative to the team definition directory. Use UTF-8 files named init.md with 1–2500 characters. Agora imports a snapshot before creating the team. An initFile takes precedence over an inline brief. The original files are not watched. An existing team's responsibilities are still editable in Agora. Team creation uses the current provider bindings. Assign models through the normal team workflow or bind individual seats with the CLI.
 
@@ -141,7 +148,7 @@ Use `smoke 1 assign PROVIDER MODEL` for a draft default, `smoke 1 stop` to cance
 
 ## Seven-member software team
 
-Start the provider bridge below or register a local endpoint. Set a default binding and start Agora. In a separate terminal create the team with `node agora.cjs team-new examples/seven.json`. The example defines seven individual briefs and a separate orchestrator. It contains no provider credentials. Use the returned team ID in place of 0 and replace the example model IDs with ones the bridge serves.
+Start the provider bridge below or register a local endpoint. Set a default binding and start Agora. In a separate terminal create the team with `node agora.cjs team-new examples/team.seven.json`. The example defines seven individual briefs and a separate orchestrator. It contains no provider credentials. Use the returned team ID in place of 0 and replace the example model IDs with ones the bridge serves.
 
 ```sh
 node agora.cjs bind cli MODEL_FOR_ENGINEERS 0 Engineer

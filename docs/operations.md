@@ -24,7 +24,7 @@ Version 0.1 kept these files beside `agora.cjs`. The first command after an upgr
 | .agora-runtime.lock | The running service for this workspace |
 | Agora-run-N.json, Tideglass-N.html | Original controlled experiment reports and releases |
 
-Browser local storage keeps the theme, selected controls and workspace arrangement. Keep the same host and port for the same browser preferences. [Contributing](../CONTRIBUTING.md#find-the-right-code) maps the source folders.
+Browser local storage keeps the theme, selected controls and workspace arrangement. Keep the same host and port for the same browser preferences. [Contributing](../.github/CONTRIBUTING.md#find-the-right-code) maps the source folders.
 
 Brief, criteria, selected agent initialization text, design, test material, generated source and peer findings can enter prompts. Only provide information the configured model may process. The shared library and files on disk are not automatically uploaded to providers. The runtime has no arbitrary filesystem tool, shell execution tool, git integration or repository editing capability. It produces one browser artifact. It does not yet edit a general multi-file application.
 
@@ -57,7 +57,7 @@ If a ballot is invalid twice the session stops. The round stays incomplete, even
 
 ## Verify and audit
 
-Run `node --run test` from the repository root or use the full test command in [Contributing](../CONTRIBUTING.md#run-a-clean-checkout). The suite uses temporary workspaces and local fixture providers. Install a supported browser for executable testing. No downloaded model weights are required.
+Run `node --run test` from the repository root or use the full test command in [Contributing](../.github/CONTRIBUTING.md#run-a-clean-checkout). The suite uses temporary workspaces and local fixture providers. Install a supported browser for executable testing. No downloaded model weights are required.
 
 Run `node agora.cjs audit 4` to inspect project 4. Replace 4 with the project ID. A journal must already exist in the same directory. For a private machine-readable report, redirect stdout to a file in a location you control. The audit checks sequential event IDs, parseable times, eligible voter count under the saved policy, unique identities, full participation on closed decisions, consistent question and vote association, majority arithmetic and candidate digests. Pending rounds appear under incomplete. A running session can therefore have an incomplete round without a failure. For each completed round, dispatchMilliseconds measures the interval between the first and last Considering records. allDispatchedBeforeFirstBallot checks event order. Neither value measures the number of simultaneous inference slots. The audit checks structural consistency. It does not prove the truth of an answer, the origin of a response, the absence of tampering, or functional correctness of source code.
 

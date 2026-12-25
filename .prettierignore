@@ -1,20 +1,10 @@
+# Prettier also skips everything in .gitignore.
 # Benchmark fixtures are compared and patched as text. Their exact formatting is part of the test.
 benchmarks/tideglass/fixtures/
+benchmarks/review/fixtures/
 examples/
 # Prose keeps its own line breaks.
 *.md
 *.txt
 *.svg
 package-lock.json
-# Workspace data and generated output
-/data/
-/runs/
-/agora-test-*/
-# Data left by version 0.1 until the first command moves it
-/projects/
-/library/
-/.agora-models/
-/Agora-*.json
-/agora.*.json
-/Tideglass-*.html
-benchmarks/review/fixtures/

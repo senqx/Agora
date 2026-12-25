@@ -15,7 +15,7 @@
   <a href="docs/cli.md">CLI reference</a> ·
   <a href="#how-review-works">How review works</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href=".github/CONTRIBUTING.md">Contributing</a>
 </p>
 
 Give the orchestrator a brief and approve the acceptance tests it drafts. Follow the team as it builds, tests and fixes failures. When the brief does not settle a question, the orchestrator brings the decision back to you.
@@ -136,8 +136,8 @@ For comparisons, record the commit, policy, model assignments, concurrency limit
 - [How a team works](docs/workflow.md) · [Formats](docs/formats.md) · [Voting rules](docs/voting.md) · [Decisions and recovery](docs/decisions-and-recovery.md)
 - [Core decisions and trade-offs](docs/core-decisions.md) · Why Agora uses this workflow and where it can fail
 - Run `node agora.cjs --help`, `node agora.cjs help run` or `node agora.cjs --help --json` in the installed version.
-- [Contributing and running tests](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)
-- [Security and private reports](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+- [Contributing and running tests](.github/CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Report a bug or request a feature](https://github.com/senqx/Agora/issues/new/choose)
+- [Security and private reports](.github/SECURITY.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md)
 
 Keep the service on loopback. Workspace data lives in `data/`. Back it up before upgrading. The first command after an upgrade from 0.1 moves older data into it. Check what your providers and plugins can see before sharing code. A fresh clone contains no private workspace history or credentials.
 
@@ -145,4 +145,4 @@ Keep the service on loopback. Workspace data lives in `data/`. Back it up before
 
 Agora was created by [senqx](https://github.com/senqx) and is licensed under the [Apache License 2.0](LICENSE). You can use, modify and distribute Agora, including commercially, under its terms.
 
-[Attribution](NOTICE) · [Project governance](GOVERNANCE.md) · [Name and logo guidelines](TRADEMARK.md)
+[Attribution](NOTICE) · [Project governance](.github/GOVERNANCE.md) · [Name and logo guidelines](.github/GOVERNANCE.md#name-and-logo)
