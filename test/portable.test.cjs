@@ -189,7 +189,7 @@ test('Team Hub routes require confirmation and reject stale or secondary grants'
     AGORA_SLACK_0_CHAT: 'D12',
     AGORA_SLACK_0_USER: 'alex'
   })
-  await cli('team-new', 'examples/seven.json')
+  await cli('team-new', 'examples/team.seven.json')
   const set = body => post('/teams/0/plugins', body)
   const first = { action: 'primary', id: 'telegram', operator: 'owner', previous: '' }
   assert.equal((await set(first)).ok, false)
@@ -249,7 +249,7 @@ test('A clean installation keeps its workspace separate and refuses unsafe CLI i
   assert.match((await other.json()).error, /Wrong Agora workspace/)
   assert.deepEqual(await (await fetch(url + '/teams')).json(), [])
   assert(!fs.existsSync(path.join(root, 'data', 'Agora-teams.json')))
-  const seven = JSON.parse(await cli('team-new', 'examples/seven.json'))
+  const seven = JSON.parse(await cli('team-new', 'examples/team.seven.json'))
   assert.equal(seven.status, 'live')
   const roster = await cli('teams')
   assert.match(roster, /\b7\b/)
@@ -285,7 +285,7 @@ test('A clean installation keeps its workspace separate and refuses unsafe CLI i
     assert.ok(state.model.gate.worst.floor < 0.95)
   }
   await propose(seven.id)
-  const small = JSON.parse(fs.readFileSync(path.join(repo, 'examples/seven.json'), 'utf8'))
+  const small = JSON.parse(fs.readFileSync(path.join(repo, 'examples/team.seven.json'), 'utf8'))
   small.name = 'Beta'
   small.agents = small.agents.slice(0, 3)
   fs.writeFileSync(path.join(root, 'small.json'), JSON.stringify(small))
@@ -357,7 +357,7 @@ test(
     await cli('add', 'fixture', base)
     await cli('bind', 'fixture', 'alpha')
     await serve()
-    const team = JSON.parse(await cli('team-new', 'examples/seven.json'))
+    const team = JSON.parse(await cli('team-new', 'examples/team.seven.json'))
     assert.equal(team.id, 0)
     await cli('bind', 'fixture', 'beta', '0', 'A03')
     assert.match(await cli('agents', '0'), /beta/)

@@ -16,6 +16,7 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 - **Local models.** Optional downloads now focus on Qwen3.6 27B and Gemma 4 31B. GPU mode checks for layer offload at startup. See [Models](docs/models.md) before upgrading.
 - **Workspace data** moves from the installation root into `data/`. The first command after the upgrade moves existing teams, projects, the library, chat history, model settings and plugin settings. It stops if a service from the old layout is still running or if both copies exist.
 - **Code layout.** Modules are grouped by area under `src/cli`, `src/server`, `src/team`, `src/workflow`, `src/voting`, `src/browser`, `src/models`, `src/chat` and `src/storage`. Run `node src/storage/audit.cjs PROJECT_ID` instead of `node src/audit.cjs PROJECT_ID`.
+- **Repository layout.** Contributing, security, code of conduct and governance live in `.github/`. The name and logo guidelines are part of [governance](.github/GOVERNANCE.md#name-and-logo). Prettier settings are in `package.json`. `examples/seven.json` is now `examples/team.seven.json`. The 22-profile team example is removed. [Individual initialization](docs/models.md#individual-initialization) shows how to load briefs from files.
 - **Documentation.** The operator guide is split into [operator guide](docs/operator-guide.md), [models](docs/models.md), [operations](docs/operations.md) and [plugins](docs/plugins.md). [Voting](docs/voting.md) is the single reference for the decision rule.
 - **Team edits** are refused while a project of that team is interrupted and can be resumed. Resume or discard it first. Editing the team by hand withdraws the plan Undo.
 - **Model responses** larger than 32 MB are refused.
@@ -59,4 +60,4 @@ Notable changes for people who run Agora. Saved sessions keep the voting rule th
 
 ## 0.1.0
 
-First public release. The implementation review for this release is [archived](docs/archive/implementation-review.md).
+First public release. The implementation review for this release is [archived](https://github.com/senqx/Agora/blob/5f4dbfc9058f380cb44bb38725fe576440816367/docs/archive/implementation-review.md).

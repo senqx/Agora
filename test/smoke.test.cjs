@@ -1,6 +1,6 @@
 const test = require('node:test'),
   assert = require('node:assert/strict')
-const { repo, installation } = require('./helpers.cjs')
+const { installation } = require('./helpers.cjs')
 const { assess, validate } = require('../src/models/smoke.cjs')
 const cases = Array.from({ length: 8 }, (_, i) => ({ text: 'decision ' + i, yes: i < 4 }))
 test('reject unbalanced, duplicated and unlabeled smoke cases', () => {
@@ -296,18 +296,6 @@ test('unsupported objections default to approval and a failed final call stays m
   )
   assert.equal(results[0].defaulted[0], true)
 })
-test('the distributed team template initializes 22 distinct profiles', () => {
-  const spec = require('../examples/team.distributed.json'),
-    fs = require('fs'),
-    path = require('path')
-  const briefs = [spec.orchestratorInit, ...spec.agents.map(a => a.initFile)].map(p =>
-    fs.readFileSync(path.join(repo, 'examples', p), 'utf8').trim()
-  )
-  assert.equal(briefs.length, 22)
-  assert.equal(new Set(briefs).size, 22)
-  assert.ok(briefs.every(t => t.length && t.length <= 2500))
-})
-
 test('profile snapshots are separate from skills and preserve operator edits', t => {
   const fs = require('fs'),
     path = require('path')
