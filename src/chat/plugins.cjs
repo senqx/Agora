@@ -539,7 +539,8 @@ function create({
   // A conversation answers the latest question sent to it, as the composer in built-in chat does.
   // Button codes belong to one question, so a stale button never answers a newer one.
   const prompts = new WeakMap(),
-    followups = new WeakMap()
+    followups = new WeakMap(),
+    answered = new WeakSet()
   function pendingQuestions(team, s) {
     const items = s.directions && s.subscriptions.includes('Waiting for input') ? questions(team) : []
     const followup = followups.get(s)
@@ -615,7 +616,6 @@ function create({
   // channel that requested the preview, for the exact saved proposal.
   // A new connection or a change of primary always starts in navigation.
   const chatting = new WeakSet()
-  const answered = new WeakSet()
   const previews = new WeakMap()
   const sockets = new WeakMap()
   function closeSocket(s) {
