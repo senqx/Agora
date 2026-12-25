@@ -6,7 +6,7 @@
 
 ### Choose a primary channel
 
-In a launched team's **Communication plugins**, enable the channel and save changes first. Then choose **Make primary** and confirm the account locally. Choose the desired access level and save again. An operator can have one primary provider account across the installation. With no primary, all external channels are read-only. Losing connectivity or switching a connection off never promotes a secondary channel. Use **Remove primary access** to revoke write access across teams.
+In a launched team's **Communication plugins**, choose what each channel does and select **Save changes**. Chat, answers and approvals happen in one primary channel, and an operator can have one primary provider account across the installation. Choosing one of those options on another channel makes it primary after you confirm. A channel that is not set up lists the server settings it needs. With no primary, all external channels are read-only. Losing connectivity or switching a connection off never promotes a secondary channel. Use **Remove primary access** to revoke write access across teams.
 
 By default every connection belongs to the local operator `owner`. To represent different people, set `AGORA_<PROVIDER>_<TEAM>_OPERATOR` on the server. Use a stable lowercase ID beginning with a letter, up to 40 letters, digits, underscores or hyphens. For example, set `AGORA_TELEGRAM_7_OPERATOR=alex` and `AGORA_SLACK_7_OPERATOR=alex` for Alex, and `AGORA_TEAMS_7_OPERATOR=sam` for Sam. Assign the same ID to that person's connections on other teams. Operator assignments are trusted local configuration. Each team supports one configured recipient per provider.
 
@@ -23,10 +23,11 @@ The built-in chat uses short, plain technical language by default. It preserves 
 Open a launched team’s settings from Team Hub and expand **Communication plugins**. Configure the host first, choose a mode, and select **Save changes**. All channels start off. **Off** hides the channel controls. Saving discards pending messages and keeps notification choices for the same recipient. The server needs outbound internet access and must stay running. There is no need to expose the web panel to the internet.
 
 - **Notifications only** sends short project updates.
-- **Notifications and chat** also accepts messages and sends orchestrator replies. While a project is running, these messages go to its chat.
+- **Notifications and status queries** also answers `/status`, `/projects` and `/teams`. It is the read-only option for a channel that is not primary.
+- **Chat with the orchestrator** also accepts messages and sends orchestrator replies. While a project is running, these messages go to its chat.
 - **Chat and answer team questions** also sends pending questions, including potentially sensitive project details. Anyone controlling the configured account can give binding instructions for those questions. Use only a private conversation. Keep ordinary chat mode if you do not want to delegate this control.
 
-- **Project control and team answers** adds project previews and approvals. A person with access to the configured account can start work and incur model costs.
+- **Answer questions and approve projects** adds project previews and approvals. A person with access to the configured account can start work and incur model costs.
 
 The following examples use team 7. Replace 7 with the numeric team ID shown by `node agora.cjs teams`. Provide the listed environment variables only to the local server, then start or restart it with `node agora.cjs serve`. Keep tokens in an OS secret store. Never put them in team descriptions, project files, source control or chat.
 
@@ -57,7 +58,7 @@ Text-only adapters still support prefixed replies. If a prompt shows a prefix, c
 
 **Starting work from a phone**
 
-1. Select **Project control and team answers** in team settings. Existing answer channels retain their previous permissions.
+1. Select **Answer questions and approve projects** in team settings. Existing answer channels retain their previous permissions.
 2. With the team idle, send `/chat`, then `Build a simple countdown timer for the browser.` Answer any clarifying questions. To target an existing project, use `Agora 7: Project 3: Fix the reset button.`
 3. Read the action, name, brief and acceptance criteria. Tap **Approve** or **Reject** when shown. For text-only connections copy the complete approval or rejection line, for example `Agora 7: approve 93a02c513bcd`. Use your actual code. Approving a new project also starts development. Reject to discard the proposal, then send revised instructions.
 4. Check the receipt before retrying. Only the latest preview in that channel is actionable. After a restart or channel change, ask for the pending proposal again. While a proposal is pending, a normal message in that conversation redisplays it. A busy team cannot start another project.
@@ -72,7 +73,7 @@ node agora.cjs plugins 7 outlook off
 
 #### One-tap project approvals
 
-Use a private conversation. Project approvals require **Project control and team answers**. Clarification buttons also work in answer mode. Wait for the Agora receipt before assuming work started. Only the most recent preview on the same connection can authorize work. Ask for another preview after restarting Agora. Never share bot credentials, app tokens or workflow URLs.
+Use a private conversation. Project approvals require **Answer questions and approve projects**. Clarification buttons also work in answer mode. Wait for the Agora receipt before assuming work started. Only the most recent preview on the same connection can authorize work. Ask for another preview after restarting Agora. Never share bot credentials, app tokens or workflow URLs.
 
 - **Telegram** uses the existing private bot connection. No extra configuration is needed. While a proposal is pending, Agora checks for [inline keyboard callbacks](https://core.telegram.org/bots/api#callbackquery) every two seconds. Old buttons can remain visible, but cannot authorize another proposal.
 - **Slack** needs a dedicated app per team. Enable Interactivity and [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/), create an app-level token with `connections:write`, and set `AGORA_SLACK_7_APP_TOKEN` alongside the existing bot credentials. Allow outbound secure WebSockets. Agora opens the socket for a pending approval and checks both the user and DM. Omit the app token to keep text approvals.

@@ -254,12 +254,7 @@ const commands = {
     let t = await service('/setup', { action: 'create', name: spec.name })
     const change = async (action, args = {}) =>
       (t = await service('/setup', { action, id: t.id, version: t.version, ...args }))
-    await change('brief', {
-      model: spec.model || 'Local model',
-      purpose: spec.purpose,
-      managerBrief: spec.managerBrief,
-      channel: 'chat'
-    })
+    await change('brief', { purpose: spec.purpose, managerBrief: spec.managerBrief })
     await change('manual')
     const roles = [...new Set(spec.agents.map(x => x.role))]
     for (const name of roles) await change('role', { index: -1, name, color: spec.colors?.[name] || '#4485ed' })

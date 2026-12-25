@@ -1050,3 +1050,17 @@ test('A page that patches built-ins cannot read expected values or forge a brows
   assert.match(results[0].error, /^Step 2 · #score expected/)
   assert.match(results[1].error, /^Step 2 · #score expected/)
 })
+test('Team setup asks only about the goal, first result and focus, and the team uses built-in chat', () => {
+  const { conversation, answer } = require('../src/team/setup.cjs')
+  const t = { purpose: '', channel: '', members: [], roles: [] }
+  for (const value of ['Build a browser game with a physics engine', 'A small pilot', 'Accuracy and testing']) {
+    assert.equal(t.channel, '')
+    const q = conversation(t).rows.find(row => !row.value)
+    answer(t, { key: q.key, value })
+  }
+  assert.deepEqual(
+    conversation(t).rows.map(row => row.key),
+    ['goal', 'first', 'focus']
+  )
+  assert.equal(t.channel, 'chat')
+})

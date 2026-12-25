@@ -153,7 +153,7 @@ function fill(value, row) {
 }
 function expand(scenarios) {
   check(Array.isArray(scenarios) && scenarios.length, 'Write at least one scenario.')
-  const rows = scenarios.flatMap(s => {
+  return scenarios.flatMap(s => {
     if (s?.examples === undefined) return [s]
     check(
       Array.isArray(s.examples) && s.examples.length && s.examples.every(plain),
@@ -162,8 +162,6 @@ function expand(scenarios) {
     const { examples, ...template } = s
     return examples.map((row, i) => ({ ...fill(template, row), id: s.id + '.' + (i + 1) }))
   })
-  check(rows.length <= limits.scenarios, 'Use at most ' + limits.scenarios + ' scenarios including examples.')
-  return rows
 }
 
 function validateScenario(s, contract) {
@@ -207,7 +205,12 @@ function validateScenario(s, contract) {
         check(Object.keys(expect).length === 2, at + ' unchanged takes no other fields.')
         check(
           valueAt(s.given, expect.state) !== undefined,
-          at + ' can only expect ' + expect.state + ' unchanged when given sets it.'
+          at +
+            ' expects ' +
+            expect.state +
+            ' unchanged, so given must set ' +
+            expect.state +
+            '. Set it in given or use equals.'
         )
       } else if ('near' in expect) {
         check(
@@ -250,10 +253,23 @@ function validateScenario(s, contract) {
   return s
 }
 // Expand and check a list of scenarios against the contract. Ids must be unique and
-// scenarios with the same actions cannot expect different results.
+// scenarios with the same actions cannot expect different results. Every problem is
+// reported at once, so a model can correct its whole draft in one retry.
 function validateScenarios(scenarios, contract) {
   const rows = expand(scenarios)
-  for (const s of rows) validateScenario(s, contract)
+  const problems = []
+  if (rows.length > limits.scenarios)
+    problems.push(
+      'The draft has ' + rows.length + ' scenarios once examples are expanded. Use at most ' + limits.scenarios + '.'
+    )
+  for (const s of rows) {
+    try {
+      validateScenario(s, contract)
+    } catch (error) {
+      problems.push(error.message)
+    }
+  }
+  check(!problems.length, [...new Set(problems)].slice(0, 12).join(' '))
   check(new Set(rows.map(s => s.id)).size === rows.length, 'Scenario ids must be unique.')
   consistent(rows.map(compile))
   return rows

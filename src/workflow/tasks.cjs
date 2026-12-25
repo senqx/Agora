@@ -23,11 +23,13 @@ const keepTest = 'Keep the test. The build must change to pass it.'
 const dropTest = 'Drop the test. The build behaves as intended.'
 const keepGoing = 'Continue with six more builds.'
 const stopSession = 'Stop this session.'
+const retryTests = 'Try again.'
 const acceptanceRules = [
   'Write the contract and 6 to 16 acceptance scenarios that check the acceptance criteria.',
   'The contract is the only interface the tests use. Keep it small: the state a user can see and the actions a user can take.',
   'Make every outcome deterministic. If the product uses randomness or time, add load fields that control them, such as a switch for random events or a paused clock with a step key.',
   'Each scenario checks one behavior. Prefer a given state, one action and exact expected values. Use near for measured numbers.',
+  'Count each examples row as one scenario. To expect a state path unchanged, set that path in given.',
   'Every expected value must follow from the brief alone.',
   'Return {"contract":{...},"scenarios":[...]}.'
 ].join('\n')
@@ -225,7 +227,13 @@ async function tasks({
         if (truncated) throw Error('The reply was cut off. Return a shorter complete JSON object.')
         return accept(readJson(raw))
       } catch (error) {
-        note = '\n\nYour previous reply was not accepted: ' + error.message + ' Return the corrected JSON only.'
+        // The agent corrects its own reply. Starting over tends to trade one mistake for another.
+        const previous = truncated ? '' : '\n\nYour previous reply:\n' + raw.trim().slice(0, 16000)
+        note =
+          previous +
+          '\n\nIt was not accepted: ' +
+          error.message +
+          ' Correct every problem listed and return the complete JSON only.'
         event('Draft retry', label(agent) + ' · ' + activity + ' · ' + error.message.slice(0, 300), {
           actor: agent.id,
           workType: activity
@@ -280,27 +288,38 @@ async function tasks({
   }
 
   async function draft(request, activity = 'Drafting acceptance tests') {
-    event('Preparing', activity, { actor: 0, stage: 'Acceptance tests' })
-    const spec = await askJson(
-      orchestrator,
-      'Acceptance tests',
-      'You are the orchestrator of a software team. Turn the brief into executable acceptance tests. Return only JSON.',
-      goal + '\n\n' + scenarios.guide + '\n\n' + acceptanceRules + request,
-      8000,
-      value => {
-        const spec = { contract: value?.contract, scenarios: value?.scenarios }
-        scenarios.validateSpec(spec)
-        return spec
-      },
-      3
-    )
-    if (!spec)
-      blocked(
-        'The orchestrator could not write valid acceptance tests. Supply them with node agora.cjs tests ' +
-          p.id +
-          ' FILE.json or simplify the brief.'
+    for (;;) {
+      event('Preparing', activity, { actor: 0, stage: 'Acceptance tests' })
+      const spec = await askJson(
+        orchestrator,
+        'Acceptance tests',
+        'You are the orchestrator of a software team. Turn the brief into executable acceptance tests. Return only JSON.',
+        goal + '\n\n' + scenarios.guide + '\n\n' + acceptanceRules + request,
+        8000,
+        value => {
+          const spec = { contract: value?.contract, scenarios: value?.scenarios }
+          scenarios.validateSpec(spec)
+          return spec
+        },
+        3
       )
-    return spec
+      if (spec) return spec
+      // The session waits for the user instead of stopping. Another try or a smaller scope usually succeeds.
+      const problem = r.events.findLast(e => e.type === 'Draft retry' && e.session === session.id)?.text || ''
+      const answer = await direction(
+        'Acceptance test draft',
+        'The orchestrator could not write valid acceptance tests for ' +
+          p.name +
+          ' in three attempts. The last problem was:\n' +
+          problem +
+          '\n\nTry again, or describe a smaller first version of the project.',
+        orchestrator,
+        ticket,
+        [retryTests]
+      )
+      if (answer !== retryTests) request += '\n\nThe user asked for a smaller first version: ' + answer
+      activity = 'Drafting acceptance tests again'
+    }
   }
   // An agent from another model family predicts the last expected value of every scenario
   // without seeing it. Returns the scenarios it disagrees with.
