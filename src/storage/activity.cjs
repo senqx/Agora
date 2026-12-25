@@ -138,6 +138,20 @@ function transition(r, e) {
       break
   }
 }
+// A reply picks an option by its number or by its opening words, such as "approve", "stop" or
+// "keep the test". Any other reply is the user's own answer.
+function pick(options, text) {
+  const words = value =>
+    value
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+  const typed = words(text)
+  const matches = options.filter(
+    (option, i) => typed === String(i + 1) || (words(option) + ' ').startsWith(typed + ' ')
+  )
+  return typed && matches.length === 1 ? matches[0] : text
+}
 function inputQueue(signal, emit, r) {
   const pending = new Map()
   r.questions = []
@@ -185,9 +199,14 @@ function inputQueue(signal, emit, r) {
     if (!pending.has(id) || typeof text !== 'string' || !text.trim() || text.length > 1800)
       throw Error('Select a pending question and enter 1–1800 characters.')
     pending.get(id)(text.trim())
-    return { ok: true }
+    return { ok: true, answer: text.trim() }
   }
-  return { ask, answer }
+  // Answers from people go through reply. Recovery replays the recorded answer through answer.
+  function reply(id, text) {
+    const options = r.questions.find(q => q.id === id)?.options || []
+    return answer(id, typeof text === 'string' ? pick(options, text.trim()) : text)
+  }
+  return { ask, answer, reply }
 }
 
 // A group decision is a proxy label. Never score a pending or abandoned round.
@@ -544,4 +563,4 @@ function workflow(r) {
   if (phase?.type === 'Connecting') return state('Connecting', actions)
   return state('Working', actions)
 }
-module.exports = { workflow, transition, inputQueue, voteScore, chainHead, route, pauseGate, utilization }
+module.exports = { workflow, transition, pick, inputQueue, voteScore, chainHead, route, pauseGate, utilization }

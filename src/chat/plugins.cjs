@@ -536,11 +536,10 @@ function create({
     }
     if (db[team]) save()
   }
-  // Codes belong to a single live question and channel. Never infer a binding
-  // answer from conversational text, even if only one question is open.
+  // A conversation answers the latest question sent to it, as the composer in built-in chat does.
+  // Button codes belong to one question, so a stale button never answers a newer one.
   const prompts = new WeakMap(),
-    followups = new WeakMap(),
-    writing = new WeakMap()
+    followups = new WeakMap()
   function pendingQuestions(team, s) {
     const items = s.directions && s.subscriptions.includes('Waiting for input') ? questions(team) : []
     const followup = followups.get(s)
@@ -576,9 +575,9 @@ function create({
       const buttons = interactive && options.length <= 4
       const hint = buttons
         ? 'Choose an answer or select Other to write your own.'
-        : q === followups.get(s)
-          ? 'Use /chat, then reply in your own words.'
-          : 'Reply with this prefix and your answer.\nAgora ' + team + ': #' + code + ' '
+        : options.length
+          ? 'Reply with an option number or your own answer.'
+          : 'Reply with your answer.'
       for (const [i, part] of parts.entries()) {
         const last = i === parts.length - 1
         const heading = subject + (parts.length > 1 ? ' · part ' + (i + 1) + ' of ' + parts.length : '')
@@ -590,48 +589,44 @@ function create({
         )
         if (!alive()) return
       }
-      sent.set(q, code)
+      sent.set(q, { code, time: Date.now() })
       s.status = 'Question sent'
       save()
     }
   }
   function resolveQuestion(team, s, code) {
-    return pendingQuestions(team, s).find(q => prompts.get(s)?.get(q) === code)
+    return pendingQuestions(team, s).find(q => prompts.get(s)?.get(q)?.code === code)
   }
-  function answer(team, s, text) {
-    if (!s.directions) return 'Remote answers are off. Use built-in chat.'
-    const match = /^#([a-f0-9]{8})\s+([\s\S]+)$/i.exec(text)
-    if (!match) return 'Select an answer on the current question.'
-    const q = resolveQuestion(team, s, match[1].toLowerCase())
-    if (!q || q === followups.get(s)) return '⚠️ This question is closed or the code is invalid. No answer was applied.'
-    let value = match[2].trim()
-    if (q.options?.length && /^\d+$/.test(value)) {
-      value = q.options[Number(value) - 1]
-      if (!value) return '⚠️ Choose a listed option number or write your instruction.'
-    }
-    return record(s, q, value)
+  // The latest open team question sent to this conversation before the message was written.
+  // A message written earlier was meant for something else.
+  function openQuestion(team, s, time) {
+    const open = pendingQuestions(team, s),
+      sent = prompts.get(s) || new Map()
+    return [...sent.keys()].findLast(q => q !== followups.get(s) && open.includes(q) && sent.get(q).time <= time)
   }
   function record(s, q, value) {
     if (!value || value.length > 1800) return '⚠️ Enter an answer of 1 to 1,800 characters.'
-    q.answer(value)
+    const { answer } = q.answer(value)
     prompts.get(s)?.delete(q)
-    return 'Answer recorded for ' + q.projectName + ' · #' + q.id + '.'
+    answered.add(s)
+    return 'Answer recorded for ' + q.projectName + ' · #' + q.id + ': ' + answer
   }
   // Keep confirmation codes out of model input. A code is valid only in the
   // channel that requested the preview, for the exact saved proposal.
   // A new connection or a change of primary always starts in navigation.
   const chatting = new WeakSet()
+  const answered = new WeakSet()
   const previews = new WeakMap()
   const sockets = new WeakMap()
   function closeSocket(s) {
     sockets.get(s)?.close()
     sockets.delete(s)
   }
-  async function converse(team, s, text, alive) {
+  async function converse(team, s, text, alive, time = Date.now()) {
     if (!alive()) return null
-    // A command leaves chat and cancels a written answer. Only /chat forwards later text to the Orchestrator.
+    answered.delete(s)
+    // A command leaves chat. Only /chat forwards later text to the Orchestrator.
     if (text.startsWith('/')) {
-      writing.delete(s)
       chatting.delete(s)
       if (/^\/(status|teams|projects)$/i.test(text)) return overview(team, text.toLowerCase())
       if (!policy.primary(db, s)) return readOnly
@@ -642,36 +637,31 @@ function create({
       return 'Use /status, /projects or /teams to browse. Nothing is sent to the Orchestrator until you use /chat.'
     }
     if (!policy.primary(db, s)) return readOnly
-    if (/^#[a-f0-9]{8}\s/i.test(text)) return answer(team, s, text)
-    const command = /^(approve|reject)\s+([a-f0-9]{12})$/i.exec(text)
-    if (command) {
-      const saved = previews.get(s)
-      if (!s.control || !saved || saved.code !== command[2].toLowerCase())
+    // approve or reject acts on the open proposal, unless a team question waits for that word.
+    // Buttons add the code of their proposal or question, so a stale button never acts.
+    const saved = previews.get(s)
+    const command = /^(approve|reject)(?:\s+([a-f0-9]{12}))?$/i.exec(text)
+    const button = /^pick ([a-f0-9]{8}) (other|[1-9]\d*)$/.exec(text)
+    const question = button ? resolveQuestion(team, s, button[1]) : openQuestion(team, s, time)
+    if (command && (saved || command[2] || !question)) {
+      if (!s.control || !saved || (command[2] && saved.code !== command[2].toLowerCase()))
         return '⚠️ No matching preview. Ask for the current proposal.'
       previews.delete(s)
       closeSocket(s)
       return saved.decide(command[1].toLowerCase() === 'approve' ? 'apply' : 'reject', alive)
     }
-    const pick = /^pick ([a-f0-9]{8}) (other|[1-9]\d*)$/.exec(text)
-    const draft = writing.get(s)
     const target = followups.get(s)
-    if (pick || draft) {
-      const q = resolveQuestion(team, s, pick?.[1] || draft.code)
-      writing.delete(s)
-      if (!q || (!pick && (draft.expires < Date.now() || draft.q !== q)))
-        return '⚠️ That question is no longer active. No answer was applied.'
-      if (pick?.[2] === 'other') {
-        writing.set(s, { q, code: pick[1], since: Date.now(), expires: Date.now() + 600000 })
-        return 'Your next message will answer “' + q.text.slice(0, 180) + '”. Write your answer, or say Cancel.'
+    if (button) {
+      if (!question) return '⚠️ That question is no longer active. No answer was applied.'
+      if (button[2] === 'other') {
+        answered.add(s)
+        return 'Write your answer to “' + question.text.slice(0, 180) + '”.'
       }
-      if (!pick && /^cancel$/i.test(text)) return 'Cancelled. The question remains open.'
-      if (pick) {
-        text = q.options?.[Number(pick[2]) - 1]
-        if (!text) return '⚠️ That option is unavailable.'
-      }
-      if (q !== target) return record(s, q, text)
-    }
-    if (!chatting.has(s) && !pick && !draft) return '⚠️ Message not sent. Use /chat to talk to the Orchestrator first.'
+      text = question.options?.[Number(button[2]) - 1]
+      if (!text) return '⚠️ That option is unavailable.'
+      if (question !== target) return record(s, question, text)
+    } else if (question) return record(s, question, text)
+    if (!chatting.has(s) && !target) return '⚠️ Message not sent. Use /chat to talk to the Orchestrator first.'
     if (target) followups.delete(s)
     const result = await reply(team, text, !!s.control, target)
     if (typeof result === 'string') return result
@@ -681,9 +671,8 @@ function create({
     }
     if (!s.control || !alive()) return '⚠️ Project control is off.'
     const code = require('node:crypto').randomBytes(6).toString('hex')
-    const prefix = 'Agora ' + team + ': '
-    const preview = result.text + '\n\n' + prefix + 'approve ' + code + '\n' + prefix + 'reject ' + code
-    if (preview.length + prefix.length > 3400) return '⚠️ Proposal too long to preview safely. Review it in Agora.'
+    const preview = result.text + '\n\nReply approve or reject.'
+    if (preview.length > 3300) return '⚠️ Proposal too long to preview safely. Review it in Agora.'
     previews.set(s, { code, decide: result.decide, text: result.text, preview })
     return preview
   }
@@ -692,7 +681,7 @@ function create({
     const label =
       response === previews.get(s)?.preview
         ? labels.decision
-        : writing.has(s)
+        : answered.has(s)
           ? labels.answer
           : chatting.has(s)
             ? labels.chat
@@ -822,12 +811,10 @@ function create({
         const text = (addressed ? m.text.slice(prefix.length) : m.text).trim()
         s.seen = [...s.seen.slice(-199), m.id]
         save()
-        // Slack can deliver older chat messages after a Socket Mode button tap.
-        if (id === 'slack' && m.time < writing.get(s)?.since) continue
         if (!text || text.length > 2400) continue
         let response
         try {
-          response = await converse(team, s, text, alive)
+          response = await converse(team, s, text, alive, m.time)
         } catch (error) {
           // The same reason the built-in chat shows. Internal errors stay in the Agora terminal.
           const [status, reason] = failure(error)
@@ -858,7 +845,6 @@ function create({
   // A channel's own interval, such as Slack's, still limits how often its inbox is read.
   const engaged = state =>
     chatting.has(state) ||
-    writing.has(state) ||
     previews.has(state) ||
     followups.has(state) ||
     state.outbox.length > 0 ||

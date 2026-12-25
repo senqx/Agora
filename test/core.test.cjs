@@ -67,8 +67,7 @@ test('Primary switches revoke old previews across teams without changing another
   await send(1, 'telegram', '/chat')
   // A refusal reaches the channel with the reason the built-in chat shows.
   assert.match((await send(1, 'telegram', 'refuse')).text, /⚠️ The orchestrator could not produce a valid response/)
-  const preview = await send(1, 'telegram', 'launch')
-  const code = preview.text.match(/approve ([a-f0-9]{12})/)[1]
+  assert.match((await send(1, 'telegram', 'launch')).text, /Preview\n\nReply approve or reject\.$/)
   assert.equal(hub.canForward(1, 'telegram', '42'), true)
   choose(0, 'slack')
   assert.equal(hub.canForward(1, 'telegram', '42'), false)
@@ -77,7 +76,7 @@ test('Primary switches revoke old previews across teams without changing another
   assert.equal(row(2, 'telegram').control, true)
   assert.equal(row(1, 'telegram').control, false)
   assert.throws(() => hub.choose(0, { id: 'telegram', operator: 'alex', previous: '', confirm: true }), /changed/)
-  assert.match((await send(1, 'telegram', 'approve ' + code)).text, /Read-only/)
+  assert.match((await send(1, 'telegram', 'approve')).text, /Read-only/)
   assert.match((await send(1, 'telegram', '/status')).text, /Team 1 · Team 1/)
   await send(0, 'slack', '/chat')
   await send(0, 'slack', 'hello')
@@ -85,7 +84,7 @@ test('Primary switches revoke old previews across teams without changing another
   assert.equal(row(0, 'slack').primary, true)
   choose(0, 'telegram')
   hub.set(1, grant)
-  assert.match((await send(1, 'telegram', 'approve ' + code)).text, /No matching/)
+  assert.match((await send(1, 'telegram', 'approve')).text, /No matching/)
   assert.deepEqual(decisions, [])
   assert.deepEqual(writes, [
     [1, 'launch'],
@@ -601,8 +600,9 @@ test('Optional channels are disabled by default, filter and deduplicate inbound 
   await hub.tick()
   assert.equal(sent.length, 3)
 })
-test('Remote answers require opt-in, a current channel code and an explicit reply', async () => {
+test('A channel answers its open question with an option number or your own words', async () => {
   const { create } = require('../src/chat/plugins.cjs')
+  const { pick } = require('../src/storage/activity.cjs')
   const sent = [],
     inbox = [],
     replies = [],
@@ -627,7 +627,9 @@ test('Remote answers require opt-in, a current channel code and an explicit repl
     },
     file: require('node:path').join(__dirname, 'absent-' + Date.now() + '.json')
   })
-  const post = text => inbox.push({ id: String(inbox.length + 1), time: Date.now() + 100, text: 'Agora 0: ' + text })
+  const post = (text, time = Date.now() + 100) =>
+    inbox.push({ id: String(inbox.length + 1), time, text: 'Agora 0: ' + text })
+  // The hub records the option that a number or the opening words pick.
   const q = {
     id: 12,
     projectName: 'Alpha',
@@ -636,6 +638,7 @@ test('Remote answers require opt-in, a current channel code and an explicit repl
     answer: value => {
       answers.push(value)
       pending = []
+      return { ok: true, answer: pick(q.options, value) }
     }
   }
   pending = [q]
@@ -644,31 +647,35 @@ test('Remote answers require opt-in, a current channel code and an explicit repl
   await hub.tick()
   assert.equal(sent.length, 0)
   assert.throws(() => hub.set(0, { id: 'fixture', enabled: true, directions: true }))
-  hub.set(0, { id: 'fixture', enabled: true, inbound: true, directions: true })
-  await hub.tick()
-  const code = sent[0].match(/Agora 0: (#[a-f0-9]{8})/)[1]
-  assert.match(sent[0], /^🤖 Agora · 📌 Team question · Team 0 · Alpha · Question #12/)
-  assert.match(sent[0], /1\. Dark/)
+  // Without remote answers the question stays in Agora and text goes to the Orchestrator.
   post('/chat')
   post('What is happening?')
-  post(code + ' 3')
   await hub.tick()
   assert.deepEqual(replies, ['What is happening?'])
-  assert.deepEqual(answers, [])
-  post(code + ' 2')
+  // Changing the settings starts a new conversation, so chat needs /chat again.
+  hub.set(0, { id: 'fixture', enabled: true, inbound: true, directions: true })
+  post('/chat')
   await hub.tick()
-  assert.deepEqual(answers, ['Light'])
+  assert.match(sent.at(-1), /^🤖 Agora · 📌 Team question · Team 0 · Alpha · Question #12/)
+  assert.match(sent.at(-1), /1\. Dark\n2\. Light\n\nReply with an option number or your own answer\.$/)
+  post('2')
+  await hub.tick()
+  await hub.tick()
+  assert.deepEqual(answers, ['2'])
+  assert.match(sent.at(-1), /📌 Answer question · Team 0 · Answer recorded for Alpha · #12: Light$/)
+  // A message written before a question was sent goes to the Orchestrator, never to the question.
+  const pause = () => new Promise(resolve => setTimeout(resolve, 5))
+  await pause()
+  const written = Date.now()
+  await pause()
   pending = [{ ...q }]
-  post(code + ' 1')
   await hub.tick()
-  assert.deepEqual(answers, ['Light'])
-  const current = sent.findLast(m => m.includes('Choose a theme?')).match(/Agora 0: (#[a-f0-9]{8})/)[1]
-  assert.notEqual(code, current)
-  post(current + ' Use the system setting')
+  post('Is the build done?', written)
+  post('Use the system setting')
   await hub.tick()
   await hub.tick()
-  assert.deepEqual(answers, ['Light', 'Use the system setting'])
-  assert.deepEqual(replies, ['What is happening?'])
+  assert.deepEqual(replies, ['What is happening?', 'Is the build done?'])
+  assert.deepEqual(answers, ['2', 'Use the system setting'])
 })
 test('A long team question arrives in full across parts and can be answered from the channel', async () => {
   const { create } = require('../src/chat/plugins.cjs')
@@ -689,6 +696,7 @@ test('A long team question arrives in full across parts and can be answered from
       answer: value => {
         answers.push(value)
         pending = []
+        return { ok: true, answer: value }
       }
     }
   ]
@@ -719,12 +727,11 @@ test('A long team question arrives in full across parts and can be answered from
   )
   assert.ok(sent.every(text => text.length < 3400))
   for (const line of scenarios) assert.ok(sent.some(text => text.includes(line + '\n') || text.endsWith(line)))
-  assert.ok(sent.slice(0, -1).every(text => !text.includes('Reply with this prefix')))
-  const code = sent.at(-1).match(/Agora 0: (#[a-f0-9]{8})/)[1]
-  assert.match(sent.at(-1), /1\. Approve these acceptance tests\./)
-  inbox.push({ id: '1', time: Date.now() + 100, text: 'Agora 0: ' + code + ' 1' })
+  assert.ok(sent.slice(0, -1).every(text => !text.includes('Reply with')))
+  assert.match(sent.at(-1), /1\. Approve these acceptance tests\.\n\nReply with an option number or your own answer\.$/)
+  inbox.push({ id: '1', time: Date.now() + 100, text: 'Agora 0: approve' })
   await hub.tick()
-  assert.deepEqual(answers, ['Approve these acceptance tests.'])
+  assert.deepEqual(answers, ['approve'])
 })
 test('Approval buttons bind to the private operator and current proposal across three transports', async t => {
   const { create } = require('../src/chat/plugins.cjs')
@@ -781,6 +788,7 @@ test('Approval buttons bind to the private operator and current proposal across 
         answer: value => {
           answers.push(value)
           pending = []
+          return { ok: true, answer: value }
         }
       }
     ]

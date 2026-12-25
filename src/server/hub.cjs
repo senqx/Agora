@@ -881,7 +881,7 @@ function createHub({ host, instance, pages }) {
     }
     if (c.op === 'input') {
       requireThat(liveRuns.has(p.id), 'No live session')
-      return liveRuns.get(p.id).answers.answer(c.request, c.text)
+      return liveRuns.get(p.id).answers.reply(c.request, c.text)
     }
     // A saved interruption that can no longer be replayed must not hold the project.
     // Stopping it discards the resume point. Saved checkpoints stay on disk.
